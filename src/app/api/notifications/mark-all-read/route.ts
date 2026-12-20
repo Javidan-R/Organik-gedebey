@@ -3,11 +3,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { NotificationService } from '@/lib/services/notificationService';
+import { logger } from '@/lib/logger';
 
 export async function POST(request: NextRequest) {
   try {
     const { user } = await requireAuth(request, [
-      'ADMIN', 'SUPERADMIN', 'MANAGER', 'WAREHOUSE_STAFF',
+      'ADMIN', 'SUPERADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'SELLER',
     ]);
 
     const updated = await NotificationService.markAllAsRead(user.id);
@@ -18,13 +19,13 @@ export async function POST(request: NextRequest) {
         headers: {
           'Cache-Control': 'no-cache, no-store, must-revalidate',
         },
-      }
+      } 
     );
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('[Notifications API] Mark all read error:', error);
+    logger.error('[Notifications API] Mark all read error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }

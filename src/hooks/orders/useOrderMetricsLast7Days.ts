@@ -15,7 +15,7 @@ export function useOrderMetricsLast7Days(orders: OrderWithTotal[]) {
 
     orders.forEach((o) => {
       const d = new Date(o.createdAt);
-      const total = o.items.reduce((s, i) => s + i.qty * i.priceAtOrder, 0);
+      const total = o.items.reduce((s, i) => s + i.qty * Number(i.priceAtOrder), 0);
 
       if (d >= last7) {
         last += total;

@@ -1,5 +1,3 @@
-
-
 // ============================================================
 // src/lib/db/schema/index.ts
 // ============================================================
@@ -17,6 +15,13 @@ export * from './inventory';
 export * from './finance';
 export * from './aboutUs';
 export * from './settings';
-export * from './relations';
 export * from './analytics';
 export * from './daily';
+export * from './pickup-slots';
+export * from './adminLogs';
+export * from './auditLogs';
+export * from './relations';
+export * from './chat';
+export * from './errors';
+export * from './presence';
+export * from './fresh-plans';

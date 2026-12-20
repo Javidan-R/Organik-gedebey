@@ -1,17 +1,9 @@
-import { useRef, useEffect } from 'react';
+import { useState } from 'react';
 
-/**
- * Custom hook to get the previous value of a state or prop
- * @param value - The value to track
- * @returns The previous value
- */
+/** Return the previous distinct value. */
 export function usePrevious<T>(value: T): T | undefined {
-  const ref = useRef<T>();
-
-  useEffect(() => {
-    ref.current = value;
-  }, [value]);
-
-  return ref.current;
+  const [snapshot, setSnapshot] = useState<{ current: T; previous?: T }>(() => ({ current: value }));
+  if (Object.is(snapshot.current, value)) return snapshot.previous;
+  setSnapshot({ current: value, previous: snapshot.current });
+  return snapshot.current;
 }
- 

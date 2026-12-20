@@ -4,6 +4,7 @@
 import { NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
 import { COOKIE_ADMIN } from '@/lib/auth/jwt'
+import { logger } from '@/lib/logger';
 
 export async function POST() {
   try {
@@ -17,7 +18,8 @@ export async function POST() {
       success: true 
     })
   } catch (error) {
-    console.error('Admin logout error:', error)
+    logger.error('Admin logout error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }
+ 

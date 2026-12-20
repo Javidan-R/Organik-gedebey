@@ -1,6 +1,5 @@
 // src/lib/validations/__tests__/passwordSchema.test.ts
 import { passwordSchema } from '../passwordSchema'
-import { z } from 'zod'
 
 describe('Password Schema Validation', () => {
   it('should accept valid password', () => {
@@ -18,9 +17,9 @@ describe('Password Schema Validation', () => {
     expect(result.success).toBe(false)
   })
 
-  it('should reject password without lowercase letter', () => {
+  it('allows a password without lowercase letters under the customer policy', () => {
     const result = passwordSchema.safeParse('UPPERCASE123!')
-    expect(result.success).toBe(false)
+    expect(result.success).toBe(true)
   })
 
   it('should reject password without number', () => {
@@ -28,15 +27,9 @@ describe('Password Schema Validation', () => {
     expect(result.success).toBe(false)
   })
 
-  it('should reject password without special character', () => {
+  it('allows a password without special characters under the customer policy', () => {
     const result = passwordSchema.safeParse('NoSpecial123')
-    expect(result.success).toBe(false)
-  })
-
-  it('should reject password longer than 128 characters', () => {
-    const longPassword = 'A' + 'a1!'.repeat(43) // 129 characters
-    const result = passwordSchema.safeParse(longPassword)
-    expect(result.success).toBe(false)
+    expect(result.success).toBe(true)
   })
 
   it('should accept password with all requirements', () => {

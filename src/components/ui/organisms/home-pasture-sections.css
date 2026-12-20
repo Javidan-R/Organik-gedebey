@@ -1,0 +1,39 @@
+.pasture-values, .pasture-testimonials, .pasture-closing {
+  --market-ink: var(--sf-ink, #233d2d);
+  --market-paper: var(--sf-surface, #fbf4e5);
+  --market-moss: #516858;
+  --market-line: #cacdb8;
+  --market-serif: var(--sf-display, Georgia, serif);
+}
+.pasture-values { margin: clamp(1.4rem, 3vw, 3rem) auto; width: min(calc(100% - 2rem), 1200px); scroll-margin-top: 7rem; }
+.pasture-values h2, .pasture-testimonials h2, .pasture-closing h2 {
+  font: 400 clamp(1.85rem, 4.3vw, 4.4rem)/1 var(--market-serif);
+  color: var(--market-ink);
+  letter-spacing: -.05em;
+  text-wrap: balance;
+  margin: 0;
+}
+.pasture-values ul { list-style: none; padding: 0; margin: .85rem 0 0; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .65rem; }
+.pasture-values li { padding: clamp(.8rem, 2vw, 1.4rem); border: 1px solid var(--market-line); border-radius: .8rem; background: var(--market-paper); color: var(--market-ink); }
+.pasture-values li svg { color: #99623c; }
+.pasture-values li h3 { margin: .55rem 0 .25rem; color: var(--market-ink); font: 600 clamp(1.05rem, 2vw, 1.5rem)/1.15 var(--market-serif); }
+.pasture-values li p { color: var(--market-moss); font-size: .83rem; line-height: 1.5; }
+.pasture-testimonials {
+  padding: clamp(1.15rem, 4vw, 3rem);
+  border: 1px solid var(--market-line);
+  border-radius: 1.2rem;
+  background: var(--market-paper);
+}
+.pasture-testimonials header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+.pasture-review-controls { display: flex; gap: .35rem; }
+.pasture-review-controls button { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid #a6b19d; border-radius: 50%; color: var(--market-ink); }
+.pasture-testimonials header + div { min-height: 9rem; padding-top: 1rem; }
+.pasture-testimonials blockquote { margin: 0; font: 400 clamp(1.2rem, 2.4vw, 2.05rem)/1.34 var(--market-serif); color: var(--market-ink); }
+.pasture-testimonials figcaption { margin-top: .75rem; color: var(--market-moss); font-size: .88rem; }
+.pasture-closing { position: relative; isolation: isolate; display: grid; align-items: end; min-height: clamp(16rem, 30vw, 27rem); padding: clamp(1.2rem, 4vw, 3rem); overflow: hidden; border-radius: 1.2rem; background: #173328; color: var(--market-paper); }
+.pasture-closing img { object-fit: cover; z-index: -2; }
+.pasture-closing::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(0deg,#112a20e9,transparent 100%); }
+.pasture-closing h2 { color: var(--market-paper); }
+.pasture-closing a { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; padding: 0 .85rem; margin-top: .85rem; border-radius: .4rem; background: #f0cf86; color: #213727; font-weight: 750; }
+:is(.pasture-closing,.pasture-testimonials) :is(a,button):focus-visible { outline: 2px solid #8d5c2a; outline-offset: 3px; }
+@media(min-width: 760px) { .pasture-values ul { grid-template-columns: repeat(4,minmax(0,1fr)); } }

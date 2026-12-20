@@ -40,7 +40,7 @@ export function printOrderReceipt(order: OrderWithTotal) {
         </style>
       </head>
       <body>
-        <h1>Organik Gədəbəy</h1>
+        <h1>Yaylaq</h1>
         <div class="meta">
           Çek ID: #${order.id.slice(0, 8).toUpperCase()}<br/>
           Tarix: ${new Date(order.createdAt).toLocaleString("az-AZ")}<br/>

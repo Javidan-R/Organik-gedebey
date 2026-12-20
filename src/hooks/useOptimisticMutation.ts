@@ -1,109 +1,68 @@
-import { useMutation, useQueryClient, MutationFunction, UseMutationOptions } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type MutationFunction, type UseMutationOptions } from '@tanstack/react-query';
 
-/**
- * Optimistic mutation hook with automatic rollback on error
- * This provides instant UI feedback while the mutation is in progress
- */ 
-export function useOptimisticMutation<TData, TError, TVariables, TContext = unknown>(
+type RollbackContext<T> = { previousData: T | undefined };
+type Callbacks<TData, TError, TVariables, TPrevious> = {
+  onSuccess?: (data: TData, variables: TVariables, context: RollbackContext<TPrevious> | undefined) => void;
+  onError?: (error: TError, variables: TVariables, context: RollbackContext<TPrevious> | undefined) => void;
+};
+type MutationOptions<TData, TError, TVariables, TPrevious> = Omit<
+  UseMutationOptions<TData, TError, TVariables, RollbackContext<TPrevious>>,
+  'mutationFn' | 'onMutate' | 'onError' | 'onSuccess' | 'onSettled'
+> & Callbacks<TData, TError, TVariables, TPrevious>;
+
+/** Apply a temporary cache update and restore the prior snapshot on failure. */
+export function useOptimisticMutation<TData, TError, TVariables>(
   mutationFn: MutationFunction<TData, TVariables>,
-  options: {
+  options: MutationOptions<TData, TError, TVariables, unknown> & {
     queryKey: unknown[];
     optimisticUpdate: (oldData: unknown, variables: TVariables) => unknown;
-    onSuccess?: (data: TData, variables: TVariables, context: TContext) => void;
-    onError?: (error: TError, variables: TVariables, context: TContext) => void;
-  } & Omit<UseMutationOptions<TData, TError, TVariables, TContext>, 'mutationFn'>
+  },
 ) {
   const queryClient = useQueryClient();
-
-  return useMutation({
+  const { queryKey, optimisticUpdate, onSuccess, onError, ...mutationOptions } = options;
+  return useMutation<TData, TError, TVariables, RollbackContext<unknown>>({
+    ...mutationOptions,
     mutationFn,
     onMutate: async (variables) => {
-      // Cancel outgoing refetches
-      await queryClient.cancelQueries({ queryKey: options.queryKey });
-
-      // Snapshot previous value
-      const previousData = queryClient.getQueryData(options.queryKey);
-
-      // Optimistically update to the new value
-      queryClient.setQueryData(options.queryKey, (old: unknown) =>
-        options.optimisticUpdate(old, variables)
-      );
-
-      // Return context with previous data for rollback
-      return { previousData } as TContext;
+      await queryClient.cancelQueries({ queryKey });
+      const previousData = queryClient.getQueryData(queryKey);
+      queryClient.setQueryData(queryKey, (old: unknown) => optimisticUpdate(old, variables));
+      return { previousData };
     },
     onError: (error, variables, context) => {
-      // Rollback to previous value on error
-      if (context && 'previousData' in context) {
-        queryClient.setQueryData(options.queryKey, (context as { previousData: unknown }).previousData);
+      if (context) {
+        if (context.previousData !== undefined) queryClient.setQueryData(queryKey, context.previousData);
+        else queryClient.removeQueries({ queryKey, exact: true });
       }
-      options.onError?.(error, variables, context as TContext);
+      onError?.(error, variables, context);
     },
-    onSettled: (data, error, variables, context) => {
-      // Refetch to ensure server state
-      queryClient.invalidateQueries({ queryKey: options.queryKey });
-      if (!error && options.onSuccess) {
-        options.onSuccess(data, variables, context as TContext);
-      }
-    },
-    ...options,
+    onSuccess: (data, variables, context) => onSuccess?.(data, variables, context),
+    onSettled: () => queryClient.invalidateQueries({ queryKey }),
   });
 }
 
-/**
- * Optimistic mutation for array operations (add, update, delete)
- */
-export function useArrayOptimisticMutation<TItem, TError, TVariables, TContext = unknown>(
+/** Array updates require an explicit item identity for update and delete. */
+export function useArrayOptimisticMutation<TItem, TError, TVariables>(
   mutationFn: MutationFunction<TItem, TVariables>,
-  options: {
+  options: MutationOptions<TItem, TError, TVariables, TItem[]> & {
     queryKey: unknown[];
     operation: 'add' | 'update' | 'delete';
-    getItemId?: (item: TItem) => string;
-    onSuccess?: (data: TItem, variables: TVariables, context: TContext) => void;
-    onError?: (error: TError, variables: TVariables, context: TContext) => void;
-  } & Omit<UseMutationOptions<TItem, TError, TVariables, TContext>, 'mutationFn'>
+    getItemId: (item: TItem) => string;
+    getOptimisticItem: (variables: TVariables) => TItem;
+  },
 ) {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn,
-    onMutate: async (variables) => {
-      await queryClient.cancelQueries({ queryKey: options.queryKey });
-      const previousData = queryClient.getQueryData<TItem[]>(options.queryKey);
-
-      queryClient.setQueryData<TItem[]>(options.queryKey, (old = []) => {
-        switch (options.operation) {
-          case 'add':
-            return [...old, variables as unknown as TItem];
-          case 'update':
-            return old.map((item) =>
-              options.getItemId && options.getItemId(item) === options.getItemId(variables as unknown as TItem)
-                ? (variables as unknown as TItem)
-                : item
-            );
-          case 'delete':
-            return old.filter((item) =>
-              options.getItemId && options.getItemId(item) !== (variables as { id: string }).id
-            );
-          default:
-            return old;
-        }
-      });
-
-      return { previousData } as TContext;
+  const { operation, getItemId, getOptimisticItem, ...rest } = options;
+  return useOptimisticMutation<TItem, TError, TVariables>(mutationFn, {
+    ...rest,
+    onSuccess: (data, variables, context) => options.onSuccess?.(data, variables, context as RollbackContext<TItem[]> | undefined),
+    onError: (error, variables, context) => options.onError?.(error, variables, context as RollbackContext<TItem[]> | undefined),
+    optimisticUpdate: (oldData, variables) => {
+      const old = Array.isArray(oldData) ? oldData as TItem[] : [];
+      const item = getOptimisticItem(variables);
+      if (operation === 'add') return [...old, item];
+      const id = getItemId(item);
+      return operation === 'update' ? old.map(existing => getItemId(existing) === id ? item : existing)
+        : old.filter(existing => getItemId(existing) !== id);
     },
-    onError: (error, variables, context) => {
-      if (context && 'previousData' in context) {
-        queryClient.setQueryData(options.queryKey, (context as { previousData: unknown }).previousData);
-      }
-      options.onError?.(error, variables, context as TContext);
-    },
-    onSettled: (data, error, variables, context) => {
-      queryClient.invalidateQueries({ queryKey: options.queryKey });
-      if (!error && options.onSuccess) {
-        options.onSuccess(data, variables, context as TContext);
-      }
-    },
-    ...options,
   });
 }

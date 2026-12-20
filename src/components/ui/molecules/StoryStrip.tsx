@@ -1,6 +1,6 @@
 'use client';
 
-import { useScroll, useTransform, motion, useInView } from 'framer-motion';
+import { useScroll, useTransform, motion, useInView } from '@/lib/motion';
 import { TreePine, ArrowRight, ExternalLink } from 'lucide-react';
 import { useRef, ReactNode } from 'react';
 

@@ -3,17 +3,22 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { NotificationService } from '@/lib/services/notificationService';
+import { logger } from '@/lib/logger';
 
 export async function GET(request: NextRequest) {
   try {
+    const started = performance.now();
     const { user } = await requireAuth(request, [
-      'ADMIN', 'SUPERADMIN', 'MANAGER', 'WAREHOUSE_STAFF',
+      'ADMIN', 'SUPERADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'SELLER',
     ]);
 
     const searchParams = request.nextUrl.searchParams;
-    const limit = Math.min(Number(searchParams.get('limit')) || 50, 100);
+    const requested = Number(searchParams.get('limit') ?? 50);
+    const limit = Number.isFinite(requested) ? Math.min(100, Math.max(1, Math.trunc(requested))) : 50;
 
+    const authenticated = performance.now();
     const notifications = await NotificationService.getForUser(user.id, limit);
+    const queried = performance.now();
 
     return NextResponse.json(
       { notifications },
@@ -22,6 +27,7 @@ export async function GET(request: NextRequest) {
           'Cache-Control': 'no-cache, no-store, must-revalidate',
           'Pragma': 'no-cache',
           'Expires': '0',
+          'Server-Timing': `auth;dur=${(authenticated - started).toFixed(1)}, notifications;dur=${(queried - authenticated).toFixed(1)}`,
         },
       }
     );
@@ -29,7 +35,7 @@ export async function GET(request: NextRequest) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('[Notifications API] GET error:', error);
+    logger.error('[Notifications API] GET error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }

@@ -1,70 +1,33 @@
-import { useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-/**
- * Custom hook to throttle a value
- * @param value - The value to throttle
- * @param limit - The time limit in milliseconds
- * @returns The throttled value
- */
 export function useThrottle<T>(value: T, limit: number): T {
-  const [throttledValue, setThrottledValue] = useState<T>(value, () => value);
-  const lastRan = useRef<number>(Date.now());
-
-  useEffect(() => {
-    const now = Date.now();
-    const timeSinceLastRun = now - lastRan.current;
-
-    if (timeSinceLastRun >= limit) {
-      setThrottledValue(value);
-      lastRan.current = now;
-    } else {
-      const timeout = setTimeout(() => {
-        setThrottledValue(value);
-        lastRan.current = Date.now();
-      }, limit - timeSinceLastRun);
-
-      return () => clearTimeout(timeout);
-    } 
-  }, [value, limit]);
-
-  return throttledValue;
+  const [throttled, setThrottled] = useState<T>(value);
+  const publish = useThrottledCallback((nextValue: T) => setThrottled(() => nextValue), limit);
+  useEffect(() => { publish(value); }, [publish, value]);
+  return throttled;
 }
 
-/**
- * Custom hook to throttle a callback function
- * @param callback - The function to throttle
- * @param limit - The time limit in milliseconds
- * @returns The throttled callback function
- */
-export function useThrottledCallback<T extends (...args: unknown[]) => unknown>(
-  callback: T,
-  limit: number
-): (...args: Parameters<T>) => void {
-  const lastRun = useRef<number>(Date.now());
-  const timeoutRef = useRef<NodeJS.Timeout | undefined>(undefined);
+/** Run the first call immediately and publish the latest pending call at the next interval. */
+export function useThrottledCallback<Args extends unknown[]>(callback: (...args: Args) => unknown, limit: number) {
   const callbackRef = useRef(callback);
+  const lastRun = useRef<number | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  // Keep callback ref updated
-  useEffect(() => {
-    callbackRef.current = callback;
-  }, [callback]);
+  useEffect(() => { callbackRef.current = callback; }, [callback]);
+  useEffect(() => () => {
+    clearTimeout(timer.current);
+    lastRun.current = null;
+  }, [limit]);
 
-  return (...args: Parameters<T>) => {
+  return useCallback((...args: Args) => {
+    clearTimeout(timer.current);
     const now = Date.now();
-    const timeSinceLastRun = now - lastRun.current;
-
-    if (timeSinceLastRun >= limit) {
+    const wait = lastRun.current === null ? 0 : Math.max(0, limit - (now - lastRun.current));
+    const invoke = () => {
+      lastRun.current = Date.now();
       callbackRef.current(...args);
-      lastRun.current = now;
-    } else {
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
-
-      timeoutRef.current = setTimeout(() => {
-        callbackRef.current(...args);
-        lastRun.current = Date.now();
-      }, limit - timeSinceLastRun);
-    }
-  };
+    };
+    if (wait > 0) timer.current = setTimeout(invoke, wait);
+    else invoke();
+  }, [limit]);
 }

@@ -20,7 +20,7 @@ export interface CacheConfig {
 export const CACHE_CONFIGS = {
   // Short-lived cache for frequently changing data
   SHORT: { ttl: 60, maxSize: 1000 }, // 1 minute
-  
+
   // Medium-lived cache for moderately changing data
   MEDIUM: { ttl: 300, maxSize: 500 }, // 5 minutes
   
@@ -312,9 +312,9 @@ export async function getCached<T>(
   config: CacheConfig = CACHE_CONFIGS.MEDIUM
 ): Promise<T> {
   // Try to get from cache
-  const cached = await cacheManager.get<T>(key);
+  const cached = await cacheManager.get(key);
   if (cached !== null) {
-    return cached;
+    return cached as T;
   }
 
   // Fetch fresh data

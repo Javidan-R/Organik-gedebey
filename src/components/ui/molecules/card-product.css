@@ -1,0 +1,138 @@
+/* card-product.css — məhsul kartı mikro-interaksiyaları
+   RusticProductCard + build/wishlist/fresh-today səhifələri tərəfindən import olunur.
+   Bütün animasiyalar prefers-reduced-motion-a hörmət edir. */
+
+/* ─── Kart çərçivəsi ─────────────────────────────────────────────── */
+.card-product {
+  transition:
+    transform 380ms cubic-bezier(.22, .72, .27, 1),
+    box-shadow 380ms cubic-bezier(.22, .72, .27, 1),
+    border-color 380ms ease;
+  will-change: transform;
+}
+
+/* ─── Badge-lər: mount pop ──────────────────────────────────────── */
+.card-product-badge {
+  animation: card-badge-pop 420ms cubic-bezier(.18, .84, .32, 1.28) both;
+}
+
+@keyframes card-badge-pop {
+  from { opacity: 0; transform: translateY(-6px) scale(.7); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ─── Qiymət: dəyişəndə yumşaq rise ─────────────────────────────── */
+.card-product-price {
+  animation: card-price-rise 300ms cubic-bezier(.22, .72, .27, 1) both;
+}
+
+@keyframes card-price-rise {
+  from { opacity: .4; transform: translateY(5px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ─── Səbətə əlavə təsdiqi ──────────────────────────────────────── */
+.card-product-confirmation {
+  animation: card-confirm-pop 380ms cubic-bezier(.18, .84, .32, 1.35) both;
+}
+
+@keyframes card-confirm-pop {
+  0%   { opacity: 0; transform: scale(.4) rotate(-14deg); }
+  60%  { opacity: 1; transform: scale(1.18) rotate(6deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0); }
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   HOVER — yalnız incə pointer-li cihazlar (desktop)
+   ═══════════════════════════════════════════════════════════════════ */
+@media (hover: hover) and (pointer: fine) {
+  .card-product:hover {
+    transform: translateY(-6px);
+    border-color: #b8a67f;
+    box-shadow:
+      0 18px 38px -14px rgba(32, 57, 44, .28),
+      0 4px 12px -6px rgba(32, 57, 44, .14);
+  }
+
+  /* Parıltı süpürməsi — kartın üzərindən keçən işıq zolağı */
+  .card-product::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    pointer-events: none;
+    background: linear-gradient(
+      105deg,
+      transparent 30%,
+      rgba(255, 248, 233, .28) 46%,
+      rgba(255, 248, 233, .05) 54%,
+      transparent 70%
+    );
+    transform: translateX(-120%);
+    transition: transform 900ms cubic-bezier(.22, .72, .27, 1);
+  }
+
+  .card-product:hover::after {
+    transform: translateX(120%);
+  }
+
+  /* "Sürətli bax" — hover-da aşağıdan süzülüb gəlir */
+  .card-product-quick {
+    opacity: 0;
+    transform: translate(-50%, 10px);
+    pointer-events: none;
+    transition:
+      opacity 260ms ease,
+      transform 320ms cubic-bezier(.22, .72, .27, 1);
+  }
+
+  .card-product:hover .card-product-quick,
+  .card-product-quick:focus-visible {
+    opacity: 1;
+    transform: translate(-50%, 0);
+    pointer-events: auto;
+  }
+}
+
+/* ─── Touch cihazlar: "Sürətli bax" həmişə görünür (CTA itmir) ────── */
+@media (hover: none) {
+  .card-product-quick {
+    opacity: .96;
+    transform: translate(-50%, 0);
+    pointer-events: auto;
+  }
+}
+
+.card-product-quick {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  z-index: 15;
+  white-space: nowrap;
+}
+
+/* ─── Basma effekti (mobil taktil) ───────────────────────────────── */
+.card-product:active {
+  transform: scale(.985);
+  transition-duration: 120ms;
+}
+
+/* ─── Hamısı reduced-motion istisna ──────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .card-product,
+  .card-product-quick {
+    transition: none;
+  }
+  .card-product-badge,
+  .card-product-price,
+  .card-product-confirmation {
+    animation: none;
+  }
+  .card-product:hover,
+  .card-product:active {
+    transform: none;
+  }
+  .card-product::after {
+    display: none;
+  }
+}

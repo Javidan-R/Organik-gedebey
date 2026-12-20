@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, useCallback } from 'react';
 
 /**
  * Custom hook to debounce a value
@@ -7,26 +7,10 @@ import { useEffect, useState, useRef } from 'react';
  * @returns The debounced value
  */ 
 export function useDebounce<T>(value: T, delay: number): T {
-  const [debouncedValue, setDebouncedValue] = useState<T>(value);
-  const timeoutRef = useRef<NodeJS.Timeout>();
-
+  const [debouncedValue, setDebouncedValue] = useState<T>(() => value);
   useEffect(() => {
-    // Clear previous timeout
-    if (timeoutRef.current) {
-      clearTimeout(timeoutRef.current);
-    }
-
-    // Set new timeout
-    timeoutRef.current = setTimeout(() => {
-      setDebouncedValue(value);
-    }, delay);
-
-    // Cleanup on unmount
-    return () => {
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
-    };
+    const timer = setTimeout(() => setDebouncedValue(() => value), delay);
+    return () => clearTimeout(timer);
   }, [value, delay]);
 
   return debouncedValue;
@@ -38,11 +22,11 @@ export function useDebounce<T>(value: T, delay: number): T {
  * @param delay - The delay in milliseconds
  * @returns The debounced callback function
  */
-export function useDebouncedCallback<T extends (...args: unknown[]) => unknown>(
-  callback: T,
+export function useDebouncedCallback<Args extends unknown[]>(
+  callback: (...args: Args) => unknown,
   delay: number
-): (...args: Parameters<T>) => void {
-  const timeoutRef = useRef<NodeJS.Timeout>();
+): (...args: Args) => void {
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const callbackRef = useRef(callback);
 
   // Keep callback ref updated
@@ -50,7 +34,11 @@ export function useDebouncedCallback<T extends (...args: unknown[]) => unknown>(
     callbackRef.current = callback;
   }, [callback]);
 
-  return (...args: Parameters<T>) => {
+  useEffect(() => () => {
+    clearTimeout(timeoutRef.current);
+  }, [delay]);
+
+  return useCallback((...args: Args) => {
     if (timeoutRef.current) {
       clearTimeout(timeoutRef.current);
     }
@@ -58,5 +46,5 @@ export function useDebouncedCallback<T extends (...args: unknown[]) => unknown>(
     timeoutRef.current = setTimeout(() => {
       callbackRef.current(...args);
     }, delay);
-  };
+  }, [delay]);
 }

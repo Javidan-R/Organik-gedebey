@@ -3,21 +3,26 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { orders, orderItems } from '@/lib/db/schema';
-import { eq, desc, sql } from 'drizzle-orm';
+import { desc, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { logger } from '@/lib/logger';
+import { requireCsrf } from '@/lib/csrf';
+import { lineTotal, MAX_ORDER_MINOR_UNITS } from '@/lib/commerce/rules';
 
 const createCustomOrderSchema = z.object({
-  customerName: z.string().min(1),
-  customerPhone: z.string().min(1),
+  customerName: z.string().trim().min(1).max(200),
+  customerPhone: z.string().trim().min(1).max(20),
   deliveryMethod: z.enum(['pickup', 'delivery']),
-  address: z.string().optional(),
-  note: z.string().optional(),
+  address: z.string().trim().max(1000).optional(),
+  note: z.string().trim().max(1000).optional(),
   items: z.array(z.object({
-    productName: z.string(),
-    quantity: z.number().min(1),
-    price: z.number().optional(),
-    note: z.string().optional(),
-  })),
+    productName: z.string().trim().min(1).max(200),
+    quantity: z.number().int().min(1).max(100),
+    price: z.number().finite().min(0).max(99999999.99).refine(value => Math.abs(value * 100 - Math.round(value * 100)) < 1e-7, 'Qiymət qəpiklə göstərilməlidir'),
+    note: z.string().trim().max(1000).optional(),
+  })).min(1).max(50),
+}).refine(data => data.deliveryMethod !== 'delivery' || (data.address?.length ?? 0) >= 5, {
+  path: ['address'], message: 'Çatdırılma ünvanı ən azı 5 simvol olmalıdır',
 });
 
 export async function GET(request: NextRequest) {
@@ -35,7 +40,7 @@ export async function GET(request: NextRequest) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('Custom orders GET error:', error);
+    logger.error('Custom orders GET error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }
@@ -43,6 +48,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     await requireAuth(request, ['ADMIN', 'MANAGER', 'SUPERADMIN']);
+    await requireCsrf(request);
 
     const body = await request.json();
     const validated = createCustomOrderSchema.parse(body);
@@ -54,7 +60,13 @@ export async function POST(request: NextRequest) {
     // Admin qeydlərinə xüsusi sifariş olduğunu yazırıq
     const adminNoteText = `CUSTOM ORDER - ${validated.customerName} | ${validated.items.map(i => `${i.productName} x${i.quantity}`).join(', ')}${validated.note ? ' | Qeyd: ' + validated.note : ''}`;
 
-    const [newOrder] = await db
+    const totalCents = validated.items.reduce((sum, item) => sum + lineTotal(item.price, item.quantity), 0);
+    if (!Number.isSafeInteger(totalCents) || totalCents > MAX_ORDER_MINOR_UNITS) {
+      return NextResponse.json({ error: 'Sifariş məbləği icazə verilən həddi aşır' }, { status: 400 });
+    }
+    const total = (totalCents / 100).toFixed(2);
+    const newOrder = await db.transaction(async tx => {
+      const [created] = await tx
       .insert(orders)
       .values({
         id: orderId,
@@ -65,8 +77,8 @@ export async function POST(request: NextRequest) {
         status: 'PENDING',
         paymentStatus: 'UNPAID',
         paymentMethod: 'CASH_ON_DELIVERY',
-        subtotal: '0',
-        total: '0',
+        subtotal: total,
+        total,
         deliveryFee: '0',
         discountAmount: '0',
         couponDiscount: '0',
@@ -77,23 +89,24 @@ export async function POST(request: NextRequest) {
       })
       .returning();
 
-    if (newOrder) {
+      if (!created) throw new Error('Sifariş yaradıla bilmədi');
       const orderItemsValues = validated.items.map((item) => ({
-        orderId: newOrder.id,
+        orderId: created.id,
         productId: null,
         variantId: null,
         productName: item.productName,
         variantName: null,
         qty: item.quantity,
-        priceAtOrder: item.price ? item.price.toString() : '0',
+        priceAtOrder: item.price.toFixed(2),
         costAtOrder: '0',
-        subtotal: ((item.price || 0) * item.quantity).toString(),
+        subtotal: (lineTotal(item.price, item.quantity) / 100).toFixed(2),
         unit: null,
         createdAt: now,
       }));
 
-      await db.insert(orderItems).values(orderItemsValues);
-    }
+      await tx.insert(orderItems).values(orderItemsValues);
+      return created;
+    });
 
     return NextResponse.json({ order: newOrder }, { status: 201 });
   } catch (error) {
@@ -103,7 +116,7 @@ export async function POST(request: NextRequest) {
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: 'Validasiya xətası', details: error.issues }, { status: 400 });
     }
-    console.error('Custom order POST error:', error);
+    logger.error('Custom order POST error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }

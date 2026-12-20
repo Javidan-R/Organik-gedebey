@@ -2,7 +2,7 @@
 
 import { useState, useCallback } from 'react'
 import { Upload, X, Loader2, Image as ImageIcon, FileText, Check, AlertCircle } from 'lucide-react'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion, AnimatePresence } from '@/lib/motion'
 
 interface FileUploadProps {
   onUpload: (url: string, publicId?: string) => void
@@ -14,7 +14,7 @@ interface FileUploadProps {
   maxFiles?: number
   existingImages?: { url: string; publicId: string }[]
 }
-
+ 
 interface UploadProgress {
   file: File
   progress: number

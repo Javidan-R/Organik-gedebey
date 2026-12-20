@@ -7,6 +7,8 @@ import { db } from '@/lib/db'
 import { deliveries, orders, users, deliveryTracking } from '@/lib/db/schema'
 import { eq, desc, and, like, gte, lte, sql } from 'drizzle-orm'
 import { z } from 'zod'
+import { logger } from '@/lib/logger';
+import { parsePaginationParams } from '@/lib/validation';
 
 const updateDeliverySchema = z.object({
   courierId: z.string().uuid().optional(),
@@ -99,7 +101,7 @@ export async function GET(request: NextRequest) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status })
     }
-    console.error('Deliveries GET error:', error)
+    logger.error('Deliveries GET error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }
@@ -139,7 +141,7 @@ export async function PATCH(request: NextRequest) {
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: 'Validasiya xətası', details: error.issues }, { status: 400 })
     }
-    console.error('Deliveries PATCH error:', error)
+    logger.error('Deliveries PATCH error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }

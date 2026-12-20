@@ -6,6 +6,7 @@ import { db } from '@/lib/db'
 import { basketFavorites } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { requireAuth, AuthError } from '@/lib/auth'
+import { logger } from '@/lib/logger';
 
 export async function GET(request: NextRequest) {
   try {
@@ -31,7 +32,7 @@ export async function GET(request: NextRequest) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status })
     }
-    console.error('[baskets/favorites] error:', error)
+    logger.error('[baskets/favorites] error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }

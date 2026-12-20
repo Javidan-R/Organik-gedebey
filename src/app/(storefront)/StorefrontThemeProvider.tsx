@@ -1,45 +1,31 @@
 'use client';
 
-import { useEffect } from 'react';
+import { usePathname } from 'next/navigation';
+import { StoreRehydrator } from '@/components/StoreRehydrator';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useApp } from '@/lib/store';
+import { resolveStorefrontAppearance, type StorefrontAppearance } from '@/lib/storefront/appearance';
 
-export function StorefrontThemeProvider({ children }: { children: React.ReactNode }) {
-  const storefrontConfig = useApp((state) => state.storefrontConfig);
-  const fetchInitialData = useApp((state) => state.fetchInitialData);
-  const _hasHydrated = useApp((state) => state._hasHydrated);
+export function StorefrontThemeProvider({ children, appearance }: { children: React.ReactNode; appearance?: StorefrontAppearance }) {
+  const [liveAppearance, setLiveAppearance] = useState<StorefrontAppearance>();
+  const pathname = usePathname();
+  const fetchInitialData = useApp(state => state.fetchInitialData);
+  const _hasHydrated = useApp(state => state._hasHydrated);
+  const theme = resolveStorefrontAppearance(liveAppearance ?? appearance);
 
+  // These legacy screens still read product data from the shared store.
+  const needsLegacyCatalog = /^\/(?:cart|baskets)(?:\/|$)/.test(pathname) && pathname !== '/baskets/build';
+  const lastCatalogRequest = useRef(0);
   useEffect(() => {
-    if (!storefrontConfig) return;
+    if (!_hasHydrated || !needsLegacyCatalog || Date.now() - lastCatalogRequest.current < 30_000) return;
+    lastCatalogRequest.current = Date.now();
+    void fetchInitialData();
+  }, [_hasHydrated, fetchInitialData, needsLegacyCatalog]);
 
-    const root = document.documentElement;
-
-    // Apply heading font
-    if (storefrontConfig.headingFont) {
-      root.style.setProperty('--heading-font', storefrontConfig.headingFont);
-    }
-
-    // Apply animation speed
-    const animationSpeedMap = {
-      slow: 0.8,
-      normal: 0.4,
-      fast: 0.2,
-    };
-    const speed = animationSpeedMap[storefrontConfig.animationSpeed || 'normal'];
-    root.style.setProperty('--animation-duration', `${speed}s`);
-
-    // Apply UI effects via data attributes
-    root.dataset.hoverEffects = storefrontConfig.enableHoverEffects !== false ? 'true' : 'false';
-    root.dataset.shadows = storefrontConfig.enableShadows !== false ? 'true' : 'false';
-    root.dataset.roundedCorners = storefrontConfig.enableRoundedCorners !== false ? 'true' : 'false';
-    root.dataset.gradients = storefrontConfig.enableGradients !== false ? 'true' : 'false';
-  }, [storefrontConfig]);
-
-  // Fetch initial data from database after hydration
-  useEffect(() => {
-    if (_hasHydrated) {
-      fetchInitialData();
-    }
-  }, [_hasHydrated, fetchInitialData]);
-
-  return <>{children}</>;
+  return (
+    <div className="storefront-palette flex min-h-screen flex-col" style={theme.variables as CSSProperties} {...theme.attributes}>
+      <StoreRehydrator onSettings={setLiveAppearance} />
+      {children}
+    </div>
+  );
 }

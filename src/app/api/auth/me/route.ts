@@ -4,39 +4,18 @@ import { requireAuth, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { users } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
+import { logger } from '@/lib/logger';
 
 // UUID format validation
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
+ 
 export async function GET(request: NextRequest) {
   try {
     // `requireAuth` JWT token-dan istifadəçi məlumatlarını qaytarır
-    const user = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER', 'WAREHOUSE_STAFF']);
+    const user = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'SELLER']);
 
-    // 🔥 Dev mühitində "dev-admin-id" kimi UUID olmayan ID-lər üçün mock cavab qaytar
+    // Invalid identities never receive a synthetic administrator profile.
     if (!UUID_REGEX.test(user.user.id)) {
-      // Yalnız development mühitində icazə veririk
-      if (process.env.NODE_ENV === 'development') {
-        return NextResponse.json({
-          user: {
-            id: user.user.id,
-            email: user.user.email || 'dev@admin.com',
-            firstName: 'Dev',
-            lastName: 'Admin',
-            role: user.user.role || 'ADMIN',
-            isActive: true,
-            isBlocked: false,
-            avatarUrl: null,
-            lastLoginAt: new Date().toISOString(),
-            totalOrders: 0,
-            totalSpent: 0,
-            loyaltyPoints: 0,
-            name: 'Dev Admin',
-            type: 'admin',
-          },
-        });
-      }
-      // Production-da səhv mesajı
       return NextResponse.json(
         { error: 'İstifadəçi ID-si etibarsızdır' },
         { status: 400 }
@@ -73,12 +52,12 @@ export async function GET(request: NextRequest) {
         name: [userData.firstName, userData.lastName].filter(Boolean).join(' '),
         type: 'admin',
       },
-    });
+    }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('Admin me GET error:', error);
+    logger.error('Admin me GET error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }

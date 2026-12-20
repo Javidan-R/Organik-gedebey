@@ -7,24 +7,23 @@ import {
   productVariants,
   financeLedger,
   expenses,
+  inventoryLogs,
 } from '@/lib/db/schema';
 import { eq, and, gte, lt, sql, inArray } from 'drizzle-orm';
 import { requireAuth, AuthError } from '@/lib/auth';
+import { logger } from '@/lib/logger';
+import { SALES_STATUSES, isBusinessDate, businessDayRange, roundMoney, dailyEconomics } from '@/lib/commerce/reporting';
 
 export async function GET(request: NextRequest) {
   try {
     await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
-
+ 
     const { searchParams } = new URL(request.url);
     const dateParam = searchParams.get('date');
-    if (!dateParam) {
-      return NextResponse.json({ error: 'Tarix tələb olunur' }, { status: 400 });
+    if (!dateParam || !isBusinessDate(dateParam)) {
+      return NextResponse.json({ error: 'Tarix düzgün deyil (YYYY-MM-DD)' }, { status: 400 });
     }
-
-    const startOfDay = new Date(dateParam);
-    startOfDay.setHours(0, 0, 0, 0);
-    const endOfDay = new Date(dateParam);
-    endOfDay.setHours(23, 59, 59, 999);
+    const { start: startOfDay, end: endOfDay } = businessDayRange(dateParam);
 
     // ─── Günlük sifarişlər (ən ümumi məlumat) ──────────────────────────────
     const dayOrders = await db
@@ -40,19 +39,7 @@ export async function GET(request: NextRequest) {
         and(
           gte(orders.createdAt, startOfDay),
           lt(orders.createdAt, endOfDay),
-          inArray(
-            orders.status,
-            [
-              'PENDING',
-              'CONFIRMED',
-              'PREPARING',
-              'READY_FOR_DELIVERY',
-              'OUT_FOR_DELIVERY',
-              'DELIVERED',
-              'CANCELLED',
-              'REFUNDED',
-            ] as const
-          )
+          inArray(orders.status, [...SALES_STATUSES])
         )
       );
 
@@ -65,6 +52,7 @@ export async function GET(request: NextRequest) {
         variantName: sql<string | null>`MAX(${orderItems.variantName})`,
         totalQty: sql<number>`SUM(${orderItems.qty})`,
         totalRevenue: sql<number>`SUM(${orderItems.subtotal})`,
+        totalCost: sql<number>`SUM(COALESCE(${orderItems.costAtOrder}, 0) * ${orderItems.qty})`,
       })
       .from(orderItems)
       .innerJoin(orders, eq(orderItems.orderId, orders.id))
@@ -73,19 +61,7 @@ export async function GET(request: NextRequest) {
         and(
           gte(orders.createdAt, startOfDay),
           lt(orders.createdAt, endOfDay),
-          inArray(
-            orders.status,
-            [
-              'PENDING',
-              'CONFIRMED',
-              'PREPARING',
-              'READY_FOR_DELIVERY',
-              'OUT_FOR_DELIVERY',
-              'DELIVERED',
-              'CANCELLED',
-              'REFUNDED',
-            ] as const
-          )
+          inArray(orders.status, [...SALES_STATUSES])
         )
       )
       .groupBy(orderItems.productId, orderItems.productName, orderItems.variantId)
@@ -101,8 +77,7 @@ export async function GET(request: NextRequest) {
       .where(
         and(
           gte(financeLedger.date, startOfDay),
-          lt(financeLedger.date, endOfDay),
-          eq(financeLedger.type, 'in')
+          lt(financeLedger.date, endOfDay)
         )
       );
 
@@ -122,12 +97,23 @@ export async function GET(request: NextRequest) {
     // ─── Özət ─────────────────────────────────────────────────────────────
     const totalSales = dayOrders.reduce((sum, o) => sum + Number(o.total), 0);
     const totalExpenses = dayExpenses.reduce((sum, e) => sum + Number(e.amount), 0);
-    const totalFinanceIn = dayLedger.reduce((sum, l) => sum + Number(l.amount), 0);
-    const profit = totalSales - totalExpenses;
+    const totalFinanceIn = dayLedger.filter(l => l.type === "in").reduce((sum, l) => sum + Number(l.amount), 0);
+    const costOfGoods = productSales.reduce((sum, product) => sum + Number(product.totalCost ?? 0), 0);
+    const [waste] = await db.select({ cost: sql<string>`coalesce(sum(${inventoryLogs.totalCost}), 0)` })
+      .from(inventoryLogs).where(and(eq(inventoryLogs.type, 'SPOILAGE'), gte(inventoryLogs.createdAt, startOfDay), lt(inventoryLogs.createdAt, endOfDay)));
+    const spoilageCost = Number(waste?.cost ?? 0);
+    const ledgerOut = dayLedger.filter(row => row.type === 'out').reduce((sum, row) => sum + Number(row.amount), 0);
+    const metrics = dailyEconomics({ sales: totalSales, costOfGoods, expenses: totalExpenses, spoilage: spoilageCost, ledgerIn: totalFinanceIn, ledgerOut });
+    const profit = metrics.netProfit;
 
     return NextResponse.json({
       date: dateParam,
+      revenue: roundMoney(totalSales),
+      orderCount: dayOrders.length,
+      expensesTotal: roundMoney(totalExpenses),
+      profit,
       summary: {
+        costOfGoods, spoilageCost, grossProfit: metrics.grossProfit, grossMargin: metrics.grossMargin, netMargin: metrics.netMargin, cashFlow: metrics.cashFlow,
         totalSales,
         totalExpenses,
         totalFinanceIn,
@@ -144,7 +130,7 @@ export async function GET(request: NextRequest) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('[daily/stats] GET error:', error);
+    logger.error('[daily/stats] GET error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }

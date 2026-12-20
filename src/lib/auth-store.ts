@@ -2,12 +2,12 @@
 // Müştəri tərəfi auth store.
 // Şifrə heç vaxt client-da saxlanılmır.
 // Bütün əməliyyatlar API route-ları vasitəsilə aparılır.
-// Yalnız user metadata localStorage-da persist edilir (token deyil — token cookie-dədir).
+// Sessiya serverdən yoxlanılır və burada yalnız yaddaşda saxlanılır.
 
 'use client'
  
+import { requestJson, RequestError } from '@/lib/api/client'
 import { create } from 'zustand'
-import { persist, createJSONStorage } from 'zustand/middleware'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -32,7 +32,11 @@ export type Address = {
   id: string
   type: 'HOME' | 'WORK' | 'OTHER'
   label: string
-  fullAddress: string
+  fullAddress?: string
+  fullName?: string
+  street?: string
+  building?: string
+  apartment?: string
   city: string
   district?: string
   phone: string
@@ -69,6 +73,8 @@ type AuthState = {
   user: AuthUser | null
   loading: boolean
   _hasHydrated: boolean
+  _sessionChecked: boolean
+  _sessionError: string | null
 
   // Hydration
   setHasHydrated: (v: boolean) => void
@@ -89,191 +95,152 @@ type AuthState = {
 
 // ─── Store ───────────────────────────────────────────────────────────────────
 
-export const useAuthStore = create<AuthState>()(
-  persist(
-    (set, get) => ({
-      user: null,
-      loading: false,
-      _hasHydrated: false,
+let sessionRevision = 0
+let pendingMe: Promise<void> | undefined
+let pendingMeRevision = -1
 
-      setHasHydrated: (v) => set({ _hasHydrated: v }),
+export const useAuthStore = create<AuthState>()((set) => ({
+  user: null,
+  loading: false,
+  _hasHydrated: false,
+  _sessionChecked: false,
+  _sessionError: null,
 
-      // ── Cari istifadəçini API-dən yüklə ────────────────────────────────────
-      fetchMe: async () => {
-        set({ loading: true })
-        try {
-          const res = await fetch('/api/auth/me', { credentials: 'include' })
-          if (res.ok) {
-            const data = await res.json()
-            set({ user: data.user ?? null })
-          } else {
-            set({ user: null })
-          }
-        } catch {
-          set({ user: null })
-        } finally {
-          set({ loading: false })
-        }
-      },
+  setHasHydrated: (v) => set({ _hasHydrated: v }),
 
-      // ── Giriş ──────────────────────────────────────────────────────────────
-      login: async (email, password) => {
-        set({ loading: true })
-        try {
-          const res = await fetch('/api/auth/login', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify({ email, password }),
-          })
-
-          const data = await res.json()
-          if (!res.ok) throw new Error(data.error || 'Giriş uğursuz oldu')
-
-          set({ user: data.user })
-          return data.user as AuthUser
-        } finally {
-          set({ loading: false })
-        }
-      },
-
-      // ── Qeydiyyat ──────────────────────────────────────────────────────────
-      signup: async (signupData) => {
-        set({ loading: true })
-        try {
-          const res = await fetch('/api/auth/signup', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify(signupData),
-          })
-
-          const data = await res.json()
-          if (!res.ok) throw new Error(data.error || 'Qeydiyyat uğursuz oldu')
-
-          set({ user: data.user })
-          return data.user as AuthUser
-        } finally {
-          set({ loading: false })
-        }
-      },
-
-      // ── Çıxış ──────────────────────────────────────────────────────────────
-      logout: async () => {
-        await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' })
-        set({ user: null })
-      },
-
-      // ── Profil yenilə ──────────────────────────────────────────────────────
-      updateProfile: (data) => {
-        set((s) => ({ user: s.user ? { ...s.user, ...data } : null }))
-      },
-
-      // ── Üstünlüklər ────────────────────────────────────────────────────────
-      updatePreferences: (prefs) => {
-        set((s) => {
-          if (!s.user) return {}
-          return {
-            user: {
-              ...s.user,
-              preferences: { ...s.user.preferences, ...prefs },
-            },
-          }
-        })
-      },
-
-      // ── Ünvanlar ───────────────────────────────────────────────────────────
-      addAddress: (address) => {
-        const id = crypto.randomUUID()
-        set((s) => {
-          if (!s.user) return {}
-          const addresses = s.user.addresses ?? []
-          const newAddr: Address = { ...address, id }
-          return {
-            user: {
-              ...s.user,
-              addresses: address.isDefault
-                ? [...addresses.map((a) => ({ ...a, isDefault: false })), newAddr]
-                : [...addresses, newAddr],
-            },
-          }
-        })
-      },
-
-      updateAddress: (id, address) => {
-        set((s) => {
-          if (!s.user) return {}
-          return {
-            user: {
-              ...s.user,
-              addresses: (s.user.addresses ?? []).map((a) =>
-                a.id === id ? { ...a, ...address } : a
-              ),
-            },
-          }
-        })
-      },
-
-      deleteAddress: (id) => {
-        set((s) => {
-          if (!s.user) return {}
-          return {
-            user: {
-              ...s.user,
-              addresses: (s.user.addresses ?? []).filter((a) => a.id !== id),
-            },
-          }
-        })
-      },
-
-      // ── Şifrə bərpası ──────────────────────────────────────────────────────
-      forgotPassword: async (email) => {
-        const res = await fetch('/api/auth/forgot-password', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email }),
-        })
-        const data = await res.json()
-        if (!res.ok) throw new Error(data.error || 'Xəta baş verdi')
-      },
-
-      resetPassword: async (token, password) => {
-        const res = await fetch('/api/auth/reset-password', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token, password }),
-        })
-        const data = await res.json()
-        if (!res.ok) throw new Error(data.error || 'Xəta baş verdi')
-      },
-    }),
-    {
-      name: 'og-auth',
-      storage: createJSONStorage(() => localStorage),
-      // HEÇ VAXT password saxlama — yalnız user metadata
-      partialize: (state) => ({
-        user: state.user
-          ? {
-              id: state.user.id,
-              email: state.user.email,
-              name: state.user.name,
-              role: state.user.role,
-              type: state.user.type,
-              phone: state.user.phone,
-              avatarUrl: state.user.avatarUrl,
-              loyaltyPoints: state.user.loyaltyPoints,
-              totalOrders: state.user.totalOrders,
-              preferences: state.user.preferences,
-              addresses: state.user.addresses,
-            }
-          : null,
-      }),
-      onRehydrateStorage: () => (state) => {
-        state?.setHasHydrated(true)
-      },
+  // ── Cari istifadəçini API-dən yüklə ────────────────────────────────────
+  fetchMe: () => {
+    if (!useAuthStore.getState()._hasHydrated) {
+      try { globalThis.localStorage?.removeItem('og-auth') } catch { /* Storage is optional. */ }
     }
-  )
-)
+    if (pendingMe && pendingMeRevision === sessionRevision) return pendingMe
+    const revision = sessionRevision
+    pendingMeRevision = revision
+    set({ loading: true, _sessionError: null })
+    pendingMe = (async () => {
+      try {
+        const data = await requestJson<{ user: AuthUser | null }>('/api/auth/me/customer?optional=1', { cache: 'no-store' })
+        if (revision === sessionRevision) set({ user: data.user ?? null, _sessionError: null })
+      } catch (error) {
+        if (revision === sessionRevision) {
+          if (error instanceof RequestError && [401, 403, 404].includes(error.status)) set({ user: null, _sessionError: null })
+          else set({ _sessionError: 'Hesab bağlantısı yoxlanmadı. Yenidən cəhd edin.' })
+        }
+      } finally {
+        if (revision === sessionRevision) set({ loading: false, _hasHydrated: true, _sessionChecked: true })
+        if (pendingMeRevision === revision) pendingMe = undefined
+      }
+    })()
+    return pendingMe
+  },
+
+  login: async (email, password) => {
+    const revision = ++sessionRevision
+    set({ loading: true, _sessionError: null })
+    try {
+      const data = await requestJson<{ user: AuthUser }>('/api/auth/login', {
+        method: 'POST', body: { email: email.trim().toLowerCase(), password },
+      })
+      if (revision === sessionRevision) set({ user: data.user, _hasHydrated: true, _sessionChecked: true })
+      return data.user
+    } finally {
+      if (revision === sessionRevision) set({ loading: false })
+    }
+  },
+
+  signup: async (signupData) => {
+    const revision = ++sessionRevision
+    set({ loading: true, _sessionError: null })
+    try {
+      const data = await requestJson<{ user: AuthUser }>('/api/auth/signup', { method: 'POST', body: signupData })
+      if (revision === sessionRevision) set({ user: data.user, _hasHydrated: true, _sessionChecked: true })
+      return data.user
+    } finally {
+      if (revision === sessionRevision) set({ loading: false })
+    }
+  },
+
+  logout: async () => {
+    const revision = ++sessionRevision
+    set({ loading: true, _sessionError: null })
+    try {
+      await requestJson('/api/auth/logout', { method: 'POST' })
+      if (revision === sessionRevision) set({ user: null, _hasHydrated: true, _sessionChecked: true })
+    } finally {
+      if (revision === sessionRevision) set({ loading: false })
+    }
+  },
+
+  // ── Profil yenilə ──────────────────────────────────────────────────────
+  updateProfile: (data) => {
+    set((s) => ({ user: s.user ? { ...s.user, ...data } : null }))
+  },
+
+  // ── Üstünlüklər ────────────────────────────────────────────────────────
+  updatePreferences: (prefs) => {
+    set((s) => {
+      if (!s.user) return {}
+      return {
+        user: {
+          ...s.user,
+          preferences: { ...s.user.preferences, ...prefs },
+        },
+      }
+    })
+  },
+
+  // ── Ünvanlar ───────────────────────────────────────────────────────────
+  addAddress: (address) => {
+    const id = crypto.randomUUID()
+    set((s) => {
+      if (!s.user) return {}
+      const addresses = s.user.addresses ?? []
+      const newAddr: Address = { ...address, id }
+      return {
+        user: {
+          ...s.user,
+          addresses: address.isDefault
+            ? [...addresses.map((a) => ({ ...a, isDefault: false })), newAddr]
+            : [...addresses, newAddr],
+        },
+      }
+    })
+  },
+
+  updateAddress: (id, address) => {
+    set((s) => {
+      if (!s.user) return {}
+      return {
+        user: {
+          ...s.user,
+          addresses: (s.user.addresses ?? []).map((a) =>
+            a.id === id ? { ...a, ...address } : a
+          ),
+        },
+      }
+    })
+  },
+
+  deleteAddress: (id) => {
+    set((s) => {
+      if (!s.user) return {}
+      return {
+        user: {
+          ...s.user,
+          addresses: (s.user.addresses ?? []).filter((a) => a.id !== id),
+        },
+      }
+    })
+  },
+
+  // ── Şifrə bərpası ──────────────────────────────────────────────────────
+  forgotPassword: async (email) => {
+    await requestJson('/api/auth/forgot-password', { method: 'POST', body: { email } })
+  },
+  resetPassword: async (token, password) => {
+    await requestJson('/api/auth/reset-password', { method: 'POST', body: { token, password } })
+  },
+}))
 
 // ─── Hooks ───────────────────────────────────────────────────────────────────
 
@@ -283,7 +250,8 @@ export function useAuth() {
   return {
     user: store.user,
     loading: store.loading,
-    hasHydrated: store._hasHydrated,
+    sessionError: store._sessionError,
+    hasHydrated: store._hasHydrated && store._sessionChecked,
     isAuthenticated: !!store.user,
     isAdmin: ['ADMIN', 'SUPERADMIN', 'MANAGER'].includes(store.user?.role ?? ''),
     isCustomer: store.user?.role === 'CUSTOMER',

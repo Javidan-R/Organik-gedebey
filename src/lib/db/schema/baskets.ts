@@ -17,7 +17,9 @@ import {
 } from 'drizzle-orm/pg-core';
 import { basketTypeEnum, basketVariantEnum } from './enums';
 import { categories } from './categories';
-import { orders, products, productVariants, users } from '.';
+import { orders } from './orders';
+import { products, productVariants } from './products';
+import { users } from './users';
 
 export const baskets = pgTable(
   'baskets',
@@ -164,7 +166,9 @@ export const basketReviews = pgTable(
   (table) => ({
     basketIdx: index('basket_reviews_basket_idx').on(table.basketId),
     userIdx: index('basket_reviews_user_idx').on(table.userId),
+    orderIdIdx: index('basket_reviews_order_id_idx').on(table.orderId),
     approvedIdx: index('basket_reviews_approved_idx').on(table.isApproved),
+    uniqueBasketUser: uniqueIndex('basket_reviews_unique_basket_user').on(table.basketId, table.userId),
   })
 );
 
@@ -179,6 +183,7 @@ export const basketProducts = pgTable(
     quantity: decimal('quantity', { precision: 10, scale: 2 }).notNull(),
     unit: varchar('unit', { length: 50 }),
     displayOrder: integer('display_order').default(0),
+    highlight: boolean('highlight').default(false).notNull(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => ({
@@ -204,5 +209,36 @@ export const basketAnalytics = pgTable(
     userIdx: index('basket_analytics_user_idx').on(table.userId),
     eventTypeIdx: index('basket_analytics_event_type_idx').on(table.eventType),
     createdAtIdx: index('basket_analytics_created_at_idx').on(table.createdAt),
+  })
+);
+
+// ─── Basket Templates (pre-defined configurations) ─────────────────────
+export const basketTemplates = pgTable(
+  'basket_templates',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    name: varchar('name', { length: 255 }).notNull(),
+    slug: varchar('slug', { length: 255 }).notNull().unique(),
+    description: text('description'),
+    type: basketTypeEnum('type').notNull(),
+    basePrice: decimal('base_price', { precision: 10, scale: 2 }).notNull(),
+    suggestedPrice: decimal('suggested_price', { precision: 10, scale: 2 }),
+    marginPercent: integer('margin_percent').default(30),
+    isPublic: boolean('is_public').default(true),
+    categoryId: uuid('category_id').references(() => categories.id, { onDelete: 'set null' }),
+    image: text('image'),
+    tags: text('tags').array(),
+    config: jsonb('config').notNull(), // Stores products list, quantities, etc.
+    displayOrder: integer('display_order').default(0),
+    isActive: boolean('is_active').default(true),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    slugIdx: uniqueIndex('basket_templates_slug_idx').on(table.slug),
+    typeIdx: index('basket_templates_type_idx').on(table.type),
+    categoryIdx: index('basket_templates_category_idx').on(table.categoryId),
+    isActiveIdx: index('basket_templates_is_active_idx').on(table.isActive),
+    displayOrderIdx: index('basket_templates_display_order_idx').on(table.displayOrder),
   })
 );

@@ -2,46 +2,24 @@
 // User Address Details API
  
 import { NextRequest, NextResponse } from 'next/server'
-import { verifyCustomerToken, COOKIE_CUSTOMER } from '@/lib/auth/jwt'
+import { requireCustomerAuth, AuthError, invalidateUserCache } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { addresses, users } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { z } from 'zod'
+import { logger } from '@/lib/logger';
 
-const updateAddressSchema = z.object({
-  type: z.enum(['HOME', 'WORK', 'OTHER']).optional(),
-  label: z.string().optional(),
-  fullName: z.string().min(2).optional(),
-  phone: z.string().min(9).optional(),
-  city: z.string().min(2).optional(),
-  district: z.string().optional(),
-  street: z.string().min(5).optional(),
-  building: z.string().optional(),
-  apartment: z.string().optional(),
-  floor: z.string().optional(),
-  postalCode: z.string().optional(),
-  latitude: z.string().optional(),
-  longitude: z.string().optional(),
-  notes: z.string().optional(),
-  isDefault: z.boolean().optional(),
-})
+import { addressPatchSchema } from '@/lib/account/addresses'
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const cookie = request.cookies.get(COOKIE_CUSTOMER)
-    if (!cookie?.value) {
-      return NextResponse.json({ error: 'Auth required' }, { status: 401 })
-    }
+    const { user: sessionUser } = await requireCustomerAuth(request);
+    const payload = { sub: sessionUser.id };
 
-    const payload = await verifyCustomerToken(cookie.value)
-    if (!payload) {
-      return NextResponse.json({ error: 'Invalid token' }, { status: 401 })
-    }
-
-    const { id } = params
+    const { id } = await params
 
     const address = await db.query.addresses.findFirst({
       where: and(
@@ -56,68 +34,41 @@ export async function GET(
 
     return NextResponse.json({ address })
   } catch (error) {
-    console.error('[account/addresses/[id]] GET error:', error)
+    if (error instanceof AuthError) return NextResponse.json({ error: error.message }, { status: error.status });
+    logger.error('[account/addresses/[id]] GET error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }
 
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const cookie = request.cookies.get(COOKIE_CUSTOMER)
-    if (!cookie?.value) {
-      return NextResponse.json({ error: 'Auth required' }, { status: 401 })
-    }
+    const { user: sessionUser } = await requireCustomerAuth(request);
+    const payload = { sub: sessionUser.id };
 
-    const payload = await verifyCustomerToken(cookie.value)
-    if (!payload) {
-      return NextResponse.json({ error: 'Invalid token' }, { status: 401 })
-    }
-
-    const { id } = params
+    const { id } = await params
     const body = await request.json()
-    const validatedData = updateAddressSchema.parse(body)
+    const validatedData = addressPatchSchema.parse(body)
 
-    // If setting as default, unset other default addresses
-    if (validatedData.isDefault) {
-      await db
-        .update(addresses)
-        .set({ isDefault: false, updatedAt: new Date() })
-        .where(and(
-          eq(addresses.userId, payload.sub),
-          eq(addresses.isDefault, true)
-        ))
-    }
-
-    const [updatedAddress] = await db
-      .update(addresses)
-      .set({
-        ...validatedData,
-        updatedAt: new Date(),
-      })
-      .where(and(
-        eq(addresses.id, id),
-        eq(addresses.userId, payload.sub)
-      ))
-      .returning()
-
-    if (!updatedAddress) {
-      return NextResponse.json({ error: 'Ünvan tapılmadı' }, { status: 404 })
-    }
-
-    // If set as default, update user's default address
-    if (validatedData.isDefault) {
-      await db
-        .update(users)
-        .set({ defaultAddressId: id, updatedAt: new Date() })
-        .where(eq(users.id, payload.sub))
-    }
+    const updatedAddress = await db.transaction(async tx => {
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, payload.sub)).for('update')
+      const existing = await tx.query.addresses.findFirst({ where: and(eq(addresses.id, id), eq(addresses.userId, payload.sub)) })
+      if (!existing) return null
+      // A missing/foreign ID must never clear the customer's current default.
+      if (validatedData.isDefault) await tx.update(addresses).set({ isDefault: false, updatedAt: new Date() }).where(eq(addresses.userId, payload.sub))
+      const [updated] = await tx.update(addresses).set({ ...validatedData, updatedAt: new Date() }).where(and(eq(addresses.id, id), eq(addresses.userId, payload.sub))).returning()
+      if (validatedData.isDefault || (existing.isDefault && validatedData.isDefault === false)) await tx.update(users).set({ defaultAddressId: updated.isDefault ? id : null, updatedAt: new Date() }).where(eq(users.id, payload.sub))
+      return updated
+    })
+    if (!updatedAddress) return NextResponse.json({ error: 'Ünvan tapılmadı' }, { status: 404 })
+    invalidateUserCache(payload.sub)
 
     return NextResponse.json({ address: updatedAddress })
   } catch (error) {
-    console.error('[account/addresses/[id]] PATCH error:', error)
+    if (error instanceof AuthError) return NextResponse.json({ error: error.message }, { status: error.status });
+    logger.error('[account/addresses/[id]] PATCH error:', error)
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: 'Validasiya xətası', details: error.issues }, { status: 400 })
     }
@@ -127,56 +78,32 @@ export async function PATCH(
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const cookie = request.cookies.get(COOKIE_CUSTOMER)
-    if (!cookie?.value) {
-      return NextResponse.json({ error: 'Auth required' }, { status: 401 })
-    }
+    const { user: sessionUser } = await requireCustomerAuth(request);
+    const payload = { sub: sessionUser.id };
 
-    const payload = await verifyCustomerToken(cookie.value)
-    if (!payload) {
-      return NextResponse.json({ error: 'Invalid token' }, { status: 401 })
-    }
+    const { id } = await params
 
-    const { id } = params
-
-    const [deletedAddress] = await db
-      .delete(addresses)
-      .where(and(
-        eq(addresses.id, id),
-        eq(addresses.userId, payload.sub)
-      ))
-      .returning()
-
-    if (!deletedAddress) {
-      return NextResponse.json({ error: 'Ünvan tapılmadı' }, { status: 404 })
-    }
-
-    // If this was the default address, update user's default address
-    if (deletedAddress.isDefault) {
-      const otherAddresses = await db.query.addresses.findMany({
-        where: eq(addresses.userId, payload.sub),
-        limit: 1,
-      })
-
-      if (otherAddresses.length > 0) {
-        await db
-          .update(users)
-          .set({ defaultAddressId: otherAddresses[0].id, updatedAt: new Date() })
-          .where(eq(users.id, payload.sub))
-      } else {
-        await db
-          .update(users)
-          .set({ defaultAddressId: null, updatedAt: new Date() })
-          .where(eq(users.id, payload.sub))
+    const deletedAddress = await db.transaction(async tx => {
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, payload.sub)).for('update')
+      const [deleted] = await tx.delete(addresses).where(and(eq(addresses.id, id), eq(addresses.userId, payload.sub))).returning()
+      if (!deleted) return null
+      if (deleted.isDefault) {
+        const replacement = await tx.query.addresses.findFirst({ where: eq(addresses.userId, payload.sub) })
+        if (replacement) await tx.update(addresses).set({ isDefault: true, updatedAt: new Date() }).where(eq(addresses.id, replacement.id))
+        await tx.update(users).set({ defaultAddressId: replacement?.id ?? null, updatedAt: new Date() }).where(eq(users.id, payload.sub))
       }
-    }
+      return deleted
+    })
+    if (!deletedAddress) return NextResponse.json({ error: 'Ünvan tapılmadı' }, { status: 404 })
+    invalidateUserCache(payload.sub)
 
     return NextResponse.json({ message: 'Ünvan uğurla silindi' })
   } catch (error) {
-    console.error('[account/addresses/[id]] DELETE error:', error)
+    if (error instanceof AuthError) return NextResponse.json({ error: error.message }, { status: error.status });
+    logger.error('[account/addresses/[id]] DELETE error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }

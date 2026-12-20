@@ -5,6 +5,7 @@
  * Professional implementation with best practices
  */
 
+import Link from 'next/link';
 import { useMemo, useState, useCallback, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -26,7 +27,7 @@ import {
   Square,
   TrendingUp,
   SortAsc,
-  BarChart3,
+  BarChart3, 
   ShoppingBag,
   Plus,
   Minus,
@@ -34,6 +35,8 @@ import {
   BadgePercent,
 } from "lucide-react";
 import Image from "next/image";
+import toast from "react-hot-toast";
+import { adminFetch } from "@/lib/fetch-admin";
 import { useApp, useHasHydrated } from "@/lib/store";
 import {
   formatCurrency,
@@ -60,18 +63,39 @@ type SortKey =
 
 interface ManagedProduct extends Product {
   freshState: FreshState;
-  arrivedAt?: string;
-  freshLabel?: string;
+  arrivedAt?: string | null;
+  freshLabel?: string | null;
   isHot?: boolean;
   flashDeal?: boolean;
   flashDealStart?: string;
   flashDealEnd?: string;
-  upcomingTime?: string;
+  upcomingTime?: string | null;
 }
 
 // ============================================================================
 // HELPERS
 // ============================================================================
+
+// Status teqlər DB-də productTags kimi saxlanılır (kiçik hərflə)
+const FT_STATUS_TAGS = new Set(["newarrival", "upcoming", "flashdeal"]);
+
+/** Məhsulun cari teqlərindən status teqlərini çıxarıb yenidən qurur — PATCH tags tam əvəzləmədir */
+function buildFreshTags(
+  p: { tags?: unknown; statusTags?: string[]; isNewArrival?: boolean; flashDeal?: boolean },
+  opts: { fresh?: boolean; upcoming?: boolean; flashDeal?: boolean }
+): string[] {
+  const base = (Array.isArray(p.tags) ? p.tags : [])
+    .map(String)
+    .filter((t) => !FT_STATUS_TAGS.has(t.toLowerCase()));
+  const tags = [...base];
+  const fresh = opts.fresh ?? Boolean(p.isNewArrival || p.statusTags?.includes("newArrival"));
+  const upcoming = opts.upcoming ?? Boolean(p.statusTags?.includes("upcoming"));
+  const flash = opts.flashDeal ?? Boolean(p.flashDeal || p.statusTags?.includes("flashDeal"));
+  if (fresh) tags.push("newarrival");
+  if (upcoming) tags.push("upcoming");
+  if (flash) tags.push("flashdeal");
+  return tags;
+}
 
 function calcMargin(sale: number, cost: number): number {
   if (sale <= 0) return 0;
@@ -211,9 +235,13 @@ function ProductRow({
   );
   const [applyToAllVariants, setApplyToAllVariants] = useState(false);
 
-  const [discountType, setDiscountType] = useState<"none" | "percent" | "fixed">(
-    (product.discountType as any) ?? "none"
-  );
+  // Endirim tipini normalize et — storefront 'percentage'/'fixed' tanıyır, 'percent'/'PERCENTAGE' yox
+  const [discountType, setDiscountType] = useState<"none" | "percent" | "fixed">(() => {
+    const raw = String(product.discountType ?? "").toLowerCase();
+    if (raw === "percentage" || raw === "percent") return "percent";
+    if (raw === "fixed") return "fixed";
+    return "none";
+  });
   const [discountValue, setDiscountValue] = useState<number>(
     product.discountValue ?? 0
   );
@@ -245,7 +273,6 @@ function ProductRow({
 
   const handleSave = async () => {
     setSaving(true);
-    await new Promise((r) => setTimeout(r, 280));
 
     const updates: Partial<ManagedProduct> = {
       arrivedAt,
@@ -255,35 +282,76 @@ function ProductRow({
       flashDeal,
       flashDealStart: flashStart,
       flashDealEnd: flashEnd,
-      discountType: discountType === "none" ? undefined : (discountType as any),
+      discountType:
+        discountType === "none"
+          ? undefined
+          : discountType === "percent"
+          ? "percentage"
+          : "fixed",
       discountValue: discountType === "none" ? 0 : discountValue,
       price: localSalePrice,
       costPrice: localCostPrice,
     };
 
     if (product.variants?.length) {
-      if (applyToAllVariants) {
-        const newVariants = product.variants.map((v: Variant) => ({
+      const variants = product.variants;
+      if (variants.length === 1) {
+        // Tək variant — birbaşa yaz
+        updates.variants = variants.map((v: Variant, i: number) =>
+          i === 0
+            ? { ...v, price: localSalePrice, costPrice: localCostPrice, stock: localStock }
+            : { ...v }
+        );
+      } else if (applyToAllVariants) {
+        // "Hamısına tətbiq" — cəmi stok variantlar arasında bərabər bölünür (qalıq birinciyə)
+        const n = variants.length;
+        const base = Math.floor(localStock / n);
+        const rem = localStock - base * n;
+        updates.variants = variants.map((v: Variant, i: number) => ({
           ...v,
           price: localSalePrice,
           costPrice: localCostPrice,
-          stock: localStock,
+          stock: base + (i === 0 ? rem : 0),
         }));
-        updates.variants = newVariants;
       } else {
-        const newVariants = product.variants.map((v: Variant, i: number) => {
-          if (i === 0) {
-            return {
-              ...v,
-              price: localSalePrice,
-              costPrice: localCostPrice,
-              stock: localStock,
-            };
-          }
-          return { ...v };
-        });
-        updates.variants = newVariants;
+        // Çoxvariantlı, "yalnız birinci" — localStock ÜMUMİ stokdur:
+        // birinci variant qalanların üstündəki fərqi qəbul edir → cəm səhv olmur
+        const othersStock = variants.slice(1).reduce((s: number, v: Variant) => s + (v.stock || 0), 0);
+        updates.variants = variants.map((v: Variant, i: number) => ({
+          ...v,
+          ...(i === 0
+            ? { price: localSalePrice, costPrice: localCostPrice, stock: Math.max(0, localStock - othersStock) }
+            : {}),
+        }));
       }
+    }
+
+    // Serverə persist — PATCH tags/variants tam əvəzləmədir, tam siyahı göndərilir
+    try {
+      await adminFetch(`/api/admin/products/${product.id}`, {
+        method: "PATCH",
+        body: {
+          price: localSalePrice,
+          costPrice: localCostPrice,
+          discountType:
+            discountType === "none"
+              ? null
+              : discountType === "percent"
+              ? "PERCENTAGE"
+              : "FIXED",
+          discountValue: discountType === "none" ? 0 : discountValue,
+          variants: updates.variants,
+          tags: buildFreshTags(product, { flashDeal }),
+          arrivedAt: arrivedAt || null,
+          freshLabel: freshLabel || null,
+          isHot,
+          upcomingTime: upcomingTime || null,
+          flashDealStart: flashStart || null,
+          flashDealEnd: flashEnd || null,
+        },
+      });
+    } catch {
+      toast.error("Dəyişikliklər serverə yazılmadı — yalnız bu sessiyada yadda saxlanıldı");
     }
 
     onUpdate(product.id, updates);
@@ -567,7 +635,7 @@ function ProductRow({
                             Çox satılan
                           </p>
                           <p className="text-[10px] text-slate-400">
-                            Kartda "Hot" etiketi
+                            Kartda “Hot” etiketi
                           </p>
                         </div>
                       </div>
@@ -999,52 +1067,72 @@ export default function AdminFreshTodayPage() {
   const selectAll = () => setSelectedIds(new Set(filteredList.map((p) => p.id)));
   const clearSelect = () => setSelectedIds(new Set());
 
-  /* Bulk actions */
-  const bulkMarkFresh = () => {
-    managedProducts
-      .filter((p) => selectedIds.has(p.id))
-      .forEach((p) => {
-        const tags = (p.statusTags ?? []).filter(
-          (t) => t !== "newArrival" && t !== "upcoming"
-        );
-        updateProduct({
-          ...p,
-          isNewArrival: true,
-          statusTags: [...tags, "newArrival"] as ProductStatus[],
+  /* Vəziyyət dəyişikliklərini DB-yə persist et (statusTags DB-də productTags-dir) */
+  const persistStatus = useCallback(
+    async (p: ManagedProduct, opts: { fresh?: boolean; upcoming?: boolean }) => {
+      try {
+        await adminFetch(`/api/admin/products/${p.id}`, {
+          method: "PATCH",
+          body: {
+            isNewArrival: Boolean(
+              opts.fresh ?? (p.isNewArrival || p.statusTags?.includes("newArrival"))
+            ),
+            tags: buildFreshTags(p, opts),
+          },
         });
+      } catch {
+        toast.error(`${p.name}: serverə yazılmadı`);
+      }
+    },
+    []
+  );
+
+  /* Bulk actions — lokal state + server persist */
+  const bulkMarkFresh = () => {
+    const targets = managedProducts.filter((p) => selectedIds.has(p.id));
+    targets.forEach((p) => {
+      const tags = (p.statusTags ?? []).filter(
+        (t) => t !== "newArrival" && t !== "upcoming"
+      );
+      updateProduct({
+        ...p,
+        isNewArrival: true,
+        statusTags: [...tags, "newArrival"] as ProductStatus[],
       });
+      void persistStatus(p, { fresh: true });
+    });
     clearSelect();
   };
 
   const bulkMarkUpcoming = () => {
-    managedProducts
-      .filter((p) => selectedIds.has(p.id))
-      .forEach((p) => {
-        const tags = (p.statusTags ?? []).filter(
-          (t) => t !== "newArrival" && t !== "upcoming"
-        );
-        updateProduct({
-          ...p,
-          isNewArrival: false,
-          statusTags: [...tags, "upcoming"] as ProductStatus[],
-        });
+    const targets = managedProducts.filter((p) => selectedIds.has(p.id));
+    targets.forEach((p) => {
+      const tags = (p.statusTags ?? []).filter(
+        (t) => t !== "newArrival" && t !== "upcoming"
+      );
+      updateProduct({
+        ...p,
+        isNewArrival: false,
+        statusTags: [...tags, "upcoming"] as ProductStatus[],
       });
+      void persistStatus(p, { upcoming: true, fresh: false });
+    });
     clearSelect();
   };
 
   const bulkClearState = () => {
-    managedProducts
-      .filter((p) => selectedIds.has(p.id))
-      .forEach((p) => {
-        const tags = (p.statusTags ?? []).filter(
-          (t) => t !== "newArrival" && t !== "upcoming"
-        );
-        updateProduct({
-          ...p,
-          isNewArrival: false,
-          statusTags: tags as ProductStatus[],
-        });
+    const targets = managedProducts.filter((p) => selectedIds.has(p.id));
+    targets.forEach((p) => {
+      const tags = (p.statusTags ?? []).filter(
+        (t) => t !== "newArrival" && t !== "upcoming"
+      );
+      updateProduct({
+        ...p,
+        isNewArrival: false,
+        statusTags: tags as ProductStatus[],
       });
+      void persistStatus(p, { fresh: false, upcoming: false });
+    });
     clearSelect();
   };
 
@@ -1062,8 +1150,9 @@ export default function AdminFreshTodayPage() {
         isNewArrival: newFresh,
         statusTags: [...tags, ...(newFresh ? ["newArrival"] : [])] as ProductStatus[],
       });
+      void persistStatus(p, { fresh: newFresh });
     },
-    [managedProducts, updateProduct]
+    [managedProducts, updateProduct, persistStatus]
   );
 
   const handleToggleUpcoming = useCallback(
@@ -1079,8 +1168,9 @@ export default function AdminFreshTodayPage() {
         isNewArrival: false,
         statusTags: [...tags, ...(newUpcoming ? ["upcoming"] : [])] as ProductStatus[],
       });
+      void persistStatus(p, newUpcoming ? { upcoming: true, fresh: false } : { upcoming: false });
     },
-    [managedProducts, updateProduct]
+    [managedProducts, updateProduct, persistStatus]
   );
 
   const handleMarkArrived = useCallback(
@@ -1095,8 +1185,9 @@ export default function AdminFreshTodayPage() {
         isNewArrival: true,
         statusTags: [...tags, "newArrival"] as ProductStatus[],
       });
+      void persistStatus(p, { fresh: true, upcoming: false });
     },
-    [managedProducts, updateProduct]
+    [managedProducts, updateProduct, persistStatus]
   );
 
   const handleUpdate = useCallback(
@@ -1136,6 +1227,7 @@ export default function AdminFreshTodayPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 pb-24">
+      <Link href="/admin/fresh-today/reservations" className="flex min-h-12 items-center justify-center bg-[#133c2c] px-4 text-sm font-bold text-white">Gələcək məhsullar · İstəklər və ödənişli ayırmalar →</Link>
       {/* ══ HEADER ══ */}
       <div
         className="sticky top-0 z-40 bg-white border-b border-slate-100
@@ -1150,11 +1242,15 @@ export default function AdminFreshTodayPage() {
             <Leaf className="h-5 w-5 text-yellow-300" />
           </div>
           <div className="flex-1 min-w-0">
+            <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-emerald-600/80">
+              {new Date().toLocaleDateString('az-AZ', { weekday: 'long', day: 'numeric', month: 'long' })}
+            </p>
             <h1 className="font-black text-emerald-900 text-base leading-tight">
               Bu Gün Gələnlər
             </h1>
             <p className="text-[11px] text-slate-400 mt-0.5">
               {freshList.length} aktiv · {upcomingList.length} gözlənilir
+              {freshList.length > 0 && ` · Potensial ${formatCurrency(profitPotential)}`}
             </p>
           </div>
           {/* Sort button */}
@@ -1206,7 +1302,7 @@ export default function AdminFreshTodayPage() {
         </div>
 
         {/* Stats row */}
-        <div className="grid grid-cols-4 gap-1.5 px-4 pb-3">
+        <div className="grid grid-cols-3 gap-1.5 px-4 pb-3 sm:grid-cols-5">
           <div className="rounded-2xl p-2.5 bg-blue-50 border border-blue-100">
             <ShoppingBag className="w-3.5 h-3.5 text-blue-600 mb-1" />
             <p className="text-xl font-black text-blue-700 leading-none">

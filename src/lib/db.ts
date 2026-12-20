@@ -1,18 +1,20 @@
-// src/lib/db.ts
-import { drizzle } from 'drizzle-orm/postgres-js'
-import postgres from 'postgres'
-import * as schema from '@/lib/db/schema'   
+import { drizzle } from 'drizzle-orm/postgres-js';
+import postgres from 'postgres';
+import * as schema from '@/lib/db/schema';
+import { databaseOptions } from '@/lib/db/options';
+
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) throw new Error('DATABASE_URL is required');
-
-// Remove any unsupported parameters that might confuse the driver
-const cleanUrl = connectionString.replace(/&channel_binding=require/gi, '');
-
-const client = postgres(cleanUrl, {
-  max: 10,
-  idle_timeout: 20,
-  connect_timeout: 15,
-  ssl: cleanUrl.includes('sslmode=require') ? 'require' : 'prefer',
-});
-
-export const db = drizzle(client, { schema });
+const { url, options } = databaseOptions(connectionString);
+const databaseGlobals = globalThis as unknown as { yaylaqSql?: ReturnType<typeof postgres> };
+// One pool per server process, including hot reloads and legacy import paths.
+export const sqlClient = databaseGlobals.yaylaqSql ?? postgres(url, options);
+databaseGlobals.yaylaqSql = sqlClient;
+export const db = drizzle(sqlClient, { schema });
+export type DB = typeof db;
+export type Transaction = Parameters<Parameters<DB['transaction']>[0]>[0];
+export async function closeDb() {
+  await sqlClient.end({ timeout: 5 });
+  if (databaseGlobals.yaylaqSql === sqlClient) delete databaseGlobals.yaylaqSql;
+}
+export default db;

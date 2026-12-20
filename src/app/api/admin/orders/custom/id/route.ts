@@ -6,7 +6,8 @@ import { products, productVariants, users, orders, orderItems } from '@/lib/db/s
 import { eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { carts, cartItems } from '@/lib/db/schema/carts';
-
+import { logger } from '@/lib/logger';
+ 
 const quoteItemSchema = z.object({
   id: z.string().uuid(),
   adminPrice: z.number().min(0).optional(),
@@ -44,8 +45,8 @@ async function loadFullCart(id: string) {
     const catalogPrice = variant?.basePrice != null ? Number(variant.basePrice) : Number(product?.basePrice ?? 0);
     return {
       ...i,
-      productName: i.isCustom ? i.customName : product?.name ?? 'Silinmiş məhsul',
-      catalogPrice: i.isCustom ? null : catalogPrice,
+      productName: i.isCustomItem ? i.customName : product?.name ?? 'Silinmiş məhsul',
+      catalogPrice: i.isCustomItem ? null : catalogPrice,
       costPrice: variant?.costPrice != null ? Number(variant.costPrice) : null,
     };
   });
@@ -62,7 +63,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ order: full });
   } catch (error) {
     if (error instanceof AuthError) return NextResponse.json({ error: error.message }, { status: error.status });
-    console.error('Custom order GET error:', error);
+    logger.error('Custom order GET error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }
@@ -106,17 +107,17 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
       let totalQuoted = 0;
       for (const item of allItems) {
-        if (item.isCustom) {
+        if (item.isCustomItem) {
           if (item.isAvailable === false) continue; // tapılmayan məhsul cəmə daxil edilmir
           const price = item.adminPrice != null ? Number(item.adminPrice) : 0;
-          totalQuoted += price * item.quantity;
+          totalQuoted += price * (item.quantity ?? 1);
         } else {
           const variant = item.variantId ? variantMap.get(item.variantId) : undefined;
           const product = item.productId ? productMap.get(item.productId) : undefined;
           const price = item.adminPrice != null
             ? Number(item.adminPrice)
             : (variant?.basePrice != null ? Number(variant.basePrice) : Number(product?.basePrice ?? 0));
-          totalQuoted += price * item.quantity;
+          totalQuoted += price * (item.quantity ?? 1);
         }
       }
 
@@ -158,14 +159,18 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       if (includedItems.length === 0) {
         return NextResponse.json({ error: 'Sifarişə daxil ediləcək heç bir məhsul yoxdur' }, { status: 400 });
       }
+      if (!full.customerPhone) {
+        return NextResponse.json({ error: 'Sifariş üçün müştərinin telefon nömrəsi tələb olunur' }, { status: 400 });
+      }
+      const customerPhone = full.customerPhone;
 
       const result = await db.transaction(async (tx) => {
         const orderNumber = `CUSTOM-${Date.now().toString(36).toUpperCase()}`;
         const total = includedItems.reduce((sum, item) => {
-          const price = item.isCustom
+          const price = item.isCustomItem
             ? Number(item.adminPrice ?? 0)
             : Number(item.adminPrice ?? item.catalogPrice ?? 0);
-          return sum + price * item.quantity;
+          return sum + price * (item.quantity ?? 1);
         }, 0);
 
         const customerFullName = full.user
@@ -178,7 +183,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
             orderNumber,
             userId: full.userId,
             customerName: customerFullName || 'Müştəri',
-            customerPhone: full.customerPhone,
+            customerPhone,
             deliveryAddressText: 'Əlaqə zamanı dəqiqləşdiriləcək',
             subtotal: total.toFixed(2),
             discountAmount: '0',
@@ -198,22 +203,23 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
         await tx.insert(orderItems).values(
           includedItems.map((item) => {
-            const price = item.isCustom
+            const price = item.isCustomItem
               ? Number(item.adminPrice ?? 0)
               : Number(item.adminPrice ?? item.catalogPrice ?? 0);
+            const qty = item.quantity ?? 1;
             return {
               orderId: newOrder.id,
-              productId: item.isCustom ? null : item.productId,
-              variantId: item.isCustom ? null : item.variantId,
-              productName: item.productName,
+              productId: item.isCustomItem ? null : (item.productId ?? null),
+              variantId: item.isCustomItem ? null : (item.variantId ?? null),
+              productName: item.productName ?? 'Məhsul',
               variantName: null,
-              qty: item.quantity,
+              qty,
               priceAtOrder: price.toFixed(2),
               costAtOrder: (item.costPrice ?? 0).toFixed(2),
-              subtotal: (price * item.quantity).toFixed(2),
+              subtotal: (price * qty).toFixed(2),
               createdAt: new Date(),
             };
-          })
+          }) as any
         );
 
         const [updatedCart] = await tx
@@ -237,7 +243,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     return NextResponse.json({ error: 'Bilinməyən əməliyyat' }, { status: 400 });
   } catch (error) {
     if (error instanceof AuthError) return NextResponse.json({ error: error.message }, { status: error.status });
-    console.error('Custom order PATCH error:', error);
+    logger.error('Custom order PATCH error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }

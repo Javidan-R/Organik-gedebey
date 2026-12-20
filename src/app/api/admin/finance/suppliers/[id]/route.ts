@@ -1,92 +1,38 @@
-// src/app/api/admin/finance/suppliers/[id]/route.ts
-// Admin Finance Supplier API - Individual Supplier Operations
+import { type NextRequest } from 'next/server';
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { db } from '@/lib/db';
+import { financeSuppliers } from '@/lib/db/schema';
+import { requireAuth } from '@/lib/auth';
+import { requireCsrf } from '@/lib/csrf';
+import { financeError, financeResponse, financeRoles, supplierInput } from '@/lib/services/admin-finance';
 
-import { NextRequest, NextResponse } from 'next/server'
-import { requireAuth, AuthError } from '@/lib/auth'
-import { db } from '@/lib/db'
-import { z } from 'zod'
+type Params = { params: Promise<{ id: string }> };
+const condition = async ({ params }: Params) => eq(financeSuppliers.id, z.uuid().parse((await params).id));
 
-const updateSupplierSchema = z.object({
-  name: z.string().min(2, 'Ad ən az 2 simvol olmalıdır').optional(),
-  contactPerson: z.string().optional(),
-  email: z.string().email().optional(),
-  phone: z.string().optional(),
-  address: z.string().optional(),
-  paymentTerms: z.string().optional(),
-  notes: z.string().optional(),
-  isActive: z.boolean().optional(),
-})
-
-export async function GET(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function GET(request: NextRequest, context: Params) {
   try {
-    await requireAuth(request, ['ADMIN', 'MANAGER', 'SUPERADMIN'])
-    
-    const { id } = params
-    
-    // This would need a suppliers table in the schema
-    // For now, return a placeholder response
-    return NextResponse.json({ 
-      error: 'Suppliers table not yet implemented in schema' 
-    }, { status: 501 })
-  } catch (error) {
-    if (error instanceof AuthError) {
-      return NextResponse.json({ error: error.message }, { status: error.status })
-    }
-    console.error('Supplier GET error:', error)
-    return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
-  }
+    await requireAuth(request, [...financeRoles]);
+    const [supplier] = await db.select().from(financeSuppliers).where(await condition(context));
+    return supplier ? financeResponse({ supplier }) : financeResponse({ error: 'Tədarükçü tapılmadı.' }, 404);
+  } catch (error) { return financeError(error); }
 }
 
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function PATCH(request: NextRequest, context: Params) {
   try {
-    await requireAuth(request, ['ADMIN', 'MANAGER', 'SUPERADMIN'])
-    
-    const { id } = params
-    const body = await request.json()
-    const validatedData = updateSupplierSchema.parse(body)
-
-    // This would need a suppliers table in the schema
-    // For now, return a placeholder response
-    return NextResponse.json({ 
-      error: 'Suppliers table not yet implemented in schema' 
-    }, { status: 501 })
-  } catch (error) {
-    if (error instanceof AuthError) {
-      return NextResponse.json({ error: error.message }, { status: error.status })
-    }
-    if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: 'Validasiya xətası', details: error.issues }, { status: 400 })
-    }
-    console.error('Supplier PATCH error:', error)
-    return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
-  }
+    await requireAuth(request, ['ADMIN', 'SUPERADMIN']);
+    await requireCsrf(request);
+    const values = supplierInput.omit({ paymentTermDays: true }).partial().extend({ paymentTermDays: z.number().int().min(0).max(365).optional(), isActive: z.boolean().optional() }).parse(await request.json().catch(() => null));
+    const [supplier] = await db.update(financeSuppliers).set({ ...values, updatedAt: new Date() }).where(await condition(context)).returning();
+    return supplier ? financeResponse({ supplier }) : financeResponse({ error: 'Tədarükçü tapılmadı.' }, 404);
+  } catch (error) { return financeError(error); }
 }
 
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function DELETE(request: NextRequest, context: Params) {
   try {
-    await requireAuth(request, ['ADMIN', 'SUPERADMIN'])
-    
-    const { id } = params
-
-    // This would need a suppliers table in the schema
-    // For now, return a placeholder response
-    return NextResponse.json({ 
-      error: 'Suppliers table not yet implemented in schema' 
-    }, { status: 501 })
-  } catch (error) {
-    if (error instanceof AuthError) {
-      return NextResponse.json({ error: error.message }, { status: error.status })
-    }
-    console.error('Supplier DELETE error:', error)
-    return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
-  }
+    await requireAuth(request, ['ADMIN', 'SUPERADMIN']);
+    await requireCsrf(request);
+    const [supplier] = await db.update(financeSuppliers).set({ isActive: false, updatedAt: new Date() }).where(await condition(context)).returning();
+    return supplier ? financeResponse({ supplier }) : financeResponse({ error: 'Tədarükçü tapılmadı.' }, 404);
+  } catch (error) { return financeError(error); }
 }

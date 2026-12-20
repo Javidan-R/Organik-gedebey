@@ -1,10 +1,21 @@
 
 export { default as Button } from "./button";
+export { default as Badge, badgeVariants } from "./badge";
+export { default as Card, CardPad, cardVariants } from "./card";
+export { default as Modal, modalPanelVariants } from "./modal";
+export { default as Tabs, tabsListVariants } from "./tabs";
+export type { TabItem, TabsProps } from "./tabs";
+export { default as IconButton, iconButtonVariants } from "./icon-button";
+export type { IconButtonProps } from "./icon-button";
+export { default as SectionHeader, headerVariants } from "./section-header";
+export type { SectionHeaderProps } from "./section-header";
 export { default as Tooltip } from "./tooltip";
 export { Input } from "./input";
-export {  Switch } from "./switch";
+export { Switch } from "./switch";
 export { CheckboxInput } from "./checkbox";
 export { ArrayFieldInput } from "./fieldinput";
 export { Textarea } from "./textarea";
 export { Select } from "./select";
-
+export type { SelectOption, SelectProps } from "./select";
+export { Table } from "./table";
+export { Breadcrumb } from "./breadcrumb";

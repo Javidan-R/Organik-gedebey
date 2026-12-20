@@ -4,15 +4,17 @@ import { requireAuth, AuthError } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { orderItems, orders } from '@/lib/db/schema'
 import { eq, desc, and, sql, gte, lte } from 'drizzle-orm'
+import { logger } from '@/lib/logger';
+import { parsePaginationParams } from '@/lib/validation';
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     await requireAuth(request, ['ADMIN', 'MANAGER', 'SUPERADMIN'])
-
-    const { id } = params
+ 
+    const { id } = await params
     const { searchParams } = new URL(request.url)
     const page = parseInt(searchParams.get('page') || '1')
     const limit = parseInt(searchParams.get('limit') || '50')
@@ -103,7 +105,7 @@ export async function GET(
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status })
     }
-    console.error('Product orders GET error:', error)
+    logger.error('Product orders GET error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }

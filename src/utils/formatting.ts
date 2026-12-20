@@ -3,6 +3,7 @@
  * All formatting functions to prevent code duplication
  */
  
+import { formatAzeriMoney } from '@/lib/format-money';
 import { DiscountType } from '@/lib/types';
 
 // ============================================================================
@@ -19,23 +20,16 @@ export const currency = (
   minDecimals: number = 2,
   maxDecimals: number = 2,
 ): string => {
-  if (value === undefined || value === null) return '0.00 ₼';
-  
-  const v = Number(value);
-  if (isNaN(v) || !isFinite(v)) return '0.00 ₼'; 
-
-  return new Intl.NumberFormat('az-AZ', {
-    style: 'currency',
-    currency: 'AZN',
-    minimumFractionDigits: minDecimals,
-    maximumFractionDigits: maxDecimals,
-  }).format(v).replace('AZN', '₼');
+  return formatAzeriMoney(Number(value ?? 0), 'AZN', minDecimals, maxDecimals);
 };
 /**
  * Simple currency formatter (legacy compatibility)
+ * Kanonik `currency()`-ə delegasiya edir — vahid az-AZ formatı.
+ * Fərqli simvol istənildə köhnə "X.XX SYMBOL" formatı saxlanılır.
  */
 export function formatCurrency(value: number, currencySymbol: string = '₼'): string {
-  if (typeof value !== 'number' || isNaN(value) || !isFinite(value)) return `0.00 ${currencySymbol}`;
+  if (currencySymbol === '₼' || currencySymbol === 'AZN') return currency(value);
+  if (!Number.isFinite(value)) return `0.00 ${currencySymbol}`;
   return `${value.toFixed(2)} ${currencySymbol}`;
 }
 
@@ -166,25 +160,7 @@ export function formatTime(dateString: string | Date): string {
  * Slugify text for URLs
  * Handles Azerbaijani characters
  */
-export function slugify(text: string): string {
-  const charMap: Record<string, string> = {
-    ə: 'e', Ə: 'e',
-    ö: 'o', Ö: 'o',
-    ü: 'u', Ü: 'u',
-    ğ: 'g', Ğ: 'g',
-    ş: 's', Ş: 's',
-    ç: 'c', Ç: 'c',
-    ı: 'i', I: 'i',
-  };
-
-  return text
-    .toLowerCase()
-    .replace(/[əöüğşçı]/g, (m) => charMap[m] || m)
-    .replace(/[^a-z0-9\s-]/g, '')
-    .trim()
-    .replace(/\s+/g, '-')
-    .replace(/-+/g, '-');
-}
+export { slugify } from '@/lib/utils/slug';
 
 /**
  * Truncate text with ellipsis

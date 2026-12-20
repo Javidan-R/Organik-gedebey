@@ -4,15 +4,27 @@ import { orders } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { getCustomerFromRequest } from '@/lib/auth/server'
 import { z } from 'zod'
+import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit'
+import { logger } from '@/lib/logger'
 
 // Validation schema for rating
 const ratingSchema = z.object({
   rating: z.number().int().min(1).max(5),
 })
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const ip = getClientIp(req)
+  const { allowed, retryAfterSec } = checkRateLimit('account:order-rating', ip, 5, 60 * 60 * 1000)
+  if (!allowed) {
+    const { body, status, headers } = rateLimitResponse(
+      'Çox sayda cəhd. 1 saat sonra yenidən cəhd edin.',
+      retryAfterSec
+    )
+    return NextResponse.json(body, { status, headers })
+  }
+
   try {
-    const customer = getCustomerFromRequest(req)
+    const customer = await getCustomerFromRequest(req)
     if (!customer) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
@@ -25,7 +37,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       .select()
       .from(orders)
       .where(and(
-        eq(orders.id, params.id),
+        eq(orders.id, (await params).id),
         eq(orders.userId, customer.sub)
       ))
       .limit(1)
@@ -45,7 +57,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     // Update order rating
     await db.update(orders)
       .set({ rating: validatedData.rating })
-      .where(eq(orders.id, params.id))
+      .where(eq(orders.id, (await params).id))
 
     return NextResponse.json({ success: true })
   } catch (error) {
@@ -56,7 +68,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       )
     }
 
-    console.error('Order rating error:', error)
+    logger.error('Order rating error:', { error })
     return NextResponse.json({ error: 'Failed to rate order' }, { status: 500 })
   }
 }

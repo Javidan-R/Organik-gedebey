@@ -12,16 +12,16 @@ import { useRouter } from 'next/navigation'
 import { useAuth } from '@/lib/auth-store'
 
 export function useRequireAuth(redirectTo = '/login') {
-  const { user, loading, hasHydrated } = useAuth()
+  const { user, loading, hasHydrated, sessionError } = useAuth()
   const router = useRouter()
 
   useEffect(() => {
-    if (hasHydrated && !loading && !user) {
-      router.push(redirectTo)
+    if (hasHydrated && !loading && !user && !sessionError) {
+      router.replace(redirectTo)
     }
-  }, [hasHydrated, loading, user, redirectTo, router])
+  }, [hasHydrated, loading, user, redirectTo, router, sessionError])
 
-  return { user, loading, isReady: hasHydrated && !loading }
+  return { user, loading, sessionError, isReady: hasHydrated && !loading && !sessionError }
 }
 
 export function useRedirectIfAuth(redirectTo = '/account') {
@@ -30,7 +30,7 @@ export function useRedirectIfAuth(redirectTo = '/account') {
 
   useEffect(() => {
     if (hasHydrated && !loading && user) {
-      router.push(redirectTo)
+      router.replace(redirectTo)
     }
   }, [hasHydrated, loading, user, redirectTo, router])
 

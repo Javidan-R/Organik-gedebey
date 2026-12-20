@@ -1,7 +1,11 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "lib": ["dom", "dom.iterable", "esnext"],
+    "lib": [
+      "dom",
+      "dom.iterable",
+      "esnext"
+    ],
     "allowJs": true,
     "skipLibCheck": true,
     "strict": true,
@@ -12,41 +16,48 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "jsx": "react-jsx",
-    "incremental": false,
-    "baseUrl": "src",
+    "incremental": true,
     "paths": {
-      "@/*": ["*"]
+      "@/*": [
+        "./src/*"
+      ]
     },
     "plugins": [
       {
         "name": "next"
       }
     ],
-
+    "types": ["node", "jest"],
+    "ignoreDeprecations": "5.0",
     // ── Performans üçün ciddi yoxlamaları səhv bildirişə çevirək ─────
-    "noUnusedLocals": false,           // ❌ vaxt aparan əsas səbəb
-    "noUnusedParameters": false,       // ❌ əlavə yüklənmə
-    "noImplicitReturns": false,        // ❌ funksiya daxilində yoxlama
-    "noFallthroughCasesInSwitch": true, // ✅ işlək qala bilər
-    "noUncheckedIndexedAccess": false,  // ❌ hər massiv/obyekt girişində yoxlama
-    "noImplicitOverride": false,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedIndexedAccess": false,
+    "noImplicitOverride": true,
     "noPropertyAccessFromIndexSignature": false,
     "forceConsistentCasingInFileNames": true,
-
     // Əlavə performans
     "skipDefaultLibCheck": true,
     "useDefineForClassFields": true
   },
   "include": [
     "next-env.d.ts",
-    "**/*.ts",
-    "**/*.tsx",
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "next.config.ts",
+    "drizzle.config.ts",
+    "tailwind.config.ts",
+    "sentry.*.config.ts",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts",
-    "**/*.mts"
+    "src/**/*.mts"
   ],
   "exclude": [
     "node_modules",
+    "node_modules.*",
+    ".next-*",
     ".next",
     "out",
     "dist",

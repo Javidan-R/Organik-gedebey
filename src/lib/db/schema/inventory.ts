@@ -39,6 +39,7 @@ export const inventoryLogs = pgTable(
   (table) => ({
     productIdx: index('inventory_logs_product_idx').on(table.productId),
     typeIdx: index('inventory_logs_type_idx').on(table.type),
+    typeDateIdx: index('inventory_logs_type_date_idx').on(table.type, table.createdAt.desc(), table.id.desc()),
     createdAtIdx: index('inventory_logs_created_at_idx').on(table.createdAt),
   })
 );

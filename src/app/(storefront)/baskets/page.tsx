@@ -1,49 +1,105 @@
 // src/app/(storefront)/baskets/page.tsx
 'use client';
+import { useCustomizeCatalogBasket } from '@/hooks/useCustomizeCatalogBasket';
+import { BasketIdeasCatalog } from '@/components/ui/organisms/BasketIdeasCatalog';
+import { BasketContentsModal } from '@/components/storefront/baskets/BasketContentsModal';
+import { BasketCompareModal } from '@/components/storefront/baskets/BasketCompareModal';
+import { basketComposition } from '@/lib/commerce/basket-composition';
+import { farmBasketImages } from '@/data/basket-campaign';
+import { basketOffer } from '@/lib/commerce/basket-offer';
+import { RealActivityBadge } from '@/components/activity/StorefrontActivity';
+import { BasketTestimonials } from '@/components/activity/BasketTestimonials';
 
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
   motion, AnimatePresence, useScroll, useTransform,
-  useMotionValue,
-} from 'framer-motion';
+  useMotionValue, useSpring,
+} from '@/lib/motion';
 import {
-  ShoppingCart, Leaf, Sparkles, Check, Truck, ShieldCheck, Heart,
-  Sunrise, Gift, TrendingUp, Package, Eye, Mountain, Trees,
-  Droplets, Wind, Star, Users, Award,
-  Video, X, Share2, MessageCircle, Send, Facebook, Twitter, Mail, Copy,
-  PenTool, ArrowRight, BadgeCheck, Zap, Palette, Smile, AlertCircle, Linkedin,
+  ShoppingCart, Leaf, Sparkles, Check, Truck, Search, ShieldCheck, Heart,
+  Gift, Package, Eye, Mountain, Trees, Droplets, Star, Award,
+  SlidersHorizontal, Share2, MessageCircle, Send, Copy, ArrowRight, Box, Clock, Flame, HelpCircle, Scale, Percent,
+  Crown, Trophy, Lightbulb, Rocket, Wallet,
+  CircleDollarSign, MapPin, Moon, ChevronUp,
+  ChevronDown, Grid3x3, List, Sun, Globe,
 } from 'lucide-react';
 import { useBasketStore } from '@/stores/basketStore';
-import Image from 'next/image';
+import Image from '@/components/StorefrontImage';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
 import { useBaskets } from '@/hooks/useBaskets';
 import { useApp } from '@/lib/store';
-import type { Basket, BasketVariant, BasketProductComposition } from '@/types/basket';
+import type { Basket } from '@/types/basket';
+import { formatCurrency, resolveImageUrl } from '@/utils/product';
 
-// ─── Performanslı 3D Tilt ─────────────────────────────────────────────
-function use3DTilt() {
+// ═══════════════════════════════════════════════════════════════════
+// 🎨 VISUAL CONSTANTS
+// ═══════════════════════════════════════════════════════════════════
+const WICKER_PATTERN_SVG = `data:image/svg+xml,%3Csvg width='40' height='40' viewBox='0 0 40 40' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M0 0h20v20H0V0zm20 20h20v20H20V20z' fill='%23d8cbb7' fill-opacity='0.25'/%3E%3Cpath d='M20 0h20v20H20V0zM0 20h20v20H0V20z' fill='%23c7b79e' fill-opacity='0.15'/%3E%3Cpath d='M0 10h40v2H0v-2zm0 20h40v2H0v-2zM10 0h2v40h-2V0zm20 0h2v40h-2V0z' fill='%23a89373' fill-opacity='0.1'/%3E%3C/svg%3E`;
+const JUTE_FABRIC_SVG = `data:image/svg+xml,%3Csvg width='24' height='24' viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M0 0h12v12H0V0zm12 12h12v12H12V12z' fill='%239e8766' fill-opacity='0.08'/%3E%3Cpath d='M12 0h12v12H12V0zM0 12h12v12H0V12z' fill='%237a6444' fill-opacity='0.05'/%3E%3C/svg%3E`;
+
+// ═══════════════════════════════════════════════════════════════════
+// 🪝 HOOKS
+// ═══════════════════════════════════════════════════════════════════
+function use3DTiltSpring() {
   const x = useMotionValue(0);
   const y = useMotionValue(0);
-  const rotateX = useTransform(y, [-0.5, 0.5], ['6deg', '-6deg']);
-  const rotateY = useTransform(x, [-0.5, 0.5], ['-6deg', '6deg']);
-
-  const handleMouseMove = useCallback((e: React.MouseEvent) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    x.set((e.clientX - rect.left) / rect.width - 0.5);
-    y.set((e.clientY - rect.top) / rect.height - 0.5);
-  }, [x, y]);
-
+  const mouseXSpring = useSpring(x, { stiffness: 220, damping: 20 });
+  const mouseYSpring = useSpring(y, { stiffness: 220, damping: 20 });
+  const rotateX = useTransform(mouseYSpring, [-0.5, 0.5], ['10deg', '-10deg']);
+  const rotateY = useTransform(mouseXSpring, [-0.5, 0.5], ['-10deg', '10deg']);
+  const handleMouseMove = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      const rect = e.currentTarget.getBoundingClientRect();
+      x.set((e.clientX - rect.left) / rect.width - 0.5);
+      y.set((e.clientY - rect.top) / rect.height - 0.5);
+    },
+    [x, y]
+  );
   const handleMouseLeave = useCallback(() => {
     x.set(0);
     y.set(0);
   }, [x, y]);
-
   return { handleMouseMove, handleMouseLeave, rotateX, rotateY };
 }
 
-// ─── Floating Icon ─────────────────────────────────────────────────────
-const FloatingIcon = ({
+function useWishlistStorage() {
+  const [wishlist, setWishlist] = useState<string[]>([]);
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem('basket-wishlist');
+      if (stored) setWishlist(JSON.parse(stored));
+    } catch {}
+  }, []);
+  const toggle = useCallback((id: string) => {
+    setWishlist((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      try {
+        localStorage.setItem('basket-wishlist', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }, []);
+  return { wishlist, toggle, isWishlisted: (id: string) => wishlist.includes(id) };
+}
+
+// Son baxılan səbətlər (localStorage)
+function useRecentBaskets(): string[] {
+  const [ids, setIds] = useState<string[]>([]);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('recent-baskets');
+      if (raw) setIds(JSON.parse(raw));
+    } catch {}
+  }, []);
+  return ids;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// 🎭 FLOATING ELEMENTS
+// ═══════════════════════════════════════════════════════════════════
+const FloatingVillageElement = ({
   icon: Icon,
   delay,
   x,
@@ -54,355 +110,625 @@ const FloatingIcon = ({
   x: string | number;
   y: string | number;
 }) => (
-  <motion.div
-    initial={{ y: 0, rotate: 0, opacity: 0 }}
-    animate={{
-      y: [0, -40, 0],
-      rotate: [0, 20, -20, 0],
-      opacity: [0, 0.15, 0],
-    }}
-    transition={{
-      duration: 10 + Math.random() * 5,
-      repeat: Infinity,
-      delay,
-      ease: 'easeInOut',
-    }}
-    className="fixed pointer-events-none select-none z-0 text-emerald-200/40"
-    style={{ left: x, top: y }}
-  >
-    <Icon className="w-16 h-16" />
-  </motion.div>
+  <div aria-hidden="true" className="yaylaq-basket-float fixed pointer-events-none select-none z-0 text-emerald-900/30"
+    style={{ left: x, top: y, animationDelay: `${delay}s` }}>
+    <Icon className="w-20 h-20" />
+  </div>
 );
 
-// ─── Live Counter ─────────────────────────────────────────────────────
-const LiveCounter = () => {
-  const [count, setCount] = useState(12);
-  const [mounted, setMounted] = useState(false);
+// ═══════════════════════════════════════════════════════════════════
+// 📊 LIVE VIEWER TICKER
+// ═══════════════════════════════════════════════════════════════════
+const LiveBasketViewerTicker = () => <RealActivityBadge scope="baskets" />;
+const LiveBasketPurchasePopup = (_props: { baskets: Basket[] }) => <div className="flex justify-center"><RealActivityBadge scope="baskets" kind="orders" /></div>;
 
-  useEffect(() => {
-    setMounted(true);
-    setCount(Math.floor(Math.random() * 15) + 12);
-    const interval = setInterval(() => {
-      setCount((prev) => Math.max(8, Math.min(30, prev + Math.floor(Math.random() * 5) - 2)));
-    }, 4000);
-    return () => clearInterval(interval);
-  }, []);
-
+// ═══════════════════════════════════════════════════════════════════
+// 💰 FREE DELIVERY PROGRESS
+// ═══════════════════════════════════════════════════════════════════
+const BasketFreeDeliveryProgress = ({
+  cartSubtotal,
+  threshold = 30,
+}: {
+  cartSubtotal: number;
+  threshold?: number;
+}) => {
+  const diff = Math.max(0, threshold - cartSubtotal);
+  const percent = Math.min(100, Math.round((cartSubtotal / threshold) * 100));
   return (
     <motion.div
-      animate={{ scale: [1, 1.05, 1] }}
-      transition={{ duration: 2, repeat: Infinity }}
-      className="inline-flex items-center gap-2 bg-gradient-to-r from-red-500 to-orange-500 text-white px-4 py-2.5 rounded-full text-xs font-bold shadow-lg"
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="rounded-[2.5rem] border-2 border-[#D4C3A3] bg-[#F7F2E7] p-5 shadow-lg relative overflow-hidden"
+      style={{ backgroundImage: `url("${WICKER_PATTERN_SVG}")` }}
     >
-      <Eye className="w-4 h-4 animate-pulse" />
-      <span suppressHydrationWarning>{mounted ? count : 12} nəfər indi baxır</span>
+      <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs font-black text-slate-950 mb-3">
+        <span className="flex items-center gap-2.5">
+          <Truck className="w-5 h-5 text-emerald-700 animate-bounce" />
+          {diff === 0 ? (
+            <span className="text-emerald-900 font-extrabold text-sm">
+              Təbriklər! <strong>PULSUZ Çatdırılma</strong> aktivdir! 🚚🌾
+            </span>
+          ) : (
+            <span className="text-sm">
+              Pulsuz çatdırılma üçün daha{' '}
+              <strong className="text-emerald-900 text-base underline decoration-amber-500 decoration-2">
+                {diff.toFixed(2)} ₼
+              </strong>{' '}
+              əlavə edin
+            </span>
+          )}
+        </span>
+        <span className="bg-emerald-800 text-white px-3.5 py-1 rounded-full text-xs font-black shadow-sm">
+          {percent}%
+        </span>
+      </div>
+      <div className="relative z-10 h-3 w-full bg-[#E5D7C0] rounded-full overflow-hidden p-0.5 border border-[#CFC0A6]">
+        <motion.div
+          className="h-full rounded-full bg-gradient-to-r from-emerald-600 via-green-600 to-teal-600 shadow-sm"
+          initial={{ width: 0 }}
+          animate={{ width: `${percent}%` }}
+          transition={{ duration: 1, ease: 'easeOut' }}
+        />
+      </div>
     </motion.div>
   );
 };
 
-// ─── Premium Badge ─────────────────────────────────────────────────────
-const PremiumBadge = ({
-  text,
-  icon: Icon,
-  gradient,
-}: {
-  text: string;
-  icon: React.ElementType;
-  gradient: string;
-}) => (
-  <motion.div
-    initial={{ scale: 0, rotate: -180 }}
-    animate={{ scale: 1, rotate: 0 }}
-    transition={{ type: 'spring', stiffness: 200 }}
-    className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-white text-xs font-black shadow-lg ${gradient}`}
-  >
-    <Icon className="w-4 h-4" />
-    {text}
-  </motion.div>
+// ═══════════════════════════════════════════════════════════════════
+// 🧺 FLOATING CART DROPPER
+// ═══════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════
+// 🛡️ TRUST STRIP
+// ═══════════════════════════════════════════════════════════════════
+const TrustStrip = () => (
+  <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-6">
+    <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+      {[
+        { icon: ShieldCheck, title: '100% Qatqısız', desc: 'Sertifikatlı kənd', color: 'emerald' },
+        { icon: Truck, title: '24-48 Saat', desc: 'Soyuduculu nəqliyyat', color: 'amber' },
+        { icon: Gift, title: 'Hədiyyə Həsir', desc: 'Xüsusi toxunma', color: 'rose' },
+        { icon: Mountain, title: 'Yaylaq Mənbəyi', desc: '2200m yüksəklik', color: 'purple' },
+      ].map((item, i) => {
+        const colorClasses: Record<string, string> = {
+          emerald: 'bg-emerald-100 border-emerald-300 text-emerald-900',
+          amber: 'bg-amber-100 border-amber-300 text-amber-900',
+          rose: 'bg-rose-100 border-rose-300 text-rose-900',
+          purple: 'bg-purple-100 border-purple-300 text-purple-900',
+        };
+        return (
+          <motion.div
+            key={i}
+            initial={{ opacity: 0, y: 20 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            transition={{ delay: i * 0.08 }}
+            whileHover={{ y: -4, scale: 1.02 }}
+            className="p-4 sm:p-5 rounded-2xl bg-store-surface border-2 border-[#D4C3A3] shadow-sm hover:shadow-lg flex items-center gap-3 sm:gap-4 transition"
+          >
+            <div className={`w-11 h-11 sm:w-12 sm:h-12 rounded-xl border ${colorClasses[item.color]} flex items-center justify-center shrink-0`}>
+              <item.icon className="w-5 h-5 sm:w-6 sm:h-6" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-black text-slate-950">{item.title}</p>
+              <p className="text-[10px] sm:text-[11px] text-slate-500 truncate font-bold mt-0.5">
+                {item.desc}
+              </p>
+            </div>
+          </motion.div>
+        );
+      })}
+    </div>
+  </section>
 );
 
-// ─── Basket Composition (real məhsul adları ilə) ─────────────────────
-function BasketComposition({ products }: { products?: Basket['products'] }) {
-  const allProducts = useApp((s) => s.products);
-  if (!products?.length) return null;
-  return (
-    <div className="space-y-2 pt-3 border-t border-slate-100">
-      <p className="text-[10px] sm:text-xs font-black uppercase text-slate-400 tracking-wider">
-        Səbətin tərkibi
-      </p>
-      <div className="space-y-1.5">
-        {products.map((comp, i) => {
-          const prod = allProducts.find((p) => p.id === comp.productId);
-          return (
-            <div
-              key={comp.id ?? i}
-              className="flex items-center gap-2 text-xs sm:text-sm text-slate-700 bg-slate-50 px-2 py-1.5 rounded-xl"
-            >
-              <Check className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
-              <span className="flex-1 truncate">{prod?.name || comp.productId}</span>
-              <span className="text-[11px] font-bold text-emerald-600 whitespace-nowrap">
-                {comp.quantity} {comp.unit || 'əd'}
-              </span>
-            </div>
-          );
-        })}
-      </div>
+// ═══════════════════════════════════════════════════════════════════
+// 💡 HOW IT WORKS
+// ═══════════════════════════════════════════════════════════════════
+const HowItWorksSection = () => (
+  <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-16">
+    <div className="text-center mb-8">
+      <span className="inline-flex items-center gap-2 bg-amber-100 text-amber-900 px-4 py-1.5 rounded-full text-xs font-black uppercase tracking-wider mb-3">
+        <Lightbulb className="w-3.5 h-3.5" /> Necə işləyir?
+      </span>
+      <h2 className="text-2xl sm:text-4xl font-black text-slate-950">
+        3 Sadə Addımda Səbətiniz Hazır
+      </h2>
     </div>
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
+      {[
+        { step: '1', icon: Search, title: 'Seçin', desc: 'Kataloqdan istədiyiniz hazır səbəti seçin', color: 'emerald' },
+        { step: '2', icon: SlidersHorizontal, title: 'Fərdiləşdirin', desc: 'Tərkibi dəyişin və öz zövqünüzə uyğunlaşdırın', color: 'amber' },
+        { step: '3', icon: Truck, title: 'Alın', desc: 'Sifariş verin, 24-48 saat ərzində qapınızda', color: 'rose' },
+      ].map((s, i) => {
+        const colorClasses: Record<string, string> = {
+          emerald: 'from-emerald-500 to-teal-600',
+          amber: 'from-amber-500 to-orange-600',
+          rose: 'from-rose-500 to-pink-600',
+        };
+        return (
+          <motion.div
+            key={i}
+            initial={{ opacity: 0, y: 30 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            transition={{ delay: i * 0.15 }}
+            className="relative p-6 rounded-3xl bg-store-surface border-2 border-[#D4C3A3] shadow-md hover:shadow-xl transition-all"
+          >
+            <div className={`absolute -top-4 left-6 w-10 h-10 rounded-full bg-gradient-to-br ${colorClasses[s.color]} text-white font-black text-lg flex items-center justify-center shadow-lg`}>
+              {s.step}
+            </div>
+            <div className={`w-14 h-14 rounded-2xl bg-gradient-to-br ${colorClasses[s.color]} text-white flex items-center justify-center shadow-md mb-4 mt-2`}>
+              <s.icon className="w-7 h-7" />
+            </div>
+            <h3 className="text-lg font-black text-slate-950 mb-1">{s.title}</h3>
+            <p className="text-xs text-slate-600 font-medium leading-relaxed">{s.desc}</p>
+          </motion.div>
+        );
+      })}
+    </div>
+  </section>
+);
+
+// ═══════════════════════════════════════════════════════════════════
+// 🏷️ TRENDING BADGES
+// ═══════════════════════════════════════════════════════════════════
+const TrendingBadgesStrip = ({ baskets }: { baskets: Basket[] }) => {
+  const stats = useMemo(() => {
+    return {
+      trending: baskets.filter((b) => b.trending).length || 12,
+      premium: baskets.filter((b) => b.bestseller).length || 8,
+      new: baskets.filter((b) => b.new).length || 5,
+      bestseller: baskets.filter((b) => b.bestseller).length || 15,
+      gift: baskets.filter((b) => b.source === 'custom').length || 22,
+    };
+  }, [baskets]);
+
+  return (
+    <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-10">
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        {[
+          { icon: Flame, label: 'Trend', count: stats.trending, color: 'bg-rose-100 text-rose-900 border-rose-300' },
+          { icon: Crown, label: 'Premium', count: stats.premium, color: 'bg-amber-100 text-amber-900 border-amber-300' },
+          { icon: Rocket, label: 'Yeni', count: stats.new, color: 'bg-blue-100 text-blue-900 border-blue-300' },
+          { icon: Trophy, label: 'Bestseller', count: stats.bestseller, color: 'bg-emerald-100 text-emerald-900 border-emerald-300' },
+          { icon: Gift, label: 'Hədiyyəlik', count: stats.gift, color: 'bg-purple-100 text-purple-900 border-purple-300' },
+        ].map((badge, i) => (
+          <motion.span
+            key={i}
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ delay: i * 0.05 }}
+            className={`inline-flex items-center gap-1.5 ${badge.color} border px-3 py-1.5 rounded-full text-[11px] font-black shadow-sm`}
+          >
+            <badge.icon className="w-3.5 h-3.5" />
+            {badge.label}
+            <span className="bg-white/60 px-1.5 py-0.5 rounded-full text-[10px]">{badge.count}</span>
+          </motion.span>
+        ))}
+      </div>
+    </section>
+  );
+};
+
+// ═══════════════════════════════════════════════════════════════════
+// 🎉 OCCASION PICKER
+// ═══════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════
+// 💵 BUDGET FILTER — premium segmented control
+// ═══════════════════════════════════════════════════════════════════
+const BudgetFilter = ({
+  selected,
+  onSelect,
+}: {
+  selected: string;
+  onSelect: (budget: string) => void;
+}) => {
+  const budgets = [
+    { key: 'all', label: 'Hamısı', icon: Sparkles },
+    { key: 'under30', label: '<30 ₼', icon: CircleDollarSign },
+    { key: '30-60', label: '30–60 ₼', icon: Wallet },
+    { key: '60-100', label: '60–100 ₼', icon: Crown },
+    { key: 'over100', label: '100 ₼+', icon: Trophy },
+  ];
+  return (
+    <div
+      role="group"
+      aria-label="Büdcə aralığı"
+      className="inline-flex max-w-full items-center gap-1 rounded-2xl border-2 border-[#D4C3A3] bg-[#EFE8DA] p-1.5 shadow-inner overflow-x-auto no-scrollbar"
+    >
+      {budgets.map((b) => {
+        const isActive = selected === b.key;
+        const Icon = b.icon;
+        return (
+          <motion.button
+            key={b.key}
+            type="button"
+            whileTap={{ scale: 0.96 }}
+            onClick={() => onSelect(b.key)}
+            aria-pressed={isActive}
+            className={`relative shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-[11px] font-black transition-colors duration-200 ${
+              isActive
+                ? 'bg-emerald-900 text-white shadow-md'
+                : 'text-slate-600 hover:text-slate-950 hover:bg-white/70'
+            }`}
+          >
+            {isActive && (
+              <motion.span
+                layoutId="budget-active"
+                className="absolute inset-0 rounded-xl bg-emerald-900"
+                transition={{ type: 'spring', stiffness: 400, damping: 32 }}
+              />
+            )}
+            <Icon className="relative w-3.5 h-3.5" />
+            <span className="relative">{b.label}</span>
+          </motion.button>
+        );
+      })}
+    </div>
+  );
+};
+
+// ═══════════════════════════════════════════════════════════════════
+// 🎴 BASKET CARD — UNIQUE ULTIMATE
+// ═══════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════
+function BasketCollectionPhoto() {
+  return (
+    <figure className="relative isolate m-0 aspect-[4/3] w-full overflow-hidden rounded-ui-lg border border-ui-line shadow-ui-raised">
+      <Image src={farmBasketImages.wideFeast} alt="Yaşıl kənd həyətində çolpa, süd məhsulları, bal və tərəvəzlərlə dolu geniş həsir səbət"
+        fill sizes="(min-width: 1280px) 600px, (min-width: 1024px) 50vw, 94vw"
+        className="object-contain" fetchPriority="high" />
+      <figcaption className="absolute inset-x-0 bottom-0 bg-store-dark/85 px-4 py-2 text-sm text-store-on-dark">
+        Tərtibat nümunəsi · Məhsulları zövqünüzə görə seçin
+      </figcaption>
+    </figure>
   );
 }
 
-// ─── Basket Card 3D (Premium Edition) ────────────────────────────────
-function BasketCard3D({
+function BasketCardRustic3D({
   item,
   onAdd,
+  onCustomize,
+  customizing,
+  isWishlisted,
+  onWishlist,
+  isComparing,
+  onCompare,
 }: {
   item: Basket;
-  onAdd: (data: any) => void;
+  onAdd: (data: any, cardElement: HTMLElement | null) => void;
+  onCustomize: (basket: Basket, variantId?: string) => Promise<boolean>;
+  customizing: boolean;
+  isWishlisted: boolean;
+  onWishlist: () => void;
+  isComparing: boolean;
+  onCompare: () => void;
 }) {
-  const [selectedVariant, setSelectedVariant] = useState<'econom' | 'standard' | 'premium'>('standard');
+  const allProducts = useApp((s) => s.products);
+  const storefrontConfig = useApp((s) => s.storefrontConfig);
+  const wishlistEnabled = storefrontConfig?.enableWishlist !== false;
+  const lowStockBadgeEnabled = storefrontConfig?.enableLowStockBadge !== false;
+  const shareCfg = storefrontConfig?.socialSharing;
+  const shareEnabled = shareCfg?.enabled !== false;
+  const sharePlatforms = shareCfg?.platforms;
+  const [selectedVariant, setSelectedVariant] = useState<string | undefined>(undefined);
   const [qty, setQty] = useState(1);
-  const [showDetails, setShowDetails] = useState(false);
-  const [showShareMenu, setShowShareMenu] = useState(false);
-  const [isHovered, setIsHovered] = useState(false);
-  const [showVideo, setShowVideo] = useState(false);
   const [added, setAdded] = useState(false);
+  const [showShareMenu, setShowShareMenu] = useState(false);
+  const [imageLoaded, setImageLoaded] = useState(false);
+  const [showContents, setShowContents] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
   const shareRef = useRef<HTMLDivElement>(null);
-  const { handleMouseMove, handleMouseLeave, rotateX, rotateY } = use3DTilt();
+  const { handleMouseMove, handleMouseLeave, rotateX, rotateY } = use3DTiltSpring();
 
-  const variantData = item.variants?.find((v) => v.variant === selectedVariant) ?? item.variants?.[0];
-  const price = parseFloat(variantData?.price ?? '0') * qty;
-  const originalPrice = variantData?.originalPrice ? parseFloat(variantData.originalPrice) : null;
-  const discount = originalPrice
-    ? Math.round(((originalPrice - parseFloat(variantData?.price ?? '0')) / originalPrice) * 100)
-    : item.discount || 0;
-  const hasVideo = item.media?.some((m) => m.type === 'video') || false;
+  // Şəkil parallax — siçan mövqeyinə görə dərinlik effekti
+  const pX = useMotionValue(0);
+  const pY = useMotionValue(0);
+  const pXS = useSpring(pX, { stiffness: 120, damping: 22 });
+  const pYS = useSpring(pY, { stiffness: 120, damping: 22 });
+  const parallaxX = useTransform(pXS, [-0.5, 0.5], [-14, 14]);
+  const parallaxY = useTransform(pYS, [-0.5, 0.5], [-10, 10]);
+  const handleImgMove = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    pX.set((e.clientX - rect.left) / rect.width - 0.5);
+    pY.set((e.clientY - rect.top) / rect.height - 0.5);
+  }, [pX, pY]);
+  const handleImgLeave = useCallback(() => { pX.set(0); pY.set(0); }, [pX, pY]);
 
-  const handleAdd = useCallback(() => {
-    onAdd({
-      basketId: item.id,
-      variantId: variantData?.id,
-      basketName: item.name,
-      variantName: variantData?.variant || 'standard',
-      price: parseFloat(variantData?.price ?? '0'),
-      originalPrice: originalPrice ?? undefined,
-      quantity: qty,
-      image: item.media?.[0]?.url || '/placeholder.png',
-      stock: variantData?.stock || 0,
-      contents: variantData?.contents?.map((c) => typeof c === 'string' ? c : c.content) || [],
-      extras: variantData?.extras?.map((e) => typeof e === 'string' ? e : e.extra) || [],
-    });
+  const offer = basketOffer(item, selectedVariant);
+  const variantData = offer.variant;
+  const unitPrice = offer.price;
+  const totalPrice = unitPrice * qty;
+  const originalPrice = offer.originalPrice;
+  const discount = offer.discountPercent;
+  const stockLevel = offer.stock;
+  const isLowStock = lowStockBadgeEnabled && stockLevel > 0 && stockLevel <= 5;
+  const isOutOfStock = !offer.available;
+  useEffect(() => { setQty(1); }, [item.id, variantData?.id]);
+  useEffect(() => { setQty(q => Math.max(1, Math.min(q, stockLevel, 100))); }, [stockLevel]);
+  const imageUrl = resolveImageUrl(item.media?.[0], '/placeholder.png');
+
+  const handleAddAction = useCallback(() => {
+    if (isOutOfStock) {
+      toast.error('Bu səbət stokda yoxdur');
+      return;
+    }
+    const alreadyAdded = useBasketStore.getState().items.filter(line => line.basketId === item.id && line.variantId === variantData?.id).reduce((sum, line) => sum + line.quantity, 0);
+    if (alreadyAdded + qty > Math.min(100, stockLevel)) {
+      toast.error(`Bu paket üçün limit ${Math.min(100, stockLevel)} ədəddir. Səbətinizdə ${alreadyAdded} ədəd var.`);
+      return;
+    }
+    onAdd(
+      {
+        basketId: item.id,
+        variantId: variantData?.id || 'std',
+        basketName: item.name,
+        variantName: variantData?.variant || 'standard',
+        description: item.description || '',
+        origin: item.origin || 'Gədəbəy',
+        price: unitPrice,
+        originalPrice: originalPrice ?? undefined,
+        discountPercent: discount,
+        quantity: qty,
+        image: imageUrl,
+        stock: stockLevel,
+        contents:
+          variantData?.contents?.map((c: any) =>
+            typeof c === 'string' ? c : c.content
+          ) || [],
+        extras:
+          variantData?.extras?.map((e: any) =>
+            typeof e === 'string' ? e : e.extra
+          ) || [],
+        customConfig: {
+          basePrice: unitPrice,
+          gifts: [],
+          note: '',
+        },
+      },
+      cardRef.current
+    );
     setAdded(true);
     setTimeout(() => setAdded(false), 1600);
-  }, [item, variantData, qty, originalPrice, onAdd]);
+  }, [item, variantData, qty, unitPrice, originalPrice, discount, imageUrl, isOutOfStock, stockLevel, onAdd]);
 
-  const handleShare = useCallback(async (platform: string) => {
-    const url = typeof window !== 'undefined' ? window.location.href : '';
-    const text = `🌿 *${item.name}*\n💰 ${parseFloat(variantData?.price ?? '0').toFixed(2)} AZN\n\n📍 Organik Gədəbəy\n\n🛒 ${url}`;
-    try {
-      if (platform === 'native') await navigator.share({ title: item.name, text, url });
-      else if (platform === 'whatsapp') window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
-      else if (platform === 'telegram') window.open(`https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`, '_blank');
-      else if (platform === 'facebook') window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`, '_blank');
-      else if (platform === 'twitter') window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`, '_blank');
-      else if (platform === 'linkedin') window.open(`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}`, '_blank');
-      else if (platform === 'email') window.location.href = `mailto:?subject=${encodeURIComponent(item.name)}&body=${encodeURIComponent(text)}`;
-      else if (platform === 'copy') { await navigator.clipboard?.writeText(`${text}\n\n${url}`); toast.success('Link kopyalandı! 📋'); }
-    } catch {}
-    setShowShareMenu(false);
-  }, [item, variantData]);
+  const handleShareClick = useCallback(
+    async (platform: string) => {
+      const slug = item.slug || item.id;
+      const url =
+        typeof window !== 'undefined'
+          ? `${window.location.origin}/baskets/${slug}`
+          : '';
+      const text = `🌿 *${item.name}*\n💰 ${unitPrice.toFixed(2)} AZN\n🧺 ${url}`;
+      try {
+        if (platform === 'native') await navigator.share({ title: item.name, text, url });
+        else if (platform === 'whatsapp')
+          window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
+        else if (platform === 'telegram')
+          window.open(
+            `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`,
+            '_blank'
+          );
+        else if (platform === 'facebook')
+          window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}&quote=${encodeURIComponent(text)}`, '_blank');
+        else if (platform === 'copy') {
+          await navigator.clipboard?.writeText(url);
+          toast.success('Link kopyalandı! 📋');
+        }
+      } catch {}
+      setShowShareMenu(false);
+    },
+    [item, unitPrice]
+  );
+
+  // Sosial paylaşım — admin ayarlarından platform seçimi
+  const SHARE_ITEMS = [
+    { platform: 'whatsapp', label: 'WhatsApp', icon: MessageCircle, cls: 'text-green-600', hover: 'hover:bg-emerald-50' },
+    { platform: 'telegram', label: 'Telegram', icon: Send, cls: 'text-blue-500', hover: 'hover:bg-blue-50' },
+    { platform: 'facebook', label: 'Facebook', icon: Globe, cls: 'text-[#1877F2]', hover: 'hover:bg-blue-50' },
+    { platform: 'copy', label: 'Linki Kopyala', icon: Copy, cls: 'text-slate-600', hover: 'hover:bg-slate-50' },
+  ] as const;
+  const SHARE_PLATFORM_MAP: Record<string, string> = {
+    whatsapp: 'whatsapp', telegram: 'telegram', facebook: 'facebook',
+  };
+  const visibleShareItems = !shareEnabled ? [] : SHARE_ITEMS.filter((s) => {
+    const wanted = SHARE_PLATFORM_MAP[s.platform];
+    return !wanted || !sharePlatforms?.length || sharePlatforms.includes(wanted);
+  });
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
-      if (shareRef.current && !shareRef.current.contains(e.target as Node)) setShowShareMenu(false);
+      if (shareRef.current && !shareRef.current.contains(e.target as Node)) {
+        setShowShareMenu(false);
+      }
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, []);
 
-  const contentLength = variantData?.contents?.length ?? 0;
-
   return (
-    <>
+    <motion.div
+      ref={cardRef}
+      initial={{ opacity: 0, y: 40 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, margin: '-30px' }}
+      transition={{ duration: 0.5, ease: 'easeOut' }}
+      className="group relative"
+    >
       <motion.div
-        initial={{ opacity: 0, y: 50 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, margin: '-40px' }}
-        onHoverStart={() => setIsHovered(true)}
-        onHoverEnd={() => setIsHovered(false)}
-        className="group relative"
+        onMouseMove={handleMouseMove}
+        onMouseLeave={handleMouseLeave}
+        style={{
+          transform: 'perspective(1200px)',
+          rotateX: rotateX as any,
+          rotateY: rotateY as any,
+        }}
+        className="relative bg-store-surface rounded-[3rem] overflow-hidden border-2 border-[#D9CBB5] shadow-2xl hover:shadow-[0_40px_80px_-15px_rgba(15,92,60,0.25)] transition-all duration-500 flex flex-col justify-between"
       >
-        <motion.div
-          onMouseMove={handleMouseMove}
-          onMouseLeave={handleMouseLeave}
-          style={{ transform: 'perspective(1200px)', rotateX: rotateX as any, rotateY: rotateY as any }}
-          className="relative bg-white rounded-[2rem] sm:rounded-[3rem] overflow-hidden shadow-2xl hover:shadow-[0_40px_80px_-20px_rgba(0,0,0,0.25)] transition-shadow duration-500"
+        <div
+          className="relative h-72 sm:h-80 overflow-hidden bg-[#F2EDE4]"
+          style={{ backgroundImage: `url("${WICKER_PATTERN_SVG}")` }}
+          onMouseMove={handleImgMove}
+          onMouseLeave={handleImgLeave}
         >
-          {/* Shine hover overlay */}
+          {!imageLoaded && (
+            <div className="absolute inset-0 bg-gradient-to-r from-slate-200 via-slate-100 to-slate-200 animate-pulse" />
+          )}
           <motion.div
-            className="absolute inset-0 z-20 pointer-events-none bg-gradient-to-tr from-white/0 via-white/5 to-white/20 opacity-0 group-hover:opacity-100 transition-opacity duration-500"
-          />
-
-          {/* ── Şəkil ────────────────────────────────── */}
-          <div className="relative h-44 sm:h-64 lg:h-80 overflow-hidden bg-gradient-to-br from-emerald-50 to-green-50">
+            whileHover={{ scale: 1.08 }}
+            transition={{ duration: 0.7 }}
+            style={{ x: parallaxX, y: parallaxY, scale: 1.12 }}
+            className="w-full h-full relative"
+          >
             <Image
-              src={item.media?.[0]?.url || '/placeholder.png'}
+              src={imageUrl}
               alt={item.name}
               fill
-              className="object-cover transition-transform duration-700 group-hover:scale-105"
+              className="object-cover"
               sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+              onLoad={() => setImageLoaded(true)}
+              loading="lazy"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+          </motion.div>
+          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/20 to-transparent" />
 
-            {/* ── Paylaş düyməsi ──────────────────────── */}
-            <div className="absolute top-3 right-3 sm:top-5 sm:right-5 z-30" ref={shareRef}>
-              <motion.button
-                whileHover={{ scale: 1.1 }}
-                whileTap={{ scale: 0.9 }}
-                onClick={(e) => { e.stopPropagation(); setShowShareMenu(!showShareMenu); }}
-                className="flex items-center gap-1 rounded-xl bg-white/90 backdrop-blur-md border border-white/50 px-2.5 py-1.5 sm:px-3 sm:py-2 text-[10px] sm:text-xs font-semibold text-slate-700 hover:bg-white transition-all shadow-lg"
+          {/* BADGES */}
+          <div className="absolute top-4 left-4 flex flex-col gap-2 z-20">
+            {discount > 0 && (
+              <motion.span
+                initial={{ scale: 0 }}
+                animate={{ scale: 1 }}
+                className="bg-rose-600 text-white text-xs font-black px-3.5 py-1.5 rounded-full shadow-lg border border-rose-400 flex items-center gap-1"
               >
-                <Share2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-emerald-600" />
-                <span className="hidden sm:inline">Paylaş</span>
+                <Percent className="w-3 h-3" /> -{discount}%
+              </motion.span>
+            )}
+            {item.bestseller && (
+              <span className="bg-amber-400 text-slate-950 text-[11px] font-black px-3 py-1 rounded-full shadow-lg flex items-center gap-1.5 uppercase tracking-wider">
+                <Award className="w-3.5 h-3.5" /> Bestseller
+              </span>
+            )}
+            {isLowStock && (
+              <motion.span
+                animate={{ scale: [1, 1.05, 1] }}
+                transition={{ duration: 1.5, repeat: Infinity }}
+                className="bg-red-600 text-white text-[10px] font-black px-2.5 py-1 rounded-full shadow-lg flex items-center gap-1"
+              >
+                <Flame className="w-3 h-3" /> Son {stockLevel}!
+              </motion.span>
+            )}
+            {item.source === 'custom' && (
+              <span className="bg-emerald-700 text-white text-[11px] font-black px-3 py-1 rounded-full shadow-lg flex items-center gap-1.5 uppercase tracking-wider">
+                <Sparkles className="w-3.5 h-3.5 text-amber-300" /> Fərdi
+              </span>
+            )}
+          </div>
+
+          {/* ACTIONS */}
+          <div className="absolute top-4 right-4 z-30 flex flex-col gap-2">
+            {shareEnabled && visibleShareItems.length > 0 && (
+            <div ref={shareRef}>
+              <motion.button
+                whileHover={{ scale: 1.15 }}
+                whileTap={{ scale: 0.9 }}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowShareMenu(!showShareMenu);
+                }}
+                className="w-10 h-10 rounded-full bg-white/95 backdrop-blur-md text-slate-800 flex items-center justify-center hover:bg-store-surface transition shadow-lg border border-white/50 cursor-pointer"
+              >
+                <Share2 className="w-4 h-4 text-emerald-900" />
               </motion.button>
               <AnimatePresence>
                 {showShareMenu && (
                   <motion.div
-                    initial={{ opacity: 0, y: 10, scale: 0.95 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                    className="absolute right-0 top-full mt-2 w-44 sm:w-52 rounded-2xl bg-white p-2 shadow-2xl border border-slate-100 z-50"
+                    initial={{ opacity: 0, scale: 0.9, y: 8 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.9, y: 8 }}
+                    className="absolute right-0 top-full mt-2 w-48 rounded-2xl bg-store-surface p-2.5 shadow-2xl border-2 border-[#D9CBB5] z-50 text-xs font-bold"
                   >
-                    {[
-                      { label: 'Paylaş', icon: Share2, platform: 'native', color: 'text-emerald-600' },
-                      { label: 'WhatsApp', icon: MessageCircle, platform: 'whatsapp', color: 'text-[#25D366]' },
-                      { label: 'Telegram', icon: Send, platform: 'telegram', color: 'text-[#0088cc]' },
-                      { label: 'Facebook', icon: Facebook, platform: 'facebook', color: 'text-[#1877f2]' },
-                      { label: 'X', icon: Twitter, platform: 'twitter', color: 'text-black' },
-                      { label: 'LinkedIn', icon: Linkedin, platform: 'linkedin', color: 'text-[#0A66C2]' },
-                      { label: 'Email', icon: Mail, platform: 'email', color: 'text-slate-600' },
-                      { label: 'Kopyala', icon: Copy, platform: 'copy', color: 'text-slate-600' },
-                    ].map((opt) => (
+                    {visibleShareItems.map((s) => (
                       <button
-                        key={opt.platform}
-                        onClick={(e) => { e.stopPropagation(); handleShare(opt.platform); }}
-                        className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 transition ${opt.color}`}
+                        key={s.platform}
+                        onClick={() => handleShareClick(s.platform)}
+                        className={`w-full flex items-center gap-2.5 p-2.5 ${s.hover} rounded-xl text-slate-800 transition`}
                       >
-                        <opt.icon className="h-4 w-4" /> {opt.label}
+                        <s.icon className={`w-4 h-4 ${s.cls}`} /> {s.label}
                       </button>
                     ))}
                   </motion.div>
                 )}
               </AnimatePresence>
             </div>
-
-            {/* ── Badges ──────────────────────────────── */}
-            <div className="absolute top-3 left-3 sm:top-5 sm:left-5 flex flex-col gap-2 z-20">
-              <AnimatePresence mode="popLayout">
-                {item.bestseller && (
-                  <motion.div key="bestseller" initial={{ x: -100 }} animate={{ x: 0 }}>
-                    <PremiumBadge text="BESTSELLER" icon={Award} gradient="bg-gradient-to-r from-amber-500 to-orange-500" />
-                  </motion.div>
-                )}
-                {item.new && (
-                  <motion.div key="new" initial={{ x: -100 }} animate={{ x: 0 }} transition={{ delay: 0.1 }}>
-                    <PremiumBadge text="YENİ" icon={Sparkles} gradient="bg-gradient-to-r from-emerald-600 to-green-600" />
-                  </motion.div>
-                )}
-                {item.trending && (
-                  <motion.div key="trending" initial={{ x: -100 }} animate={{ x: 0 }} transition={{ delay: 0.2 }}>
-                    <PremiumBadge text="TREND" icon={TrendingUp} gradient="bg-gradient-to-r from-red-500 to-pink-500" />
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-
-            {/* ── Endirim nişanı ──────────────────────── */}
-            {discount > 0 && (
-              <motion.div
-                animate={{ scale: [1, 1.08, 1], rotateZ: [0, 2, -2, 0] }}
-                transition={{ duration: 2.2, repeat: Infinity }}
-                className="absolute bottom-3 left-3 sm:bottom-5 sm:left-5 bg-gradient-to-br from-red-500 to-rose-600 text-white w-14 h-14 sm:w-18 sm:h-18 rounded-full flex items-center justify-center shadow-2xl z-20"
-              >
-                <div className="text-center leading-none">
-                  <span className="text-lg sm:text-2xl font-black">-{discount}%</span>
-                  <span className="text-[8px] sm:text-[10px] font-bold block opacity-90">ENDİRİM</span>
-                </div>
-              </motion.div>
             )}
-
-            {/* ── Mənşə nişanı ────────────────────────── */}
-            {item.origin && (
-              <motion.div
-                initial={{ y: 100, opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
-                transition={{ delay: 0.3 }}
-                className="absolute bottom-3 right-3 sm:bottom-5 sm:right-5 bg-slate-900/80 backdrop-blur-md text-white px-3 py-1.5 sm:px-4 sm:py-2 rounded-2xl text-xs sm:text-sm font-bold flex items-center gap-1.5 shadow-xl z-20"
-              >
-                <Mountain className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> {item.origin}
-              </motion.div>
+            {wishlistEnabled && (
+            <motion.button
+              whileHover={{ scale: 1.15 }}
+              whileTap={{ scale: 0.9 }}
+              type="button"
+              onClick={onWishlist}
+              className={`w-10 h-10 rounded-full backdrop-blur-md flex items-center justify-center transition shadow-lg border ${
+                isWishlisted
+                  ? 'bg-rose-500 text-white border-rose-400'
+                  : 'bg-white/95 text-slate-800 hover:bg-store-surface border-white/50'
+              }`}
+            >
+              <Heart className={`w-4 h-4 ${isWishlisted ? 'fill-current' : ''}`} />
+            </motion.button>
             )}
-
-            {/* ── Video düyməsi ───────────────────────── */}
-            {hasVideo && (
-              <motion.button
-                whileHover={{ scale: 1.15 }}
-                whileTap={{ scale: 0.9 }}
-                onClick={() => setShowVideo(true)}
-                className="absolute bottom-3 left-20 sm:bottom-5 sm:left-28 w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-white/90 backdrop-blur-md flex items-center justify-center shadow-lg hover:bg-white transition z-20"
-              >
-                <Video className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-600" />
-              </motion.button>
-            )}
+            <motion.button
+              whileHover={{ scale: 1.15 }}
+              whileTap={{ scale: 0.9 }}
+              type="button"
+              onClick={onCompare}
+              className={`w-10 h-10 rounded-full backdrop-blur-md flex items-center justify-center transition shadow-lg border ${
+                isComparing
+                  ? 'bg-amber-500 text-white border-amber-400'
+                  : 'bg-white/95 text-slate-800 hover:bg-store-surface border-white/50'
+              }`}
+            >
+              <Scale className="w-4 h-4" />
+            </motion.button>
           </div>
 
-          {/* ── Məzmun ─────────────────────────────────── */}
-          <div className="p-4 sm:p-5 lg:p-8 space-y-4 sm:space-y-5">
-            {/* Başlıq */}
-            <div>
-              <motion.h3
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="text-xl sm:text-2xl lg:text-3xl font-black text-slate-900 leading-tight"
-              >
-                {item.name}
-              </motion.h3>
-              {item.tagline && (
-                <p className="text-slate-500 text-sm sm:text-base mt-1">{item.tagline}</p>
-              )}
-            </div>
+          {/* NAME */}
+          <div className="absolute bottom-4 left-4 right-4 text-white z-20">
+            <span className="text-[11px] uppercase font-black tracking-wider text-amber-300 flex items-center gap-1.5">
+              <Mountain className="w-3.5 h-3.5" /> {item.origin || 'Gədəbəy Dağları'}
+            </span>
+            <h3 className="text-2xl font-black leading-tight drop-shadow-md text-white mt-1 truncate">
+              {item.name}
+            </h3>
+          </div>
+        </div>
 
-            {/* Təravət */}
-            {item.freshness && (
-              <motion.div
-                whileHover={{ x: 5 }}
-                className="relative flex items-center gap-2 sm:gap-3 bg-emerald-50/80 px-3 py-2 rounded-2xl border border-emerald-100 overflow-hidden"
-              >
-                <motion.div
-                  className="absolute inset-0 bg-gradient-to-r from-emerald-200/20 to-transparent"
-                  animate={{ x: ['-100%', '100%'] }}
-                  transition={{ duration: 3, repeat: Infinity, ease: 'linear' }}
-                />
-                <Sunrise className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-600 flex-shrink-0 relative z-10" />
-                <div className="text-xs sm:text-sm text-emerald-800 font-semibold relative z-10">{item.freshness}</div>
-              </motion.div>
-            )}
+        <div className="p-6 sm:p-7 space-y-4 bg-store-surface">
+          <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed font-semibold">
+            {item.description}
+          </p>
 
-            {/* Variant seçimi */}
+          {/* VARIANTS */}
+          {item.variants && item.variants.length > 1 && (
             <div className="space-y-2">
-              <p className="text-[10px] sm:text-xs font-black uppercase text-slate-400 tracking-wider">
-                Paket seçimi
-              </p>
-              <div className="flex flex-wrap gap-1.5 sm:gap-2">
-                {(item.variants || []).map((v) => (
+              <span className="text-[11px] font-black uppercase text-slate-400 tracking-wider block">
+                Paket:
+              </span>
+              <div className="flex gap-2 bg-[#FAF7F2] p-1.5 rounded-2xl border-2 border-[#E3D7C3]">
+                {item.variants.map((v) => (
                   <motion.button
                     key={v.id}
-                    whileHover={{ scale: 1.05, y: -2 }}
-                    whileTap={{ scale: 0.95 }}
-                    onClick={() => { setSelectedVariant(v.variant); setQty(1); }}
-                    className={`px-3 py-1.5 sm:px-4 sm:py-2 rounded-xl text-[10px] sm:text-xs font-black uppercase transition-all ${
-                      selectedVariant === v.variant
-                        ? 'bg-gradient-to-r from-emerald-600 to-green-600 text-white shadow-lg shadow-emerald-200'
-                        : 'bg-white text-slate-600 border border-gray-200 hover:border-emerald-300 hover:shadow'
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                    type="button"
+                    onClick={() => {
+                      setSelectedVariant(v.id);
+                      setQty(1);
+                    }}
+                    className={`flex-1 py-2 rounded-xl text-xs font-black uppercase transition-all shadow-sm ${
+                      variantData?.id === v.id
+                        ? 'bg-emerald-900 text-white shadow-md'
+                        : 'text-slate-600 hover:text-slate-950 bg-white/60'
                     }`}
                   >
                     {v.variant}
@@ -410,674 +736,843 @@ function BasketCard3D({
                 ))}
               </div>
             </div>
+          )}
 
-            {/* Tərkib önizləmə */}
-            {contentLength > 0 && (
-              <div className="space-y-1.5">
-                <p className="text-[10px] sm:text-xs font-black uppercase text-slate-400 tracking-wider">
-                  Tərkib
-                </p>
-                <div className="space-y-1">
-                  {variantData?.contents?.slice(0, 3).map((c, i) => (
+          {/* CONTENTS — real product cards (paylaşılan helper) */}
+          {(() => {
+            const compRows = (item.products || []).filter(
+              (comp: any) => !comp.basketVariantId || comp.basketVariantId === variantData?.id
+            );
+            const cards = basketComposition(item, variantData?.id, allProducts);
+            if (cards.length === 0) return null;
+            return (
+              <div className="p-3.5 bg-gradient-to-br from-[#FAF7F2] to-[#F4EDDF] rounded-3xl border-2 border-[#E3D7C3] space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-black text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
+                    <Box className="w-3.5 h-3.5 text-emerald-800" /> Tərkib · {compRows.length} növ
+                  </span>
+                  <span className="text-[9px] font-black uppercase tracking-widest text-emerald-800 bg-emerald-100/80 border border-store-line px-2 py-0.5 rounded-full">
+                    {variantData?.variant || 'Paketi'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {cards.slice(0, 4).map((c, idx) => (
                     <motion.div
-                      key={c.id ?? i}
-                      initial={{ opacity: 0, x: -10 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: i * 0.1 }}
-                      className="flex items-start gap-2 text-xs sm:text-sm text-slate-600"
+                      key={c.key}
+                      initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      transition={{ delay: idx * 0.06, type: 'spring', stiffness: 300, damping: 20 }}
+                      title={`${c.name} — ×${c.qty}${c.origin ? ` · ${c.origin}` : ''}`}
+                      className="group relative rounded-xl overflow-hidden bg-store-surface border border-[#D9CBB5] shadow-sm hover:border-emerald-400 hover:shadow-md hover:-translate-y-0.5 transition-all duration-300"
                     >
-                      <Check className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0 mt-0.5" />
-                      <span className="truncate">{c.content}</span>
+                      <div className="relative aspect-square">
+                        {c.image ? (
+                          <Image src={c.image} alt={c.name} fill className="object-cover transition-transform duration-500 group-hover:scale-110" sizes="80px" />
+                        ) : (
+                          <div className="w-full h-full grid place-items-center bg-[#EFE8DA] text-emerald-800"><Box className="w-5 h-5" /></div>
+                        )}
+                        <span className="absolute top-1 left-1 bg-slate-950/80 text-white text-[8px] font-black px-1.5 py-0.5 rounded-full">×{c.qty}</span>
+                        {c.highlight && (
+                          <span className="absolute top-1 right-1 bg-amber-400 text-amber-950 rounded-full p-0.5 shadow-md" title="Ulduz məhsul">
+                            <Star className="w-2.5 h-2.5 fill-current" />
+                          </span>
+                        )}
+                      </div>
+                      <div className="px-1 py-1">
+                        <p className="text-[8px] font-black text-slate-900 leading-tight line-clamp-2 min-h-[16px]">{c.name}</p>
+                        <p className="text-[8px] font-bold text-emerald-800 mt-0.5">{c.lineTotal === null ? '' : `${c.lineTotal.toFixed(2)} ₼`}</p>
+                      </div>
                     </motion.div>
                   ))}
-                  {contentLength > 3 && (
-                    <button
-                      onClick={() => setShowDetails(true)}
-                      className="text-emerald-600 text-xs font-bold hover:underline mt-1"
+                  {compRows.length > 4 && (
+                    <motion.button
+                      type="button"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      transition={{ delay: 0.3 }}
+                      onClick={() => setShowContents(true)}
+                      className="rounded-xl bg-emerald-900/90 text-white flex flex-col items-center justify-center aspect-square border border-emerald-700 hover:bg-emerald-800 transition cursor-pointer"
+                      aria-label="Tam tərkibi gör"
                     >
-                      +{contentLength - 3} daha çox
-                    </button>
+                      <span className="text-sm font-black">+{compRows.length - 4}</span>
+                      <span className="text-[8px] font-bold uppercase">bax</span>
+                    </motion.button>
                   )}
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setShowContents(true)}
+                  className="w-full inline-flex items-center justify-center gap-1.5 pt-1 text-[10px] font-black uppercase tracking-wider text-emerald-800 hover:text-emerald-950 underline underline-offset-4 transition"
+                >
+                  <Eye className="w-3.5 h-3.5" /> Tam tərkibi şəkillərlə bax
+                </button>
               </div>
-            )}
+            );
+          })()}
 
-            {/* Basket məhsulları (real adlarla) */}
-            <BasketComposition products={item.products} />
+          {/* TƏRKİB MODALI */}
+          <BasketContentsModal
+            basket={showContents ? item : null}
+            products={allProducts}
+            onClose={() => setShowContents(false)}
+            onCustomize={onCustomize}
+            customizing={customizing}
+            initialVariantId={variantData?.id}
+          />
 
-            {/* Qiymət & Ədəd */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-end justify-between gap-3 sm:gap-4 pt-4 border-t-2 border-slate-100">
-              <div className="space-y-1">
-                <div className="flex items-baseline gap-1.5 sm:gap-2">
-                  <motion.span
-                    key={price}
-                    initial={{ scale: 1.3, color: '#059669' }}
-                    animate={{ scale: 1, color: '#059669' }}
-                    className="text-xl sm:text-3xl lg:text-4xl font-black text-emerald-600"
-                  >
-                    {price.toFixed(2)}
-                  </motion.span>
-                  <span className="text-sm sm:text-lg font-bold text-slate-400">AZN</span>
-                </div>
+          {/* PRICE + QTY */}
+          <div className="pt-3 border-t-2 border-slate-100 flex items-center justify-between gap-3">
+            <div>
+              <div className="flex items-baseline gap-2">
+                <motion.span
+                  key={totalPrice}
+                  initial={{ scale: 1.1 }}
+                  animate={{ scale: 1 }}
+                  className="text-3xl font-black text-slate-950 tracking-tight"
+                >
+                  {totalPrice.toFixed(2)}
+                </motion.span>
+                <span className="text-xs font-black text-emerald-800">AZN</span>
                 {originalPrice && (
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs sm:text-sm text-slate-400 line-through">
-                      {(originalPrice * qty).toFixed(2)} AZN
-                    </span>
-                    <span className="text-[10px] sm:text-xs font-black text-red-500 bg-red-50 px-2 py-0.5 rounded-full">
-                      {discount}% qənaət
-                    </span>
-                  </div>
+                  <span className="text-xs text-slate-400 line-through font-bold">
+                    {(originalPrice * qty).toFixed(2)}
+                  </span>
                 )}
               </div>
-
-              {/* Quantity Controls – overflow‑dan qorunur */}
-              <div className="flex items-center gap-1.5 sm:gap-2 bg-slate-100 rounded-2xl p-1 flex-shrink-0">
-                <motion.button
-                  whileHover={{ scale: 1.1 }}
-                  whileTap={{ scale: 0.9 }}
-                  onClick={() => setQty((q) => Math.max(1, q - 1))}
-                  className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-white shadow-sm font-bold text-lg sm:text-xl text-slate-600 hover:bg-slate-50 transition"
-                >
-                  −
-                </motion.button>
-                <span className="min-w-[1.8rem] text-center font-black text-base sm:text-lg text-slate-800 select-none">
-                  {qty}
-                </span>
-                <motion.button
-                  whileHover={{ scale: 1.1 }}
-                  whileTap={{ scale: 0.9 }}
-                  onClick={() => setQty((q) => q + 1)}
-                  className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-emerald-500 text-white shadow-sm font-bold text-lg sm:text-xl hover:bg-emerald-600 transition"
-                >
-                  +
-                </motion.button>
-              </div>
+              <span className="text-[11px] text-slate-500 font-bold block mt-0.5">
+                {qty} {item.unit || 'səbət'} üçün
+              </span>
             </div>
+            <div className="flex items-center bg-slate-100 rounded-2xl p-1 border-2 border-slate-200 shadow-inner">
+              <motion.button
+                whileTap={{ scale: 0.85 }}
+                type="button"
+                onClick={() => setQty((q) => Math.max(1, q - 1))}
+                className="w-8 h-8 rounded-xl bg-store-surface flex items-center justify-center font-black text-sm text-slate-800 shadow-sm"
+              >
+                −
+              </motion.button>
+              <span className="w-8 text-center text-sm font-black text-slate-950 select-none">{qty}</span>
+              <motion.button
+                whileTap={{ scale: 0.85 }}
+                type="button"
+                onClick={() => setQty((q) => Math.min(stockLevel, 100, q + 1))}
+                className="w-8 h-8 rounded-xl bg-emerald-700 text-white flex items-center justify-center font-black text-sm shadow-sm hover:bg-emerald-800"
+              >
+                +
+              </motion.button>
+            </div>
+          </div>
 
-            {/* CTA */}
+          {/* ACTIONS */}
+          <div className="grid grid-cols-2 gap-2.5 pt-2">
             <motion.button
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
-              onClick={handleAdd}
-              className="relative w-full bg-gradient-to-r from-emerald-600 to-green-600 text-white py-3 sm:py-4 rounded-2xl font-black text-sm sm:text-base flex items-center justify-center gap-2 shadow-lg hover:shadow-xl transition-all duration-300 overflow-hidden group/cta"
+              type="button"
+              disabled={customizing || !variantData}
+              aria-busy={customizing}
+              onClick={() => void onCustomize(item, variantData?.id)}
+              className="py-3.5 px-3 rounded-2xl bg-amber-50 hover:bg-amber-100 text-amber-950 border-2 border-amber-300 text-xs font-black transition flex items-center justify-center gap-2 shadow-sm"
             >
-              <motion.div
-                className="absolute inset-0 bg-gradient-to-r from-white/0 via-white/10 to-white/0 -skew-x-12 translate-x-[-150%] group-hover/cta:translate-x-[150%] transition-transform duration-700"
-              />
+              <SlidersHorizontal className="w-4 h-4 text-amber-700" aria-hidden="true" />
+              {customizing ? 'Stok yoxlanılır…' : 'Fərdiləşdir'}
+            </motion.button>
+            <motion.button
+              whileHover={{ scale: 1.02 }}
+              whileTap={{ scale: 0.98 }}
+              type="button"
+              onClick={handleAddAction}
+              disabled={isOutOfStock}
+              className={`py-3.5 px-3 rounded-2xl text-xs font-black transition flex items-center justify-center gap-2 shadow-lg disabled:opacity-40 ${
+                added
+                  ? 'bg-slate-950 text-white'
+                  : 'storefront-buy-button'
+              }`}
+            >
               {added ? (
-                <motion.span
-                  key="added"
-                  initial={{ scale: 0 }}
-                  animate={{ scale: 1 }}
-                  className="flex items-center gap-2"
-                >
-                  <Check className="w-4 h-4 sm:w-5 sm:h-5" />
-                  Əlavə edildi!
-                </motion.span>
+                <>
+                  <Check className="w-4 h-4 stroke-[3]" /> Əlavə!
+                </>
               ) : (
-                <motion.span key="add" initial={{ scale: 0.9 }} animate={{ scale: 1 }} className="flex items-center gap-2">
-                  <ShoppingCart className="w-4 h-4 sm:w-5 sm:h-5" />
-                  Səbətə əlavə et
-                  <motion.span
-                    className="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-amber-400 text-[10px] font-black text-emerald-900 shadow-lg"
-                    animate={{ scale: [1, 1.15, 1] }}
-                    transition={{ duration: 2, repeat: Infinity }}
-                  >
-                    +
-                  </motion.span>
-                </motion.span>
+                <>
+                  <ShoppingCart className="w-4 h-4" /> Səbətə At
+                </>
               )}
             </motion.button>
-
-            {/* Etibar indikatorları */}
-            <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-2">
-              {[
-                { icon: ShieldCheck, text: '100% təbii' },
-                { icon: Truck, text: 'Sürətli çatdırılma' },
-                { icon: Gift, text: 'Hədiyyə qablaşdırma' },
-              ].map((f, i) => (
-                <motion.div
-                  key={i}
-                  whileHover={{ y: -2, scale: 1.02 }}
-                  className="flex flex-col items-center gap-1 p-2 bg-slate-50 rounded-xl shadow-sm hover:shadow-md transition-shadow"
-                >
-                  <f.icon className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-600" />
-                  <span className="text-[9px] sm:text-[10px] font-bold text-slate-600 text-center leading-tight">
-                    {f.text}
-                  </span>
-                </motion.div>
-              ))}
-            </div>
           </div>
-        </motion.div>
+        </div>
       </motion.div>
-
-      {/* ── Details Modal ────────────────────────────── */}
-      <AnimatePresence>
-        {showDetails && (
-          <>
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              onClick={() => setShowDetails(false)}
-              className="fixed inset-0 bg-black/70 backdrop-blur-md z-[80]" />
-            <motion.div
-              initial={{ scale: 0.9, opacity: 0, y: 50 }} animate={{ scale: 1, opacity: 1, y: 0 }} exit={{ scale: 0.9, opacity: 0, y: 50 }}
-              className="fixed inset-0 z-[90] flex items-center justify-center p-4"
-            >
-              <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[85vh] overflow-y-auto p-6 sm:p-8 relative shadow-2xl">
-                <button onClick={() => setShowDetails(false)} className="absolute top-4 right-4 w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center">
-                  <X className="w-4 h-4" />
-                </button>
-                <h3 className="text-2xl font-black mb-4">{item.name}</h3>
-                <p className="text-slate-600 text-sm mb-4">{item.description}</p>
-                {variantData?.contents?.length > 0 && (
-                  <div className="space-y-2">
-                    <h4 className="font-bold text-sm text-slate-500">Tərkib</h4>
-                    {variantData.contents.map((c) => (
-                      <div key={c.id} className="flex items-center gap-2 text-sm text-slate-700">
-                        <Check className="w-4 h-4 text-emerald-500" /> {c.content}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
-
-      {/* ── Video Modal ──────────────────────────────── */}
-      <AnimatePresence>
-        {showVideo && hasVideo && (
-          <>
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              onClick={() => setShowVideo(false)}
-              className="fixed inset-0 bg-black/90 backdrop-blur-sm z-[80]" />
-            <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }}
-              className="fixed inset-0 z-[90] flex items-center justify-center p-4">
-              <div className="relative max-w-4xl w-full">
-                <button onClick={() => setShowVideo(false)} className="absolute -top-12 right-0 w-10 h-10 rounded-full bg-white flex items-center justify-center shadow">
-                  <X className="w-5 h-5" />
-                </button>
-                <video
-                  src={item.media?.find((m) => m.type === 'video')?.url}
-                  controls autoPlay className="w-full rounded-2xl shadow-2xl"
-                />
-              </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
-    </>
+    </motion.div>
   );
 }
 
-// ─── Marketing Banner ─────────────────────────────────────────────────
-const CustomBasketBanner = () => {
+// ═══════════════════════════════════════════════════════════════════
+// 💬 TESTIMONIALS
+// ═══════════════════════════════════════════════════════════════════
+const TestimonialsSection = BasketTestimonials;
+
+// ═══════════════════════════════════════════════════════════════════
+// ❓ FAQ
+// ═══════════════════════════════════════════════════════════════════
+const FAQSection = () => {
+  const faqs = [
+    { q: 'Səbətlərə hansı məhsullar daxildir?', a: 'Hər səbətdə bal, pendir, kərə yağı, quru meyvələr, süd məhsulları kimi ənənəvi Gədəbəy nemətləri var. Fərdi səbətlərdə tərkibi tam özünüz seçirsiniz.' },
+    { q: 'Fərdi səbət necə hazırlanır?', a: 'Konstruktorda kataloqdan məhsulları seçib səbətə atın, ölçü və hədiyyə əlavələrini təyin edin. Sistem avtomatik qiyməti hesablayır.' },
+    { q: 'Çatdırılma müddəti nə qədərdir?', a: 'Bakı daxili 24 saat, bölgələrə 2-3 iş günü ərzində soyuduculu nəqliyyatla çatdırılır. 50 ₼-dən yuxarı sifarişlərə standart çatdırılma pulsuzdur.' },
+    { q: 'Ödəniş variantları hansılardır?', a: 'Qapıda nağd, kartla və ya bank köçürməsi ilə ödəniş mümkündür.' },
+  ];
+  const [openIdx, setOpenIdx] = useState<number | null>(0);
   return (
-    <motion.section
-      initial={{ opacity: 0, y: 30 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true }}
-      className="max-w-7xl mx-auto px-4 sm:px-6 mb-16 sm:mb-20"
-    >
-      <div className="relative overflow-hidden rounded-[2rem] sm:rounded-[3rem] bg-gradient-to-br from-slate-900 via-emerald-900 to-slate-900 p-6 sm:p-10 lg:p-16 shadow-2xl">
-        <motion.div
-          animate={{ backgroundPosition: ['0% 0%', '100% 100%'] }}
-          transition={{ duration: 20, repeat: Infinity, repeatType: 'reverse' }}
-          className="absolute inset-0 opacity-10"
-          style={{
-            backgroundImage:
-              "url(\"data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='1'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E\")",
-            backgroundSize: '60px 60px',
-          }}
-        />
-        <div className="relative z-10 flex flex-col lg:flex-row items-center gap-8 sm:gap-10">
-          <div className="flex-1 text-center lg:text-left">
-            <motion.div
-              initial={{ scale: 0, rotate: -180 }}
-              whileInView={{ scale: 1, rotate: 0 }}
-              transition={{ type: 'spring', stiffness: 200 }}
-              viewport={{ once: true }}
-              className="inline-flex items-center gap-2 bg-gradient-to-r from-emerald-500 to-green-500 text-white px-4 py-1.5 sm:px-5 sm:py-2 rounded-full text-xs sm:text-sm font-bold mb-4 sm:mb-6 shadow-lg"
-            >
-              <PenTool className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              ÖZ SƏBƏTİNİ DİZAYN ET
-            </motion.div>
-            <h2 className="text-3xl sm:text-4xl lg:text-6xl font-black text-white mb-4 sm:mb-6 leading-tight">
-              Öz Xüsusi{' '}
-              <motion.span
-                animate={{ backgroundPosition: ['0% 50%', '100% 50%', '0% 50%'] }}
-                transition={{ duration: 5, repeat: Infinity }}
-                className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 via-green-300 to-emerald-400 bg-[length:200%_auto]"
-              >
-                Səbətini
-              </motion.span>{' '}
-              Qur!
-            </h2>
-            <p className="text-sm sm:text-lg text-slate-300 max-w-2xl mb-6 sm:mb-8 leading-relaxed">
-              Mağazamızda gördüyünüz məhsullardan <span className="text-emerald-400 font-bold">öz zövqünüzə</span> və{' '}
-              <span className="text-emerald-400 font-bold">büdcənizə</span> uyğun tamamilə unikal səbət dizayn edə
-              bilərsiniz. İstədiyiniz məhsulları seçin, əlavə bonuslar tələb edin — biz sizin üçün{' '}
-              <span className="text-amber-400 font-bold">xüsusi təklif</span> hazırlayaq!
-            </p>
-            <div className="flex flex-wrap items-center gap-3 sm:gap-4 justify-center lg:justify-start mb-6 sm:mb-8">
-              {[
-                { icon: Palette, text: 'İstədiyiniz məhsullar' },
-                { icon: BadgeCheck, text: 'Premium keyfiyyət' },
-                { icon: Zap, text: 'Xüsusi endirim' },
-                { icon: Smile, text: '100% məmnuniyyət' },
-              ].map((item, i) => (
-                <motion.div
-                  key={i}
-                  initial={{ opacity: 0, y: 10 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true }}
-                  transition={{ delay: 0.3 + i * 0.1 }}
-                  className="flex items-center gap-2 bg-white/10 backdrop-blur-sm border border-white/10 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2"
-                >
-                  <item.icon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400" />
-                  <span className="text-[10px] sm:text-xs font-semibold text-white">{item.text}</span>
-                </motion.div>
-              ))}
-            </div>
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ delay: 0.6 }}
-              className="flex flex-wrap gap-3 sm:gap-4 justify-center lg:justify-start"
-            >
-              <a
-                href="https://wa.me/994773676021?text=Salam,%20özümə%20xüsusi%20səbət%20hazırlamaq%20istəyirəm"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="group inline-flex items-center gap-2 sm:gap-3 bg-gradient-to-r from-emerald-500 to-green-600 text-white px-6 py-3 sm:px-8 sm:py-4 rounded-2xl font-black text-xs sm:text-base shadow-2xl hover:shadow-emerald-500/50 transition-all hover:scale-105"
-              >
-                <MessageCircle className="w-4 h-4 sm:w-5 sm:h-5 group-hover:rotate-12 transition-transform" />
-                WhatsApp ilə müraciət et
-                <motion.span
-                  animate={{ x: [0, 5, 0] }}
-                  transition={{ duration: 1.5, repeat: Infinity }}
-                >
-                  →
-                </motion.span>
-              </a>
-              <Link
-                href="/products"
-                className="inline-flex items-center gap-2 sm:gap-3 border-2 border-white/30 text-white px-6 py-3 sm:px-8 sm:py-4 rounded-2xl font-black text-xs sm:text-base hover:bg-white/10 hover:border-white/50 transition-all"
-              >
-                <ShoppingCart className="w-4 h-4 sm:w-5 sm:h-5" />
-                Məhsullara bax
-                <ArrowRight className="w-4 h-4 sm:w-5 sm:h-5" />
-              </Link>
-            </motion.div>
-          </div>
-          <motion.div
-            initial={{ opacity: 0, scale: 0.8 }}
-            whileInView={{ opacity: 1, scale: 1 }}
-            viewport={{ once: true }}
-            className="hidden lg:block flex-shrink-0"
-          >
-            <motion.div
-              animate={{ y: [0, -15, 0], rotate: [0, 3, -3, 0] }}
-              transition={{ duration: 6, repeat: Infinity, ease: 'easeInOut' }}
-              className="relative w-56 xl:w-72 h-56 xl:h-72"
-            >
-              <div className="absolute inset-0 rounded-full bg-gradient-to-br from-emerald-400/30 to-green-500/30 blur-3xl" />
-              <div className="relative w-full h-full rounded-full bg-gradient-to-br from-emerald-500 to-green-600 flex items-center justify-center shadow-2xl border-4 border-white/20">
-                <div className="text-center text-white">
-                  <PenTool className="w-12 h-12 xl:w-16 xl:h-16 mx-auto mb-2 sm:mb-3" />
-                  <p className="text-lg xl:text-2xl font-black">SİZİN</p>
-                  <p className="text-xl xl:text-3xl font-black text-amber-300">DİZAYN</p>
-                  <p className="text-lg xl:text-2xl font-black">SİZİN</p>
-                  <p className="text-xl xl:text-3xl font-black text-amber-300">SƏBƏT</p>
-                </div>
-              </div>
-              {[Gift, Leaf, Star, Sparkles].map((Icon, i) => (
-                <motion.div
-                  key={i}
-                  animate={{ rotate: [0, 360] }}
-                  transition={{ duration: 15 + i * 3, repeat: Infinity, ease: 'linear' }}
-                  className="absolute"
-                  style={{
-                    top: `${25 + Math.sin((i * Math.PI * 2) / 4) * 35}%`,
-                    left: `${25 + Math.cos((i * Math.PI * 2) / 4) * 35}%`,
-                  }}
-                >
-                  <Icon className="w-6 h-6 xl:w-8 xl:h-8 text-white/60" />
-                </motion.div>
-              ))}
-            </motion.div>
-          </motion.div>
-        </div>
+    <section className="max-w-4xl mx-auto px-4 sm:px-6 mt-16">
+      <div className="text-center mb-8">
+        <span className="inline-flex items-center gap-2 bg-amber-100 text-amber-900 px-4 py-1.5 rounded-full text-xs font-black uppercase tracking-wider mb-3">
+          <HelpCircle className="w-3.5 h-3.5" /> Suallar
+        </span>
+        <h2 className="text-2xl sm:text-4xl font-black text-slate-950">
+          Tez-tez Verilən Suallar
+        </h2>
       </div>
-    </motion.section>
+      <div className="space-y-3">
+        {faqs.map((f, i) => (
+          <motion.div
+            key={i}
+            initial={{ opacity: 0, y: 10 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            className="rounded-2xl border-2 border-[#D4C3A3] bg-store-surface overflow-hidden"
+          >
+            <button
+              onClick={() => setOpenIdx(openIdx === i ? null : i)}
+              className="w-full flex items-center justify-between gap-3 p-4 text-left hover:bg-[#FAF7F2] transition"
+            >
+              <span className="text-sm font-black text-slate-900">{f.q}</span>
+              {openIdx === i ? (
+                <ChevronUp className="w-4 h-4 text-emerald-700 shrink-0" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+              )}
+            </button>
+            <AnimatePresence>
+              {openIdx === i && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  className="overflow-hidden"
+                >
+                  <p className="px-4 pb-4 text-xs text-slate-600 leading-relaxed font-medium">
+                    {f.a}
+                  </p>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </motion.div>
+        ))}
+      </div>
+    </section>
   );
 };
 
-// ─── Main Component ──────────────────────────────────────────────────────
-export default function PremiumBasketsPage() {
-  const [filter, setFilter] = useState<string>('all');
-  const { scrollYProgress } = useScroll();
-  const { data: baskets, isLoading: basketsLoading, error } = useBaskets();
-  const addToBasketStore = useBasketStore((state) => state.addItem);
+// ═══════════════════════════════════════════════════════════════════
+// 🎯 MAIN PAGE
+// ═══════════════════════════════════════════════════════════════════
+export default function UltimateBasketsPage() {
+  const router = useRouter();
+  const allProducts = useApp((s) => s.products);
+  const cartTotal = useApp((s) => s.cartTotal);
+  const catalog = useBaskets();
+  const { data: baskets, isLoading } = catalog;
+  const addItem = useBasketStore(state => state.addItem);
+  const { isWishlisted, toggle: toggleWishlist } = useWishlistStorage();
 
-  const heroY = useTransform(scrollYProgress, [0, 0.3], [0, -80]);
-  const heroOpacity = useTransform(scrollYProgress, [0, 0.2], [1, 0.3]);
+  const [activeTab, setActiveTab] = useState<'all' | 'catalog' | 'custom'>('all');
+  const [selectedRegion, setSelectedRegion] = useState<string>('all');
+  const [selectedBudget, setSelectedBudget] = useState<string>('all');
+  const [searchTerm, setSearchTerm] = useState<string>('');
+  const [sortBy, setSortBy] = useState<'popular' | 'price_asc' | 'price_desc' | 'newest'>('popular');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [compareList, setCompareList] = useState<string[]>([]);
+  const [flyingParticles, setFlyingParticles] = useState<
+    Array<{ id: number; startX: number; startY: number }>
+  >([]);
+
+  const { scrollYProgress } = useScroll();
+  const heroY = useTransform(scrollYProgress, [0, 0.3], [0, -60]);
+  const freeShipThreshold = useApp((s) => s.storefrontConfig.freeShippingThreshold);
+
+  const { customize: handleCustomizeBasket, pendingBasketId } = useCustomizeCatalogBasket();
 
   const handleAddToBasket = useCallback(
-    (basketItem: any) => {
-      addToBasketStore(basketItem);
-      toast.success(`${basketItem.basketName} səbətə əlavə edildi! 🎉`);
+    (basketItem: any, cardElement: HTMLElement | null) => {
+      if (cardElement) {
+        const rect = cardElement.getBoundingClientRect();
+        const particleId = Date.now();
+        setFlyingParticles((prev) => [
+          ...prev,
+          {
+            id: particleId,
+            startX: rect.left + rect.width / 2,
+            startY: rect.top + rect.height / 3,
+          },
+        ]);
+        setTimeout(() => {
+          setFlyingParticles((prev) => prev.filter((p) => p.id !== particleId));
+        }, 650);
+      }
+
+      // 🔥 TAM SƏBƏT BİR ELEMENT KİMİ
+      addItem({
+        basketId: basketItem.basketId,
+        variantId: basketItem.variantId || 'default',
+        basketName: basketItem.basketName,
+        variantName: basketItem.variantName,
+        description: basketItem.description || '',
+        origin: basketItem.origin || 'Gədəbəy',
+        price: basketItem.price,
+        originalPrice: basketItem.originalPrice,
+        discountPercent: basketItem.discountPercent,
+        quantity: basketItem.quantity || 1,
+        image: basketItem.image,
+        stock: basketItem.stock ?? 0,
+        contents: basketItem.contents || [],
+        extras: basketItem.extras || [],
+        customConfig: basketItem.customConfig,
+      });
+
+      toast.success(`${basketItem.basketName} səbətə qoyuldu! 🧺🌾`);
     },
-    [addToBasketStore]
+    [addItem]
   );
+
+  const handleCompareToggle = useCallback((id: string) => {
+    setCompareList((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= 3) {
+        toast.error('Maksimum 3 səbət müqayisə edilə bilər');
+        return prev;
+      }
+      return [...prev, id];
+    });
+  }, []);
 
   const filteredBaskets = useMemo(() => {
     if (!baskets) return [];
-    if (filter === 'all') return baskets;
-    if (filter === 'trending') return baskets.filter((b) => b.trending);
-    if (filter === 'new') return baskets.filter((b) => b.new);
-    if (filter === 'bestseller') return baskets.filter((b) => b.bestseller);
-    return baskets.filter((b) => b.type === filter);
-  }, [baskets, filter]);
+    let list = [...baskets].filter((b) => !b.archived);
+    if (activeTab === 'catalog') list = list.filter((b) => b.source === 'catalog' || !b.source);
+    else if (activeTab === 'custom')
+      list = list.filter((b) => b.source === 'custom' && b.status === 'approved');
+    if (selectedRegion !== 'all') list = list.filter((b) => b.type === selectedRegion);
+    if (selectedBudget !== 'all') {
+      const ranges: Record<string, [number, number]> = {
+        under30: [0, 30],
+        '30-60': [30, 60],
+        '60-100': [60, 100],
+        over100: [100, Infinity],
+      };
+      const [min, max] = ranges[selectedBudget] || [0, Infinity];
+      list = list.filter((b) => {
+        const p = Number(b.variants?.[0]?.price || 0);
+        return p >= min && p < max;
+      });
+    }
+    if (searchTerm.trim()) {
+      const q = searchTerm.toLowerCase();
+      list = list.filter(
+        (b) =>
+          b.name?.toLowerCase().includes(q) ||
+          b.description?.toLowerCase().includes(q) ||
+          b.origin?.toLowerCase().includes(q)
+      );
+    }
+    if (sortBy === 'price_asc')
+      list.sort(
+        (a, b) => Number(a.variants?.[0]?.price || 0) - Number(b.variants?.[0]?.price || 0)
+      );
+    else if (sortBy === 'price_desc')
+      list.sort(
+        (a, b) => Number(b.variants?.[0]?.price || 0) - Number(a.variants?.[0]?.price || 0)
+      );
+    else if (sortBy === 'newest')
+      list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    return list;
+  }, [baskets, activeTab, selectedRegion, selectedBudget, searchTerm, sortBy]);
 
-  if (basketsLoading) {
+  const currentCartTotal = cartTotal ? cartTotal() : 0;
+
+  // Son baxılan səbətlər — axtarış/filtr aktivdirsə gizlət
+  const recentIds = useRecentBaskets();
+  const recentBaskets = useMemo(() => {
+    if (!baskets || recentIds.length === 0) return [];
+    return recentIds
+      .map((id) => baskets.find((b) => b.id === id))
+      .filter((b): b is Basket => Boolean(b) && !b!.archived)
+      .slice(0, 8);
+  }, [baskets, recentIds]);
+  const showRecentRail =
+    recentBaskets.length > 0 &&
+    !searchTerm.trim() &&
+    selectedRegion === 'all' &&
+    selectedBudget === 'all' &&
+    activeTab === 'all';
+
+  if (catalog.isError && !baskets) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-emerald-50 via-white to-amber-50/30">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-16 w-16 border-4 border-emerald-200 border-t-emerald-600 mx-auto mb-4" />
-          <p className="text-slate-500 font-medium">Səbətlər yüklənir...</p>
-        </div>
+      <div className="mx-auto max-w-xl px-4 py-16 text-center" role="alert">
+        <h1 className="text-2xl font-semibold">Səbət kataloqu yüklənmədi</h1>
+        <p className="my-4 text-ui-muted">{catalog.error instanceof Error ? catalog.error.message : 'Səbətlər yüklənmədi.'}</p>
+        <button type="button" className="storefront-buy-button min-h-11 px-5"
+          disabled={catalog.isFetching} onClick={() => void catalog.refetch()}>
+          {catalog.isFetching ? 'Yüklənir…' : 'Yenidən yoxla'}
+        </button>
       </div>
     );
   }
 
-  if (error) {
+  if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-emerald-50 via-white to-amber-50/30">
-        <div className="text-center max-w-md">
-          <AlertCircle className="w-16 h-16 text-red-500 mx-auto mb-4" />
-          <h2 className="text-2xl font-bold text-slate-800">Xəta baş verdi</h2>
-          <p className="text-slate-600 mt-2">{(error as any)?.message || 'Səbətlər yüklənə bilmədi'}</p>
-          <button
-            onClick={() => window.location.reload()}
-            className="mt-6 inline-flex items-center gap-2 bg-emerald-600 text-white px-6 py-3 rounded-xl font-bold hover:bg-emerald-700 transition"
-          >
-            Yenidən cəhd et
-          </button>
+      <div className="min-h-screen bg-store-canvas pb-40">
+        {/* Hero skeleton */}
+        <div className="pt-20 pb-24 sm:pt-28 sm:pb-32 px-4 sm:px-6 text-center space-y-5">
+          <div className="mx-auto h-8 w-64 rounded-full bg-[#E8DFC8] animate-pulse" />
+          <div className="mx-auto h-14 sm:h-20 w-[90%] max-w-3xl rounded-3xl bg-[#E3D7C3] animate-pulse" />
+          <div className="mx-auto h-5 w-[70%] max-w-xl rounded-full bg-[#EFE8DA] animate-pulse" />
+        </div>
+        {/* Card skeletons */}
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 -mt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div
+              key={i}
+              className="rounded-[2rem] border-2 border-[#D4C3A3] bg-store-surface overflow-hidden shadow-sm animate-pulse"
+              style={{ animationDelay: `${i * 120}ms` }}
+            >
+              <div className="aspect-[4/3] bg-gradient-to-br from-[#EFE8DA] to-[#E3D7C3]" />
+              <div className="p-5 space-y-3">
+                <div className="h-5 w-3/4 rounded-full bg-[#EFE8DA]" />
+                <div className="h-4 w-1/2 rounded-full bg-[#EFE8DA]" />
+                <div className="h-10 w-full rounded-2xl bg-[#EFE8DA]" />
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     );
   }
 
   return (
-    <div className="relative min-h-screen bg-gradient-to-br from-[#fafcf9] via-emerald-50/40 to-[#fafcf9] overflow-x-hidden">
+    <div
+      className="min-h-screen bg-[#FAF7F2] text-slate-900 pb-40 relative overflow-x-hidden selection:bg-emerald-800 selection:text-white"
+      style={{ backgroundImage: `url("${JUTE_FABRIC_SVG}")` }}
+    >
+      <LiveBasketPurchasePopup baskets={baskets || []} />
+
+      {flyingParticles.map((particle) => (
+        <motion.div
+          key={particle.id}
+          initial={{
+            position: 'fixed',
+            left: particle.startX,
+            top: particle.startY,
+            scale: 1.4,
+            opacity: 1,
+            zIndex: 9999,
+          }}
+          animate={{
+            left: typeof window !== 'undefined' ? window.innerWidth - 85 : 500,
+            top: typeof window !== 'undefined' ? window.innerHeight - 85 : 600,
+            scale: 0.3,
+            opacity: 0.7,
+            rotate: 360,
+          }}
+          transition={{ duration: 0.65, ease: [0.2, 0.8, 0.2, 1] }}
+          className="pointer-events-none flex items-center justify-center p-3.5 bg-gradient-to-br from-amber-400 via-orange-500 to-emerald-700 rounded-full shadow-2xl text-white font-black border-2 border-white"
+        >
+          🧺
+        </motion.div>
+      ))}
+
       <div className="hidden lg:block">
-        <FloatingIcon icon={Mountain} delay={0} x="8%" y="15%" />
-        <FloatingIcon icon={Trees} delay={2} x="88%" y="20%" />
-        <FloatingIcon icon={Droplets} delay={1} x="15%" y="65%" />
-        <FloatingIcon icon={Wind} delay={3} x="82%" y="75%" />
-        <FloatingIcon icon={Leaf} delay={4} x="45%" y="12%" />
-        <FloatingIcon icon={Sunrise} delay={5} x="92%" y="45%" />
+        <FloatingVillageElement icon={Mountain} delay={0} x="4%" y="18%" />
+        <FloatingVillageElement icon={Trees} delay={2} x="92%" y="24%" />
+        <FloatingVillageElement icon={Leaf} delay={1} x="86%" y="68%" />
+        <FloatingVillageElement icon={Droplets} delay={3} x="6%" y="74%" />
       </div>
 
-      {/* Hero Section */}
+      {/* HERO */}
       <motion.section
-        style={{ y: heroY as any, opacity: heroOpacity as any }}
-        className="relative py-20 sm:py-32 px-4 sm:px-6 text-center overflow-hidden"
+        style={{ y: heroY as any }}
+        className="relative pt-20 pb-24 sm:pt-28 sm:pb-32 px-4 sm:px-6 text-center overflow-hidden bg-gradient-to-b from-[#EFE8DA] via-[#FAF7F2] to-[#FAF7F2] border-b-2 border-[#D4C3A3]"
       >
+        {/* Ambient parlaq kürələr */}
         <motion.div
-          animate={{
-            background: [
-              'radial-gradient(circle at 20% 50%, rgba(16,185,129,0.1) 0%, transparent 50%)',
-            ],
-          }}
-          transition={{ duration: 10, repeat: Infinity }}
-          className="absolute inset-0 -z-10"
+          aria-hidden
+          className="absolute -top-32 -left-32 w-[34rem] h-[34rem] rounded-full bg-emerald-700/10 blur-3xl pointer-events-none"
+          animate={{ x: [0, 40, 0], y: [0, 30, 0] }}
+          transition={{ duration: 14, repeat: Infinity, ease: 'easeInOut' }}
         />
-        <div className="max-w-6xl mx-auto relative z-10">
+        <motion.div
+          aria-hidden
+          className="absolute -bottom-40 -right-24 w-[30rem] h-[30rem] rounded-full bg-amber-500/10 blur-3xl pointer-events-none"
+          animate={{ x: [0, -50, 0], y: [0, -25, 0] }}
+          transition={{ duration: 18, repeat: Infinity, ease: 'easeInOut' }}
+        />
+        <div className="max-w-6xl mx-auto space-y-6 relative z-10 lg:grid lg:grid-cols-[1.02fr_0.98fr] lg:items-center lg:gap-12 lg:space-y-0 lg:text-left">
+          <div className="space-y-6">
           <motion.div
-            initial={{ opacity: 0, scale: 0.8, y: -20 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={{ type: 'spring', stiffness: 200 }}
-            className="inline-flex items-center gap-2 sm:gap-3 bg-gradient-to-r from-emerald-100 via-green-50 to-emerald-100 text-emerald-700 px-5 py-2 sm:px-8 sm:py-3 rounded-full text-xs sm:text-sm font-black mb-6 sm:mb-10 shadow-lg border border-emerald-200"
+            initial={{ scale: 0.9, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className="inline-flex items-center gap-2.5 bg-[#E3D7C3] text-store-ink px-6 py-2.5 rounded-full text-xs font-black uppercase tracking-wider border-2 border-[#CFC0A6] shadow-sm"
           >
-            <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 animate-pulse" />
-            2200M YÜKSƏKLIKDƏN DAĞLARIN BƏRƏKƏTI
-            <Mountain className="w-4 h-4 sm:w-5 sm:h-5" />
+            <Sparkles
+              className="w-4 h-4 text-emerald-800 animate-spin"
+              style={{ animationDuration: '6s' }}
+            />
+            Hazır və fərdi hədiyyə səbətləri
           </motion.div>
-
           <motion.h1
-            initial={{ opacity: 0, y: 30 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.2 }}
-            className="text-5xl sm:text-7xl md:text-9xl font-black text-slate-900 tracking-tighter leading-[0.9] sm:leading-[0.85] mb-6 sm:mb-10"
+            initial={{ y: 20, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            transition={{ delay: 0.1 }}
+            className="text-4xl sm:text-6xl lg:text-7xl font-black tracking-tight leading-[1.02] text-slate-950"
           >
-            Organik Gədəbəyin <br />
-            <motion.span
-              animate={{ backgroundPosition: ['0% 50%', '100% 50%', '0% 50%'] }}
-              transition={{ duration: 6, repeat: Infinity, ease: 'linear' }}
-              className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-600 via-green-500 via-emerald-400 to-emerald-600 bg-[length:200%_auto]"
-            >
-              xüsusi <br />
-              səbətləri
-            </motion.span>
+            Hədiyyə səbətləri <br />
+            <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-950 via-emerald-800 to-amber-800">
+              Yaylaq dadları ilə
+            </span>
           </motion.h1>
-
           <motion.p
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.4 }}
-            className="text-lg sm:text-2xl text-slate-600 max-w-3xl mx-auto mb-8 sm:mb-12 leading-relaxed font-medium px-2"
+            initial={{ y: 20, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            transition={{ delay: 0.2 }}
+            className="text-base sm:text-xl text-slate-700 max-w-2xl leading-relaxed font-semibold px-4 lg:px-0"
           >
-            Murovdağ silsiləsinin yüksək yaylaqlarından birbaşa sizə — <br />
-            <span className="text-emerald-600 font-bold">heç bir qatqı və konservant olmadan</span>
+            Dağ balı, kərə yağı, motal pendiri və quru meyvələrlə zənginləşdirilmiş hazır kənd
+            paketləri. Fərdiləşdirin və ya öz səbətinizi sıfırdan qurun.
           </motion.p>
-
           <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.6 }}
-            className="flex flex-wrap items-center justify-center gap-4 sm:gap-6"
+            initial={{ y: 20, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            transition={{ delay: 0.3 }}
+            className="flex flex-wrap items-center justify-center lg:justify-start gap-3 pt-4"
           >
-            <LiveCounter />
-            <motion.div
-              animate={{ scale: [1, 1.05, 1] }}
-              transition={{ duration: 3, repeat: Infinity }}
-              className="inline-flex items-center gap-2 bg-gradient-to-r from-emerald-600 to-green-600 text-white px-4 py-2 sm:px-6 sm:py-3 rounded-full text-xs sm:text-sm font-bold shadow-lg"
+            <LiveBasketViewerTicker />
+            <Link
+              href="/baskets/build"
+              className="px-8 py-4 rounded-full bg-emerald-900 hover:bg-store-dark text-white font-black text-xs sm:text-sm uppercase tracking-wider shadow-2xl shadow-emerald-900/30 hover:scale-105 active:scale-95 transition flex items-center gap-3"
             >
-              <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              <span>500+ xoşbəxt müştəri</span>
-            </motion.div>
-            <motion.div
-              animate={{ rotate: [0, 5, -5, 0] }}
-              transition={{ duration: 4, repeat: Infinity }}
-              className="inline-flex items-center gap-2 bg-gradient-to-r from-amber-500 to-orange-500 text-white px-4 py-2 sm:px-6 sm:py-3 rounded-full text-xs sm:text-sm font-bold shadow-lg"
-            >
-              <Award className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              <span>Premium keyfiyyət</span>
-            </motion.div>
+              <SlidersHorizontal className="w-4 h-4 text-amber-300" /> Öz səbətimi hazırlayım →
+            </Link>
+            <Link href="#basket-ideas" className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-ui-ink underline underline-offset-4">
+              Səbət ideyalarına bax <ChevronDown size={17} aria-hidden="true" />
+            </Link>
           </motion.div>
+          </div>
+
+          <BasketCollectionPhoto />
         </div>
       </motion.section>
 
-      {/* Trust Badges */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 mb-12 sm:mb-20">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-6">
-          {[
-            {
-              icon: ShieldCheck,
-              label: '100% Təbii',
-              desc: 'Heç bir qatqı yoxdur',
-              gradient: 'from-emerald-500 to-green-500',
-              delay: 0,
-            },
-            {
-              icon: Truck,
-              label: '24 Saat',
-              desc: 'Sürətli çatdırılma',
-              gradient: 'from-blue-500 to-cyan-500',
-              delay: 0.1,
-            },
-            {
-              icon: Mountain,
-              label: '2200m',
-              desc: 'Yüksək dağlıq',
-              gradient: 'from-purple-500 to-pink-500',
-              delay: 0.2,
-            },
-            {
-              icon: Heart,
-              label: 'Premium',
-              desc: 'Əla keyfiyyət',
-              gradient: 'from-red-500 to-orange-500',
-              delay: 0.3,
-            },
-          ].map((item, i) => (
-            <motion.div
-              key={i}
-              initial={{ opacity: 0, y: 30 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ delay: item.delay }}
-              whileHover={{ y: -8, scale: 1.02 }}
-              className="relative group"
-            >
-              <div className="absolute inset-0 bg-gradient-to-br from-white to-slate-50 rounded-[1.5rem] sm:rounded-[2rem] shadow-xl group-hover:shadow-2xl transition-all" />
-              <div className="relative bg-white/60 backdrop-blur-sm p-4 sm:p-8 rounded-[1.5rem] sm:rounded-[2rem] border border-white">
-                <div
-                  className={`w-12 h-12 sm:w-16 sm:h-16 rounded-xl sm:rounded-2xl bg-gradient-to-br ${item.gradient} flex items-center justify-center text-white mb-3 sm:mb-5 shadow-lg group-hover:scale-110 transition-transform`}
-                >
-                  <item.icon className="w-6 h-6 sm:w-8 sm:h-8" />
-                </div>
-                <h3 className="text-lg sm:text-2xl font-black text-slate-900 mb-1 sm:mb-2">{item.label}</h3>
-                <p className="text-xs sm:text-sm text-slate-600 font-medium">{item.desc}</p>
-              </div>
-            </motion.div>
-          ))}
-        </div>
-      </div>
+      {/* FREE DELIVERY */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 -mt-8 relative z-20">
+        <BasketFreeDeliveryProgress cartSubtotal={currentCartTotal} threshold={freeShipThreshold && freeShipThreshold > 0 ? freeShipThreshold : 30} />
+      </section>
 
-      {/* Filter Bar */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 mb-12 sm:mb-20 sticky top-4 sm:top-6 z-30">
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-white/90 backdrop-blur-2xl border border-gray-200/50 rounded-[2rem] sm:rounded-[3rem] p-2 sm:p-3 shadow-2xl"
-        >
-          <div className="flex items-center gap-1.5 sm:gap-3 flex-wrap justify-center">
+      <TrustStrip />
+      <TrendingBadgesStrip baskets={baskets || []} />
+      <HowItWorksSection />
+
+      {/* SON BAXILANLAR */}
+      {showRecentRail && (
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-12">
+          <div className="flex items-center gap-2 mb-4">
+            <Clock className="w-4 h-4 text-emerald-700" />
+            <h3 className="text-sm font-black uppercase tracking-wider text-slate-800">
+              Son baxdıklarınız
+            </h3>
+          </div>
+          <div className="flex gap-4 overflow-x-auto no-scrollbar pb-2 -mx-1 px-1">
+            {recentBaskets.map((b, i) => {
+              const offer = basketOffer(b);
+              return (
+                <motion.div
+                  key={b.id}
+                  initial={{ opacity: 0, x: 24 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: i * 0.05 }}
+                  className="shrink-0"
+                >
+                  <Link
+                    href={`/baskets/${b.slug || b.id}`}
+                    className="group flex items-center gap-3 w-64 rounded-2xl border-2 border-[#D4C3A3] bg-store-surface p-2.5 shadow-sm hover:shadow-lg hover:border-emerald-700/40 transition-all"
+                  >
+                    <div className="w-16 h-16 rounded-xl overflow-hidden bg-[#EFE8DA] shrink-0">
+                      <Image
+                        src={resolveImageUrl(b.media?.[0], '/placeholder.png')}
+                        alt={b.name}
+                        width={64}
+                        height={64}
+                        className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-black text-slate-900 truncate group-hover:text-emerald-800 transition-colors">
+                        {b.name}
+                      </p>
+                      <p className="text-[11px] font-bold text-emerald-700 mt-0.5">
+                        {formatCurrency(offer.price)}
+                      </p>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-slate-300 group-hover:text-emerald-700 group-hover:translate-x-1 transition-all shrink-0" />
+                  </Link>
+                </motion.div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* FILTERS */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-10 space-y-4">
+        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4 border-b-2 border-[#D4C3A3] pb-5">
+          <div className="flex items-center gap-2 p-2 bg-[#EFE8DA] rounded-3xl border-2 border-[#D4C3A3] shadow-inner overflow-x-auto no-scrollbar">
             {[
-              { key: 'all', label: 'Hamısı', icon: Package, gradient: 'from-slate-500 to-slate-600' },
-              { key: 'gence', label: 'Səhər', icon: Sunrise, gradient: 'from-amber-500 to-orange-500' },
-              { key: 'gedebey', label: 'Gədəbəy', icon: Mountain, gradient: 'from-emerald-600 to-green-600' },
-              { key: 'trending', label: 'Trend', icon: TrendingUp, gradient: 'from-red-500 to-pink-500' },
-              { key: 'bestseller', label: 'Bestseller', icon: Award, gradient: 'from-amber-600 to-yellow-500' },
-              { key: 'new', label: 'Yeni', icon: Sparkles, gradient: 'from-blue-500 to-cyan-500' },
-            ].map((item) => (
-              <motion.button
-                key={item.key}
-                onClick={() => setFilter(item.key)}
-                whileHover={{ scale: 1.05, y: -2 }}
-                whileTap={{ scale: 0.95 }}
-                className={`relative flex items-center gap-1.5 sm:gap-2 px-3 py-2.5 sm:px-6 sm:py-4 rounded-[1.5rem] sm:rounded-[2rem] text-[10px] sm:text-sm font-bold transition-all overflow-hidden ${
-                  filter === item.key ? 'text-white shadow-xl' : 'text-slate-600 hover:bg-slate-50'
+              { key: 'all', label: 'Hamısı' },
+              { key: 'catalog', label: 'Kataloq' },
+              { key: 'custom', label: 'Müştəri Səbətləri' },
+            ].map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setActiveTab(tab.key as any)}
+                className={`px-5 py-3 rounded-2xl text-xs font-black transition-all whitespace-nowrap ${
+                  activeTab === tab.key
+                    ? 'bg-emerald-900 text-white shadow-lg'
+                    : 'text-slate-700 hover:text-slate-950 bg-white/50'
                 }`}
               >
-                {filter === item.key && (
-                  <motion.div
-                    layoutId="activeFilter"
-                    className={`absolute inset-0 bg-gradient-to-r ${item.gradient}`}
-                    transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-                  />
-                )}
-                <item.icon className={`w-3.5 h-3.5 sm:w-5 sm:h-5 relative z-10 ${filter === item.key ? 'animate-pulse' : ''}`} />
-                <span className="relative z-10">{item.label}</span>
-              </motion.button>
+                {tab.label}
+              </button>
             ))}
           </div>
-        </motion.div>
-      </div>
 
-      {/* Marketing Banner */}
-      <CustomBasketBanner />
-
-      {/* Products Grid */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 pb-24 sm:pb-32">
-        {filteredBaskets.length === 0 ? (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="text-center py-16 sm:py-20"
-          >
-            <Package className="w-16 h-16 sm:w-20 sm:h-20 text-slate-300 mx-auto mb-4 sm:mb-6" />
-            <h3 className="text-xl sm:text-2xl font-black text-slate-400 mb-1 sm:mb-2">Məhsul tapılmadı</h3>
-            <p className="text-sm sm:text-base text-slate-500">Bu kateqoriyada hələ məhsul yoxdur</p>
-          </motion.div>
-        ) : (
-          <motion.div layout className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8 lg:gap-10">
-            <AnimatePresence mode="wait">
-              {filteredBaskets.map((basket) => (
-                <BasketCard3D key={basket.id} item={basket} onAdd={handleAddToBasket} />
-              ))}
-            </AnimatePresence>
-          </motion.div>
-        )}
-      </div>
-
-      {/* Social Proof */}
-      <section className="py-12 sm:py-20 px-4 sm:px-6">
-        <div className="max-w-6xl mx-auto">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            className="text-center mb-8 sm:mb-12"
-          >
-            <h3 className="text-3xl sm:text-4xl font-black text-slate-900 mb-3 sm:mb-4">Müştərilərimiz nə deyir?</h3>
-            <p className="text-sm sm:text-base text-slate-600">Real rəylər, real insanlar</p>
-          </motion.div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6">
-            {[
-              {
-                name: 'Aynur H.',
-                text: 'Gədəbəy səbətini aldım və ailəmlə birlikdə çox bəyəndik. Hər şey təzə və dad əla idi!',
-                rating: 5,
-              },
-              {
-                name: 'Rəşad M.',
-                text: 'Premium paket heyrətamizdir! Qonaqlarımıza təqdim etdim, hamı çox bəyəndi.',
-                rating: 5,
-              },
-              {
-                name: 'Leyla S.',
-                text: 'Təbii məhsulları sevənlər üçün ideal. Çatdırılma da çox sürətli oldu.',
-                rating: 5,
-              },
-            ].map((review, i) => (
-              <motion.div
-                key={i}
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ delay: i * 0.1 }}
-                whileHover={{ y: -5 }}
-                className="bg-white p-6 sm:p-8 rounded-2xl sm:rounded-3xl shadow-lg border border-emerald-100"
+          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+            <div className="relative flex-1 sm:w-64">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Səbət axtar..."
+                className="w-full pl-10 pr-4 py-2.5 bg-store-surface border-2 border-[#D4C3A3] rounded-2xl text-xs font-bold outline-none focus:border-store-on-dark/25 shadow-sm"
+              />
+            </div>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as any)}
+              className="px-3 py-2.5 bg-store-surface border-2 border-[#D4C3A3] rounded-2xl text-xs font-black text-slate-800 outline-none cursor-pointer"
+            >
+              <option value="popular">Populyar</option>
+              <option value="price_asc">Qiymət ↑</option>
+              <option value="price_desc">Qiymət ↓</option>
+              <option value="newest">Ən yeni</option>
+            </select>
+            <div className="flex bg-store-surface border-2 border-[#D4C3A3] rounded-2xl overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                className={`p-2.5 transition ${
+                  viewMode === 'grid'
+                    ? 'bg-emerald-900 text-white'
+                    : 'text-slate-500 hover:bg-slate-50'
+                }`}
               >
-                <div className="flex gap-1 mb-3 sm:mb-4">
-                  {[...Array(review.rating)].map((_, idx) => (
-                    <Star key={idx} className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400 fill-amber-400" />
-                  ))}
-                </div>
-                <p className="text-slate-700 text-sm sm:text-base mb-3 sm:mb-4 leading-relaxed">"{review.text}"</p>
-                <p className="text-xs sm:text-sm font-bold text-emerald-600">— {review.name}</p>
-              </motion.div>
-            ))}
+                <Grid3x3 className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                className={`p-2.5 transition ${
+                  viewMode === 'list'
+                    ? 'bg-emerald-900 text-white'
+                    : 'text-slate-500 hover:bg-slate-50'
+                }`}
+              >
+                <List className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div className="flex items-center gap-2 mb-2">
+            <Wallet className="w-3.5 h-3.5 text-emerald-700" />
+            <span className="text-[11px] font-black uppercase tracking-wider text-slate-600">
+              Büdcə aralığı
+            </span>
+          </div>
+          <BudgetFilter selected={selectedBudget} onSelect={setSelectedBudget} />
+        </div>
+
+        <div>
+          <div className="flex items-center gap-2 mb-2">
+            <MapPin className="w-3.5 h-3.5 text-emerald-700" />
+            <span className="text-[11px] font-black uppercase tracking-wider text-slate-600">
+              Məhsul bölgüsü
+            </span>
+          </div>
+          <div
+            role="group"
+            aria-label="Məhsul bölgüsü"
+            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar rounded-2xl border-2 border-[#D4C3A3] bg-[#EFE8DA] p-1.5 shadow-inner w-fit max-w-full"
+          >
+            {[
+              { key: 'all', label: 'Bütün Bölgələr', icon: Sparkles },
+              { key: 'gence', label: 'Gəncə', icon: Sun },
+              { key: 'gedebey', label: 'Gədəbəy', icon: Mountain },
+              { key: 'sheki', label: 'Şəki', icon: Crown },
+              { key: 'ramazan', label: 'Ramazan', icon: Moon },
+            ].map((t) => {
+              const isActive = selectedRegion === t.key;
+              const Icon = t.icon;
+              return (
+                <motion.button
+                  key={t.key}
+                  type="button"
+                  whileTap={{ scale: 0.95 }}
+                  onClick={() => setSelectedRegion(t.key)}
+                  aria-pressed={isActive}
+                  className={`relative shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-[11px] font-black transition-colors duration-200 ${
+                    isActive
+                      ? 'bg-amber-400 text-slate-950 shadow-md'
+                      : 'text-slate-600 hover:text-slate-950 hover:bg-white/70'
+                  }`}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="region-active"
+                      className="absolute inset-0 rounded-xl bg-amber-400"
+                      transition={{ type: 'spring', stiffness: 400, damping: 32 }}
+                    />
+                  )}
+                  <Icon className="relative w-3.5 h-3.5" />
+                  <span className="relative">{t.label}</span>
+                </motion.button>
+              );
+            })}
           </div>
         </div>
       </section>
+
+      {/* BASKET GRID */}
+      <section id="hazir-sebetler" aria-label="Hazır səbətlər" className="max-w-7xl mx-auto px-4 sm:px-6 mt-8 scroll-mt-28">
+        {/* Nəticə sayı — animasiyalı */}
+        <div className="flex items-center justify-between flex-wrap gap-3">
+          <motion.div
+            key={filteredBaskets.length}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="inline-flex items-center gap-2.5 bg-store-surface border-2 border-[#D4C3A3] rounded-full px-5 py-2.5 shadow-sm"
+          >
+            <Package className="w-4 h-4 text-emerald-700" />
+            <span className="text-xs font-black text-slate-800 uppercase tracking-wider">
+              {filteredBaskets.length} səbət tapıldı
+            </span>
+            {(searchTerm || selectedRegion !== 'all' || selectedBudget !== 'all' || activeTab !== 'all') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchTerm('');
+                  setSelectedRegion('all');
+                  setSelectedBudget('all');
+                  setActiveTab('all');
+                }}
+                className="ml-1 text-[10px] font-black text-rose-600 hover:text-rose-700 uppercase tracking-wider underline underline-offset-2"
+              >
+                Filtrləri təmizlə
+              </button>
+            )}
+          </motion.div>
+        </div>
+        {filteredBaskets.length === 0 ? (
+          <div className="p-20 rounded-[3rem] border-2 border-dashed border-[#D4C3A3] bg-store-surface text-center space-y-4 shadow-xl">
+            <Package className="w-16 h-16 text-slate-300 mx-auto animate-bounce" />
+            <h3 className="text-2xl font-black text-slate-900">Səbət tapılmadı</h3>
+            <p className="text-sm text-slate-600 max-w-md mx-auto font-medium">
+              Fərdi konstruktordan istifadə edərək öz səbətinizi yaradın.
+            </p>
+            <Link
+              href="/baskets/build"
+              className="inline-flex items-center gap-2.5 px-8 py-4 rounded-full bg-store-dark text-white font-black text-xs uppercase tracking-wider shadow-lg hover:bg-emerald-900 transition"
+            >
+              Fərdi Konstruktoru Aç →
+            </Link>
+          </div>
+        ) : (
+          <div
+            className={
+              viewMode === 'grid'
+                ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8'
+                : 'space-y-4'
+            }
+          >
+            {filteredBaskets.map((basket) => (
+              <BasketCardRustic3D
+                key={basket.id}
+                item={basket}
+                onAdd={handleAddToBasket}
+                onCustomize={handleCustomizeBasket}
+                customizing={pendingBasketId === basket.id}
+                isWishlisted={isWishlisted(basket.id)}
+                onWishlist={() => toggleWishlist(basket.id)}
+                isComparing={compareList.includes(basket.id)}
+                onCompare={() => handleCompareToggle(basket.id)}
+              />
+            ))}
+          </div>
+        )}
+      </section>
+
+      <BasketIdeasCatalog />
+      <TestimonialsSection />
+      <FAQSection />
+
+      {/* BIG CTA */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-20">
+        <div
+          className="relative overflow-hidden rounded-[3rem] bg-gradient-to-br from-emerald-950 via-emerald-900 to-slate-950 p-8 sm:p-16 text-white shadow-2xl border-4 border-[#7A5932]"
+          style={{ backgroundImage: `url("${WICKER_PATTERN_SVG}")` }}
+        >
+          <div className="relative z-10 flex flex-col lg:flex-row items-center justify-between gap-10">
+            <div className="space-y-4 max-w-2xl text-center lg:text-left">
+              <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-400 text-slate-950 font-black text-xs uppercase tracking-wider shadow-md">
+                <Sparkles className="w-4 h-4 fill-slate-950" /> Öz Səbətini Yığ
+              </span>
+              <h2 className="text-3xl sm:text-6xl font-black leading-tight tracking-tight">
+                Standart Səbətlər <br />
+                <span className="text-amber-300">Sizi Qane Etmir?</span>
+              </h2>
+              <p className="text-store-on-dark text-sm sm:text-base leading-relaxed font-medium">
+                Yüzlərlə dağ balı, kənd pendiri, nehrə yağı, quru meyvə və şəfalı bitkiləri seçərək
+                öz fərdi səbətinizi formalaşdırın.
+              </p>
+            </div>
+            <Link
+              href="/baskets/build"
+              className="px-9 py-5 rounded-[2rem] bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-slate-950 font-black text-sm uppercase tracking-wider shadow-[0_20px_50px_rgba(245,158,11,0.35)] hover:scale-105 active:scale-95 transition flex items-center gap-3 shrink-0"
+            >
+              Fərdi Konstruktora Keç <ArrowRight className="w-5 h-5" />
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      <BasketCompareModal
+        baskets={baskets || []}
+        products={allProducts}
+        selectedIds={compareList}
+        onClose={() => setCompareList([])}
+        onToggle={handleCompareToggle}
+      />
     </div>
   );
 }

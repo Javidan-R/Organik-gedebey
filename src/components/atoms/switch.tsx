@@ -1,7 +1,7 @@
 // src/components/atoms/switch.tsx
 'use client';
 
-import { motion } from 'framer-motion';
+import { motion } from '@/lib/motion';
 import { memo } from 'react';
 
 interface SwitchProps {

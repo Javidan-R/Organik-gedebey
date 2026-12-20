@@ -18,7 +18,7 @@ interface CategoryFilterProps {
   multiSelect?: boolean;
   placeholder?: string;
   className?: string;
-}
+} 
 
 export function CategoryFilter({
   categories,
@@ -117,7 +117,7 @@ export function CategoryFilter({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -5, scale: 0.95 }}
             transition={{ duration: 0.15 }}
-            className="absolute top-full left-0 right-0 mt-2 bg-white rounded-xl border border-slate-200 shadow-xl overflow-hidden z-50 max-h-[400px] flex flex-col"
+            className="absolute top-full left-0 right-0 mt-2 bg-ui-surface rounded-ui-sm border border-ui-line shadow-xl overflow-hidden z-50 max-h-[400px] flex flex-col"
           >
             {/* Search */}
             <div className="p-2 border-b border-slate-100 flex-shrink-0">
@@ -128,7 +128,7 @@ export function CategoryFilter({
                   value={search}
                   onChange={(val) => setSearch(val)}
                   placeholder="Kateqoriya axtar..."
-                  className="pl-9 pr-4 py-2 rounded-lg border border-slate-200 text-sm focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100 outline-none transition w-full"
+                  className="pl-9 pr-4 py-2 rounded-lg border border-ui-line text-sm focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100 outline-none transition w-full"
                   icon={<Search className="w-4 h-4" />}
                   iconPosition="left"
                 />

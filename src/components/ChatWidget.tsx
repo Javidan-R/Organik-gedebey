@@ -1,261 +1,147 @@
-'use client'
+'use client';
 
-import { useState, useRef, useEffect, useCallback } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
-import { Send, MessageCircle, X, Minimize2, Maximize2, Phone, Clock, Check, CheckCheck, Bot, Sparkles, Package, Truck, FileText, Headphones } from 'lucide-react'
-import { whatsappLink } from '@/lib/whatsapp'
+import { browserUuid } from '@/lib/browser-uuid';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import Link from 'next/link';
+import { ArrowUpRight, Check, ChevronDown, Leaf, Loader2, MessageCircle, Phone, RotateCcw, Send, ShoppingBasket, Truck, X } from 'lucide-react';
+import { guideAnswer, type GuideAnswer } from '@/lib/chat/guide';
+import { storefrontContacts } from '@/lib/storefront-contact';
+import { useApp } from '@/lib/store';
+import { requestJson } from '@/lib/api/client';
+import './chat-widget.css';
 
-interface Message {
-  id: string
-  text: string
-  from: 'user' | 'bot'
-  createdAt: string
-  status?: 'sent' | 'delivered' | 'read'
+type Message = { id: string; text: string; from: 'user' | 'guide' | 'agent'; createdAt: string;
+  status?: 'sending' | 'sent' | 'failed'; link?: GuideAnswer['link'] };
+type ServerMessage = { id: string; text: string; isCustomer: boolean; createdAt: string };
+const HISTORY = 'yaylaq-chat-history-v2';
+const SESSION = 'yaylaq-chat-session-id';
+const SHORTCUTS = [{ text: 'Çatdırılma necədir?', icon: Truck }, { text: 'Səbət hazırlayaq', icon: ShoppingBasket }, { text: 'Sifarişimi izləyim', icon: MessageCircle }];
+
+function readHistory(): Message[] {
+  try {
+    const rows: unknown = JSON.parse(localStorage.getItem(HISTORY) ?? '[]');
+    return Array.isArray(rows) ? rows.filter((m): m is Message => m && typeof m.id === 'string' && typeof m.text === 'string' &&
+      m.text.length <= 4000 && ['user', 'guide', 'agent'].includes(m.from) && Number.isFinite(Date.parse(m.createdAt))).slice(-50) : [];
+  } catch { return []; }
 }
-
-interface QuickReply {
-  text: string
-  icon: React.ReactNode
-  action: string
-}
-
-const QUICK_REPLIES: QuickReply[] = [
-  { text: 'Məhsullar', icon: <Package className="w-4 h-4" />, action: 'products' },
-  { text: 'Çatdırılma', icon: <Truck className="w-4 h-4" />, action: 'delivery' },
-  { text: 'Sifariş', icon: <FileText className="w-4 h-4" />, action: 'orders' },
-  { text: 'Əlaqə', icon: <Headphones className="w-4 h-4" />, action: 'contact' },
-]
-
-export default function ChatWidget() {
-  const [text, setText] = useState('')
-  const [messages, setMessages] = useState<Message[]>([])
-  const [isMinimized, setIsMinimized] = useState(false)
-  const [isTyping, setIsTyping] = useState(false)
-  const [isOpen, setIsOpen] = useState(false)
-  const [unreadCount] = useState(1)
-  const messagesEndRef = useRef<HTMLDivElement>(null)
-
-  const scrollToBottom = useCallback(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [])
+export function SupportPanel({ inline = false }: { inline?: boolean }) {
+  const [open, setOpen] = useState(inline);
+  const config = useApp(state => state.storefrontConfig);
+  const whatsapp = storefrontContacts(config).links[0].href;
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [deliveryError, setDeliveryError] = useState(false);
+  const session = useRef('');
+  const busyRef = useRef(false);
+  const controller = useRef<AbortController | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  const launcher = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const epoch = useRef(0);
+  const previouslyOpen = useRef(false);
 
   useEffect(() => {
-    scrollToBottom()
-  }, [messages, isTyping, scrollToBottom])
+    let stored: string | null = null;
+    try { stored = localStorage.getItem(SESSION); } catch {}
+    session.current = stored && /^[0-9a-f-]{36}$/i.test(stored) ? stored : browserUuid();
+    try { localStorage.setItem(SESSION, session.current); } catch {}
+    setMessages(readHistory()); setLoaded(true);
+    return () => { epoch.current++; controller.current?.abort(); };
+  }, []);
+  useEffect(() => { if (loaded) try { localStorage.setItem(HISTORY, JSON.stringify(messages.slice(-50))); } catch {} }, [messages, loaded]);
+  useEffect(() => { if (open && list.current) list.current.scrollTop = list.current.scrollHeight; }, [messages, open]);
+  useEffect(() => {
+    if (previouslyOpen.current && !open) launcher.current?.focus();
+    previouslyOpen.current = open;
+    if (!open || inline) return;
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', key);
+    const focus = setTimeout(() => {
+      if (window.matchMedia('(min-width: 768px)').matches) input.current?.focus();
+      else panel.current?.focus();
+    }, 50);
+    return () => { clearTimeout(focus); window.removeEventListener('keydown', key); };
+  }, [open, inline]);
+  useEffect(() => {
+    if (!open || inline) return;
+    const viewport = window.visualViewport;
+    const update = () => {
+      const height = viewport?.height ?? window.innerHeight;
+      document.documentElement.style.setProperty('--yaylaq-chat-viewport', `${height}px`);
+      document.documentElement.style.setProperty('--yaylaq-chat-keyboard', `${Math.max(0, window.innerHeight - height - (viewport?.offsetTop ?? 0))}px`);
+    };
+    update(); viewport?.addEventListener('resize', update); viewport?.addEventListener('scroll', update); window.addEventListener('resize', update);
+    return () => { viewport?.removeEventListener('resize', update); viewport?.removeEventListener('scroll', update); window.removeEventListener('resize', update); };
+  }, [open, inline]);
+  useEffect(() => {
+    if (!open || !loaded) return;
+    const abort = new AbortController();
+    const current = epoch.current;
+    const poll = async () => {
+      try {
+        const data = await requestJson<{ messages: ServerMessage[] }>(`/api/chat?sessionId=${encodeURIComponent(session.current)}`, { signal: abort.signal, cache: 'no-store' });
+        if (epoch.current !== current || abort.signal.aborted) return;
+        setMessages(previous => {
+          const all = new Map(previous.map(message => [message.id, message]));
+          for (const message of data.messages) all.set(message.id, { ...message, from: message.isCustomer ? 'user' : 'agent', status: 'sent' });
+          return [...all.values()].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)).slice(-50);
+        });
+      } catch { /* A local guide and WhatsApp remain available if the inbox is offline. */ }
+    };
+    void poll(); const timer = setInterval(poll, 15000);
+    return () => { abort.abort(); clearInterval(timer); };
+  }, [open, loaded]);
 
-  const handleSend = async () => {
-    if (!text.trim()) return
-    const userMsg: Message = {
-      id: crypto.randomUUID(),
-      text,
-      from: 'user',
-      createdAt: new Date().toISOString(),
-      status: 'sent',
+  const deliver = useCallback(async (message: Message) => {
+    if (busyRef.current) return;
+    busyRef.current = true; setBusy(true); setDeliveryError(false);
+    const current = epoch.current;
+    const abort = new AbortController(); controller.current = abort;
+    setMessages(previous => previous.map(m => m.id === message.id ? { ...m, status: 'sending' } : m));
+    const timeout = setTimeout(() => abort.abort(), 12000);
+    try {
+      await requestJson('/api/chat', { method: 'POST', signal: abort.signal, body: { id: message.id, text: message.text, sessionId: session.current } });
+      if (epoch.current === current) setMessages(previous => previous.map(m => m.id === message.id ? { ...m, status: 'sent' } : m));
+    } catch {
+      if (epoch.current === current) { setDeliveryError(true); setMessages(previous => previous.map(m => m.id === message.id ? { ...m, status: 'failed' } : m)); }
+    } finally {
+      clearTimeout(timeout);
+      if (epoch.current === current) { busyRef.current = false; setBusy(false); }
     }
-    setMessages(prev => [...prev, userMsg])
-    setText('')
-    setIsTyping(true)
+  }, []);
+  const send = (value = text) => {
+    const trimmed = value.trim();
+    if (!loaded || !trimmed || busyRef.current || trimmed.length > 2000) return;
+    const answer = guideAnswer(trimmed);
+    const message: Message = { id: browserUuid(), text: trimmed, from: 'user', createdAt: new Date().toISOString(), status: 'sending' };
+    setMessages(previous => [...previous, message, { id: browserUuid(), text: answer.text, link: answer.link, from: 'guide' as const, createdAt: new Date().toISOString() }].slice(-50));
+    setText(''); void deliver(message);
+  };
+  const clear = () => {
+    epoch.current++; controller.current?.abort(); busyRef.current = false; setBusy(false); setDeliveryError(false); setMessages([]);
+    session.current = browserUuid();
+    try { localStorage.setItem(SESSION, session.current); localStorage.removeItem(HISTORY); } catch {}
+  };
 
-    setTimeout(async () => {
-      const botResponse = await generateBotResponse(userMsg.text)
-      const botMsg: Message = {
-        id: crypto.randomUUID(),
-        text: botResponse,
-        from: 'bot',
-        createdAt: new Date().toISOString(),
-      }
-      setMessages(prev => [...prev, botMsg])
-      setIsTyping(false)
-      setMessages(prev => prev.map(m => m.id === userMsg.id ? { ...m, status: 'delivered' } : m))
-    }, 1000 + Math.random() * 1000)
-  }
-
-  const generateBotResponse = async (userMessage: string): Promise<string> => {
-    const lower = userMessage.toLowerCase()
-    if (lower.includes('məhsul') || lower.includes('mal')) return 'Məhsullarımız haqqında kataloq bölməsinə keçə bilərsiniz. Hansı məhsul maraqlandırır? 🌿'
-    if (lower.includes('çatdırılma')) return 'Gədəbəy daxilində pulsuz çatdırılma. Digər bölgələrə 2-3 gün. 🚚'
-    if (lower.includes('ödəniş')) return 'Kartla online, nağd və bank köçürməsi qəbul edilir. 💳'
-    if (lower.includes('sifariş')) return 'Sifarişinizi izləmək üçün hesabınıza daxil olun. 📋'
-    if (lower.includes('qiymət') || lower.includes('narx')) return 'Qiymətlərimiz bazar qiymətlərindən aşağıdır. WhatsApp ilə əlaqə saxlayın. 💰'
-    if (lower.includes('salam')) return 'Salam! Gədəbəy təbii məhsulları mağazasına xoş gəldiniz! 🌱'
-    return 'Sualınızı qəbul etdim. Daha tez cavab üçün WhatsApp vasitəsilə yazın. 🌿'
-  }
-
-  const handleQuickReply = (reply: string) => {
-    setText(reply)
-    handleSend()
-  }
-
-  const formatTime = (dateString: string) => {
-    return new Date(dateString).toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit' })
-  }
-
-  if (!isOpen) {
-    return (
-      <motion.button
-        initial={{ scale: 0 }}
-        animate={{ scale: 1 }}
-        whileHover={{ scale: 1.1 }}
-        whileTap={{ scale: 0.9 }}
-        onClick={() => setIsOpen(true)}
-        className="fixed bottom-4 right-4 md:bottom-6 md:right-6 z-50 bg-gradient-to-r from-green-500 to-emerald-600 text-white p-3 md:p-4 rounded-full shadow-2xl hover:shadow-green-500/50 transition-all"
-      >
-        <MessageCircle className="w-5 h-5 md:w-6 md:h-6" />
-        {unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs w-5 h-5 rounded-full flex items-center justify-center animate-pulse">
-            {unreadCount}
-          </span>
-        )}
-      </motion.button>
-    )
-  }
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 20, scale: 0.95 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: 20, scale: 0.95 }}
-      className={`fixed bottom-4 right-4 md:bottom-6 md:right-6 z-50 bg-white rounded-2xl shadow-2xl overflow-hidden transition-all ${
-        isMinimized ? 'w-72 md:w-80 h-14' : 'w-[calc(100%-2rem)] md:w-96 h-[calc(100vh-8rem)] md:h-[600px]'
-      }`}
-    >
-      <div className="bg-gradient-to-r from-green-500 to-emerald-600 text-white p-3 md:p-4 flex items-center justify-between">
-        <div className="flex items-center gap-2 md:gap-3">
-          <div className="w-8 h-8 md:w-10 md:h-10 bg-white/20 rounded-full flex items-center justify-center">
-            <Bot className="w-4 h-4 md:w-5 md:h-5" />
-          </div>
-          <div>
-            <h3 className="font-semibold text-sm md:text-base">Gədəbəy Dəstək</h3>
-            <p className="text-xs text-white/80 flex items-center gap-1">
-              <span className="w-2 h-2 bg-green-300 rounded-full animate-pulse" />
-              Online
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-1 md:gap-2">
-          <button onClick={() => setIsMinimized(!isMinimized)} className="p-1 hover:bg-white/20 rounded transition-colors">
-            {isMinimized ? <Maximize2 className="w-3 h-3 md:w-4 md:h-4" /> : <Minimize2 className="w-3 h-3 md:w-4 md:h-4" />}
-          </button>
-          <button onClick={() => setIsOpen(false)} className="p-1 hover:bg-white/20 rounded transition-colors">
-            <X className="w-3 h-3 md:w-4 md:h-4" />
-          </button>
-        </div>
-      </div>
-
-      {!isMinimized && (
-        <>
-          <div className="flex-1 overflow-y-auto p-3 md:p-4 space-y-3 md:space-y-4 bg-gray-50 h-[calc(100%-140px)]">
-            {messages.length === 0 && (
-              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="text-center py-6 md:py-8">
-                <div className="w-12 h-12 md:w-16 md:h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-3 md:mb-4">
-                  <Sparkles className="w-6 h-6 md:w-8 md:h-8 text-green-600" />
-                </div>
-                <p className="text-gray-600 text-sm md:text-base mb-1 md:mb-2">Salam! 👋</p>
-                <p className="text-xs md:text-sm text-gray-500">Sizə necə kömək edə bilərik?</p>
-              </motion.div>
-            )}
-
-            <AnimatePresence>
-              {messages.map((m) => (
-                <motion.div
-                  key={m.id}
-                  initial={{ opacity: 0, y: 10, scale: 0.95 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  className={`flex ${m.from === 'user' ? 'justify-end' : 'justify-start'}`}
-                >
-                  <div className={`max-w-[85%] md:max-w-[80%] ${
-                    m.from === 'user'
-                      ? 'bg-gradient-to-r from-green-500 to-emerald-600 text-white rounded-2xl rounded-br-md'
-                      : 'bg-white text-gray-800 rounded-2xl rounded-bl-md shadow-sm'
-                  }`}>
-                    <p className="px-3 py-2 md:px-4 md:py-3 text-xs md:text-sm">{m.text}</p>
-                    <div className={`flex items-center gap-1 px-2 md:px-3 pb-1 md:pb-2 text-[10px] md:text-xs ${
-                      m.from === 'user' ? 'text-white/80 justify-end' : 'text-gray-400'
-                    }`}>
-                      <Clock className="w-2.5 h-2.5 md:w-3 md:h-3" />
-                      {formatTime(m.createdAt)}
-                      {m.from === 'user' && m.status && (
-                        <>
-                          {m.status === 'sent' && <Check className="w-2.5 h-2.5 md:w-3 md:h-3" />}
-                          {m.status === 'delivered' && <CheckCheck className="w-2.5 h-2.5 md:w-3 md:h-3" />}
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </motion.div>
-              ))}
-            </AnimatePresence>
-
-            {isTyping && (
-              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="flex justify-start">
-                <div className="bg-white rounded-2xl rounded-bl-md shadow-sm px-3 md:px-4 py-2 md:py-3">
-                  <div className="flex gap-1">
-                    <div className="w-1.5 h-1.5 md:w-2 md:h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
-                    <div className="w-1.5 h-1.5 md:w-2 md:h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
-                    <div className="w-1.5 h-1.5 md:w-2 md:h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
-                  </div>
-                </div>
-              </motion.div>
-            )}
-            <div ref={messagesEndRef} />
-          </div>
-
-          {messages.length === 0 && (
-            <div className="px-3 md:px-4 pb-2">
-              <div className="flex flex-wrap gap-1.5 md:gap-2">
-                {QUICK_REPLIES.map((reply, idx) => (
-                  <motion.button
-                    key={idx}
-                    initial={{ opacity: 0, scale: 0.9 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={{ delay: idx * 0.1 }}
-                    onClick={() => handleQuickReply(reply.text)}
-                    className="px-2 py-1.5 md:px-3 md:py-2 bg-gray-100 hover:bg-gray-200 rounded-full text-xs md:text-sm text-gray-700 transition-colors flex items-center gap-1"
-                  >
-                    {reply.icon}
-                    {reply.text}
-                  </motion.button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div className="p-3 md:p-4 bg-white border-t">
-            <div className="flex items-center gap-2">
-              <textarea
-                className="flex-1 resize-none border rounded-xl px-3 py-2 md:px-4 md:py-3 text-xs md:text-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent"
-                placeholder="Mesajınızı yazın..."
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend() } }}
-                rows={1}
-              />
-              <motion.button
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-                onClick={handleSend}
-                disabled={!text.trim()}
-                className="bg-gradient-to-r from-green-500 to-emerald-600 text-white p-2 md:p-3 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed transition-all"
-              >
-                <Send className="w-4 h-4 md:w-5 md:h-5" />
-              </motion.button>
-            </div>
-            <div className="flex items-center justify-between mt-2">
-              <a
-                href={whatsappLink('9944775878588', 'Salam, mən saytdən yazıram')}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-1.5 md:gap-2 text-xs md:text-sm text-green-600 hover:text-green-700 transition-colors"
-              >
-                <Phone className="w-3.5 h-3.5 md:w-4 md:h-4" />
-                <span className="hidden sm:inline">WhatsApp ilə əlaqə</span>
-                <span className="sm:hidden">WhatsApp</span>
-              </a>
-              <p className="text-[10px] md:text-xs text-gray-400">Enter ilə göndər</p>
-            </div>
-          </div>
-        </>
-      )}
-    </motion.div>
-  )
+  if (!open) return <button type="button" ref={launcher} className="yaylaq-chat-launcher" onClick={() => setOpen(true)} aria-label="Yaylaq köməkçisini aç" aria-expanded={false} aria-controls="yaylaq-chat-panel"><span className="yaylaq-chat-launcher-copy"><strong>Bir sualınız var?</strong><small>Birlikdə seçək.</small></span><span className="yaylaq-chat-launcher-icon"><MessageCircle size={24} /><i /></span></button>;
+  return <aside id="yaylaq-chat-panel" ref={panel} tabIndex={-1} className={`yaylaq-chat-panel${inline ? " yaylaq-chat-panel-inline" : ""}`} role={inline ? "region" : "dialog"} aria-labelledby="yaylaq-chat-title" aria-describedby="yaylaq-chat-description">
+    <header className="yaylaq-chat-heading"><span className="yaylaq-chat-avatar"><Leaf size={23} /></span><div><h2 id="yaylaq-chat-title">Yaylaq köməkçisi</h2><p id="yaylaq-chat-description">Avtomatik bələdçi · komandaya mesaj</p></div>{!inline && <><button type="button" onClick={() => setOpen(false)} aria-label="Söhbəti kiçilt"><ChevronDown size={20} /></button><button type="button" onClick={() => setOpen(false)} aria-label="Söhbəti bağla"><X size={19} /></button></>}</header>
+    <div className="yaylaq-chat-messages" ref={list} role="log" aria-live="polite" aria-relevant="additions" aria-label="Söhbət mesajları">
+      <div className="yaylaq-chat-welcome"><span>🌿</span><small>YAYLAQ-A XOŞ GƏLDİNİZ</small><h3>Süfrənizə nə yaraşar?</h3><p>Məhsul seçək, səbət quraq, sualınıza yol tapaq. Avtomatik cavab üçün aşağıdan bir mövzu seçin.</p></div>
+      {messages.map(message => <div key={message.id} className={`yaylaq-chat-message is-${message.from}`}><small>{message.from === 'guide' ? 'Avtomatik bələdçi' : message.from === 'agent' ? 'Yaylaq komandası' : 'Siz'}</small><p>{message.text}</p>{message.link?.href.startsWith('/') && !message.link.href.startsWith('//') && <Link href={message.link.href}>{message.link.label}<ArrowUpRight size={14} /></Link>}<span className="yaylaq-chat-message-meta">{new Date(message.createdAt).toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit' })}{message.status === 'sending' && <Loader2 size={11} className="animate-spin" />}{message.status === 'sent' && <Check size={12} />}{message.status === 'failed' && <button type="button" disabled={busy} onClick={() => void deliver(message)}><RotateCcw size={11} /> Yenidən göndər</button>}</span></div>)}
+    </div>
+    <div className="yaylaq-chat-shortcuts">{SHORTCUTS.map(({ text: shortcut, icon: Icon }) => <button key={shortcut} type="button" disabled={busy} onClick={() => send(shortcut)}><Icon size={13} />{shortcut}</button>)}</div>
+    {deliveryError && <p className="yaylaq-chat-error" role="status">Avtomatik cavab hazırdır, amma mesajınız komandaya çatmadı. Yenidən göndərin və ya WhatsApp ilə yazın.</p>}
+    <form className="yaylaq-chat-compose" onSubmit={event => { event.preventDefault(); send(); }}><label className="sr-only" htmlFor="yaylaq-chat-text">Mesajınız</label><textarea id="yaylaq-chat-text" ref={input} value={text} maxLength={2000} rows={1} placeholder="Bir sualınız, bir istəyiniz…" onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(); } }} /><button type="submit" disabled={!loaded || !text.trim() || busy} aria-label="Mesajı göndər">{busy ? <Loader2 size={19} className="animate-spin" /> : <Send size={19} />}</button></form>
+    <footer className="yaylaq-chat-footer"><a href={whatsapp} target="_blank" rel="noopener noreferrer"><Phone size={13} /> Əməkdaşımıza yazın <ArrowUpRight size={13} /></a><button type="button" onClick={clear} aria-label="Bu cihazdakı söhbəti təmizlə">Tarixçəni təmizlə</button></footer>
+  </aside>;
+}
+export default function ChatWidget() {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  return mounted ? createPortal(<SupportPanel />, document.body) : null;
 }

@@ -23,6 +23,8 @@ import {
   timestamp,
   index,
   uniqueIndex,
+  varchar,
+  jsonb,
 } from 'drizzle-orm/pg-core';
 import { products, productVariants } from './products';
 import { categories } from './categories';
@@ -148,5 +150,31 @@ export const hourlySalesStats = pgTable(
   },
   (table) => ({
     dateHourIdx: uniqueIndex('hourly_sales_stats_date_hour_idx').on(table.snapshotDate, table.hour),
+  })
+);
+
+// ────────────────────────────────────────────────────────────
+// 5) WEB VITALS (performance metrics - LCP, FID, CLS, TTFB, FCP)
+// ────────────────────────────────────────────────────────────
+export const webVitals = pgTable(
+  'web_vitals',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    metricName: varchar('metric_name', { length: 50 }).notNull(), // LCP, FID, CLS, TTFB, FCP
+    value: decimal('value', { precision: 10, scale: 3 }).notNull(),
+    rating: varchar('rating', { length: 20 }).notNull(), // good, needs-improvement, poor
+    url: varchar('url', { length: 500 }).notNull(),
+    userId: uuid('user_id'), // Reference will be handled at application level
+    sessionId: varchar('session_id', { length: 255 }),
+    deviceType: varchar('device_type', { length: 50 }), // mobile, tablet, desktop
+    connectionType: varchar('connection_type', { length: 50 }), // 4g, 3g, slow-2g, etc.
+    metadata: jsonb('metadata'), // Additional context
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    metricNameIdx: index('web_vitals_metric_name_idx').on(table.metricName),
+    ratingIdx: index('web_vitals_rating_idx').on(table.rating),
+    createdAtIdx: index('web_vitals_created_at_idx').on(table.createdAt),
+    urlIdx: index('web_vitals_url_idx').on(table.url),
   })
 );

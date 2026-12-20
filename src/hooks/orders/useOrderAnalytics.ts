@@ -8,9 +8,11 @@ import { OrderFull } from '@/types/orders';
  */
 export function useOrderAnalytics(
   allOrders: OrderFull[],
-  filteredOrders: OrderFull[],
-  fallback: () => { totalRevenue: number; totalOrders: number }
+  _filteredOrders?: OrderFull[],
+  _fallback?: () => { totalRevenue: number; totalOrders: number }
 ) {
+  void _filteredOrders;
+  void _fallback;
   const metrics = useMemo(() => {
     if (!allOrders || allOrders.length === 0) {
       return {
@@ -20,18 +22,17 @@ export function useOrderAnalytics(
       };
     }
 
-    // Gəlir statusları: PENDING və CANCELLED xaric hamısı
+    // Gəlir üçün sifarişin ödənişi təsdiqlənməlidir.
     const revenueStatuses = new Set([
       'confirmed',
       'preparing',
       'ready_for_delivery',
       'out_for_delivery',
       'delivered',
-      'refunded',
     ]);
 
     const revenueOrders = allOrders.filter(
-      (o) => revenueStatuses.has(o.status)
+      (o) => revenueStatuses.has(o.status) && o.paymentStatus === 'PAID'
     );
 
     const pendingOrders = allOrders.filter(
@@ -62,13 +63,12 @@ export function useOrderAnalytics(
       'ready_for_delivery',
       'out_for_delivery',
       'delivered',
-      'refunded',
     ]);
 
     const last7Orders = allOrders.filter(
       (o) =>
         new Date(o.createdAt) >= sevenDaysAgo &&
-        revenueStatuses.has(o.status)
+        revenueStatuses.has(o.status) && o.paymentStatus === 'PAID'
     );
 
     const last7Revenue = last7Orders.reduce(
@@ -88,11 +88,10 @@ export function useOrderAnalytics(
       'ready_for_delivery',
       'out_for_delivery',
       'delivered',
-      'refunded',
     ]);
 
     const revenueOrders = allOrders.filter(
-      (o) => revenueStatuses.has(o.status)
+      (o) => revenueStatuses.has(o.status) && o.paymentStatus === 'PAID'
     );
 
     let cash = 0;
@@ -109,8 +108,9 @@ export function useOrderAnalytics(
       } else if (paymentMethod === 'card') {
         card += total;
       } else if (paymentMethod === 'mixed') {
-        mixedCash += order.cashAmount ?? total * 0.5;
-        mixedCard += order.cardAmount ?? total * 0.5;
+        // Missing split data contributes 0 — never fabricate a 50/50 guess.
+        mixedCash += order.cashAmount ?? 0;
+        mixedCard += order.cardAmount ?? 0;
       }
     }
 

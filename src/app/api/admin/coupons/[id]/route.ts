@@ -5,8 +5,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth, AuthError } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { coupons, couponUsage } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
+import { logger } from '@/lib/logger';
  
 const updateCouponSchema = z.object({
   code: z.string().min(3).optional(),
@@ -26,12 +27,12 @@ const updateCouponSchema = z.object({
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     await requireAuth(request, ['ADMIN', 'MANAGER', 'SUPERADMIN'])
     
-    const { id } = params
+    const { id } = await params
     
     const coupon = await db.query.coupons.findFirst({
       where: eq(coupons.id, id),
@@ -55,19 +56,19 @@ export async function GET(
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status })
     }
-    console.error('Coupon GET error:', error)
+    logger.error('Coupon GET error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }
 
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     await requireAuth(request, ['ADMIN', 'SUPERADMIN'])
     
-    const { id } = params
+    const { id } = await params
     const body = await request.json()
     const validatedData = updateCouponSchema.parse(body)
 
@@ -95,19 +96,19 @@ export async function PATCH(
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: 'Validasiya xətası', details: error.issues }, { status: 400 })
     }
-    console.error('Coupon PATCH error:', error)
+    logger.error('Coupon PATCH error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     await requireAuth(request, ['ADMIN', 'SUPERADMIN'])
     
-    const { id } = params
+    const { id } = await params
 
     const [deletedCoupon] = await db
       .update(coupons)
@@ -124,7 +125,7 @@ export async function DELETE(
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status })
     }
-    console.error('Coupon DELETE error:', error)
+    logger.error('Coupon DELETE error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }

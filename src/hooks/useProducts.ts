@@ -1,3 +1,5 @@
+import { invalidateCommerce } from '@/lib/commerce/query-invalidation';
+import { adminFetch, adminRequest, HttpError } from '@/lib/fetch-admin';
 // src/hooks/useProducts.ts
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useApp } from '@/lib/store';
@@ -5,58 +7,45 @@ import type { Product } from '@/types/products';
 import { ID } from '@/lib/types';
 import { useEffect } from 'react';
 
-const PRODUCTS_QUERY_KEY = ['products'];
+const PRODUCTS_QUERY_KEY = ['admin', 'products'];
 // src/hooks/useProducts.ts – sanitizeNulls safe, deep recursion yox
 
-export function sanitizeNulls<T extends Record<string, any>>(obj: T, maxDepth = 5): T {
-  const seen = new WeakSet<object>();
-
-  function clean(value: any, depth: number): any {
-    if (value === null || value === undefined) return undefined;
-    if (typeof value !== 'object') return value;
-    if (depth > maxDepth) return value;
-    if (seen.has(value)) return '[Circular]';
-    seen.add(value);
-
-    if (Array.isArray(value)) {
-      return value
-        .filter((item) => item !== null && item !== undefined)
-        .map((item) => clean(item, depth + 1))
-        .filter((item) => {
-          if (Array.isArray(item)) return item.length > 0;
-          if (typeof item === 'object' && item !== null) return Object.keys(item).length > 0;
-          return item !== undefined;
-        });
-    }
-
-    const result: any = {};
-    for (const key in value) {
-      if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
-      const val = clean(value[key], depth + 1);
-      if (val === undefined || val === null) continue;
-      if (Array.isArray(val) && val.length === 0) continue;
-      if (typeof val === 'object' && val !== null && Object.keys(val).length === 0) continue;
-      result[key] = val;
-    }
+export function sanitizeNulls<T extends object>(obj: T, maxDepth = 20): T {
+  const ancestors = new WeakSet<object>();
+  function clean(value: unknown, depth: number): unknown {
+    if (value == null || typeof value !== 'object') return value;
+    if (value instanceof Date) return value.toISOString();
+    if (depth > maxDepth || ancestors.has(value)) throw new Error('Məhsul məlumatının strukturu düzgün deyil');
+    ancestors.add(value);
+    const result = Array.isArray(value) ? value.map(v => clean(v, depth + 1))
+      : Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined).map(([k, v]) => [k, clean(v, depth + 1)]));
+    ancestors.delete(value);
     return result;
   }
-
   return clean(obj, 0) as T;
 }
 
 // ─── FETCH ALL (Admin endpoint-i) ───────────────────────────────
-async function fetchProducts(): Promise<Product[]> {
-  const res = await fetch('/api/admin/products', { cache: 'no-store' });
-  if (!res.ok) throw new Error('Məhsullar yüklənərkən xəta');
-  const data = await res.json();
-  return data.products || data;
+async function fetchProducts(signal?: AbortSignal): Promise<Product[]> {
+  const items: Product[] = [];
+  let page = 1;
+  let totalPages = 1;
+  do {
+    const res = await adminRequest(`/api/admin/products?page=${page}&limit=100&statistics=false`, { cache: 'no-store', signal });
+    if (!res.ok) throw new HttpError('Məhsullar yüklənərkən xəta', res.status);
+    const data = await res.json();
+    items.push(...(data.products ?? []));
+    totalPages = Math.min(10000, Math.max(1, Number(data.pagination?.totalPages) || 1));
+    page++;
+  } while (page <= totalPages);
+  return items;
 }
 
 export function useProducts() {
   const setProducts = useApp((state) => state.setProducts);
   const query = useQuery({
     queryKey: PRODUCTS_QUERY_KEY,
-    queryFn: fetchProducts,
+    queryFn: ({ signal }) => fetchProducts(signal),
   });
 
   useEffect(() => {
@@ -67,41 +56,40 @@ export function useProducts() {
 }
 
 // ─── FETCH SINGLE ──────────────────────────────────────────────
-async function fetchProduct(id: ID): Promise<Product> {
-  const res = await fetch(`/api/admin/products/${id}`);
-  if (!res.ok) throw new Error('Məhsul tapılmadı');
-  return res.json();
+async function fetchProduct(id: ID, signal?: AbortSignal): Promise<Product> {
+  const res = await adminRequest(`/api/admin/products/${id}`, { signal });
+  if (!res.ok) throw new HttpError('Məhsul tapılmadı', res.status);
+  const data = await res.json();
+  return data.product ?? data;
 }
 
 export function useProduct(id: ID) {
   return useQuery({
     queryKey: [...PRODUCTS_QUERY_KEY, id],
-    queryFn: () => fetchProduct(id),
+    queryFn: ({ signal }) => fetchProduct(id, signal),
     enabled: !!id,
   });
 }
 
+async function saveProduct(url: string, method: 'POST' | 'PATCH', data: Partial<Product>) {
+  try {
+    const result = await adminFetch<{ product?: Product }>(url, { method, body: sanitizeNulls(data) });
+    if (!result?.product) throw new Error('Server saxlanmış məhsulu qaytarmadı');
+    return result.product;
+  } catch (error) {
+    if (!(error instanceof HttpError) || !Array.isArray(error.details)) throw error;
+    const details = error.details.flatMap(detail =>
+      detail && typeof detail === 'object' && typeof detail.message === 'string'
+        ? [`${Array.isArray(detail.path) ? detail.path.join('.') : detail.path ?? ''}: ${detail.message}`]
+        : []);
+    if (!details.length) throw error;
+    throw new HttpError(`${error.message} (${details.join(', ')})`, error.status, error.details);
+  }
+}
+
 // ─── CREATE ────────────────────────────────────────────────────
 async function createProduct(product: Product): Promise<Product> {
-  const cleanPayload = sanitizeNulls(product);
-  const res = await fetch('/api/admin/products', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(cleanPayload),
-  });
-
-  const responseBody = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    let errorMsg = responseBody.error || 'Məhsul yaradılmadı';
-    if (responseBody.details) {
-      const details = responseBody.details
-        .map((d: any) => `${d.path}: ${d.message}`)
-        .join('; ');
-      errorMsg += ` (${details})`;
-    }
-    throw new Error(errorMsg);
-  }
-  return responseBody.product;
+  return saveProduct('/api/admin/products', 'POST', product);
 }
 
 export function useCreateProduct() {
@@ -111,7 +99,7 @@ export function useCreateProduct() {
     mutationFn: createProduct,
     onSuccess: (newProduct) => {
       addProduct(newProduct);
-      queryClient.invalidateQueries({ queryKey: PRODUCTS_QUERY_KEY });
+      return invalidateCommerce(queryClient);
     },
   });
 }
@@ -124,25 +112,7 @@ async function updateProduct({
   id: ID;
   data: Partial<Product>;
 }): Promise<Product> {
-  const cleanPayload = sanitizeNulls(data);
-  const res = await fetch(`/api/admin/products/${id}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(cleanPayload),
-  });
-
-  const responseBody = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    let errorMsg = responseBody.error || 'Məhsul yenilənmədi';
-    if (responseBody.details) {
-      const details = responseBody.details
-        .map((d: any) => `${d.path}: ${d.message}`)
-        .join('; ');
-      errorMsg += ` (${details})`;
-    }
-    throw new Error(errorMsg);
-  }
-  return responseBody.product;
+  return saveProduct(`/api/admin/products/${id}`, 'PATCH', data);
 }
 
 export function useUpdateProduct() {
@@ -152,20 +122,17 @@ export function useUpdateProduct() {
     mutationFn: updateProduct,
     onSuccess: (updated) => {
       updateProductStore(updated);
-      queryClient.invalidateQueries({ queryKey: PRODUCTS_QUERY_KEY });
-      queryClient.invalidateQueries({
-        queryKey: [...PRODUCTS_QUERY_KEY, updated.id],
-      });
+      return invalidateCommerce(queryClient);
     },
   });
 }
 
 // ─── ARCHIVE / UNARCHIVE ──────────────────────────────────────
 async function archiveProduct(id: ID): Promise<void> {
-  const res = await fetch(`/api/admin/products/${id}/archive`, {
+  const res = await adminRequest(`/api/products/${id}/archive`, {
     method: 'PATCH',
   });
-  if (!res.ok) throw new Error('Arxivləşdirmə alınmadı');
+  if (!res.ok) throw new HttpError('Arxivləşdirmə alınmadı', res.status);
 }
 export function useArchiveProduct() {
   const queryClient = useQueryClient();
@@ -174,16 +141,16 @@ export function useArchiveProduct() {
     mutationFn: archiveProduct,
     onSuccess: (_, id) => {
       archive(id);
-      queryClient.invalidateQueries({ queryKey: PRODUCTS_QUERY_KEY });
+      return invalidateCommerce(queryClient);
     },
   });
 }
 
 async function unarchiveProduct(id: ID): Promise<void> {
-  const res = await fetch(`/api/admin/products/${id}/unarchive`, {
+  const res = await adminRequest(`/api/products/${id}/unarchive`, {
     method: 'PATCH',
   });
-  if (!res.ok) throw new Error('Arxivdən çıxarma alınmadı');
+  if (!res.ok) throw new HttpError('Arxivdən çıxarma alınmadı', res.status);
 }
 export function useUnarchiveProduct() {
   const queryClient = useQueryClient();
@@ -192,17 +159,17 @@ export function useUnarchiveProduct() {
     mutationFn: unarchiveProduct,
     onSuccess: (_, id) => {
       unarchive(id);
-      queryClient.invalidateQueries({ queryKey: PRODUCTS_QUERY_KEY });
+      return invalidateCommerce(queryClient);
     },
   });
 }
 
 // ─── DELETE ────────────────────────────────────────────────────
 async function deleteProduct(id: ID): Promise<void> {
-  const res = await fetch(`/api/admin/products/${id}`, {
+  const res = await adminRequest(`/api/admin/products/${id}`, {
     method: 'DELETE',
   });
-  if (!res.ok) throw new Error('Silinmə alınmadı');
+  if (!res.ok) throw new HttpError('Silinmə alınmadı', res.status);
 }
 export function useDeleteProduct() {
   const queryClient = useQueryClient();
@@ -211,7 +178,7 @@ export function useDeleteProduct() {
     mutationFn: deleteProduct,
     onSuccess: (_, id) => {
       deleteLocal(id);
-      queryClient.invalidateQueries({ queryKey: PRODUCTS_QUERY_KEY });
+      return invalidateCommerce(queryClient);
     },
   });
 }

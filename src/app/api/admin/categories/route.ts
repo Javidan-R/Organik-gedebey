@@ -4,7 +4,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidateTag } from 'next/cache';
-import { requireAuth, AuthError } from '@/lib/auth-helpers';
+import { requireAuth, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { categories } from '@/lib/db/schema';
 import { eq, desc, like, or, and, isNull } from 'drizzle-orm';
@@ -12,29 +12,9 @@ import { generateCategorySlug } from '@/lib/category-helpers';
 import { logger } from '@/lib/logger';
 import type { CategoryCreateInput } from '@/types/category';
 import { z } from 'zod';
-
-// ─── Validasiya Schema (təkmilləşdirilmiş) ──────────────────────────────────
-const createCategorySchema = z.object({
-  name: z.string().min(2, 'Kateqoriya adı ən az 2 simvol olmalıdır').max(255),
-  slug: z.string().min(2).max(255).optional(),
-  description: z.string().nullable().optional(),
-  imageUrl: z.string().url('Şəkil URL-i etibarlı olmalıdır').nullable().optional(),
-  imageId: z.string().nullable().optional(),
-  imageAlt: z.string().max(255).nullable().optional(),
-  color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Rəng HEX formatında olmalıdır').nullable().optional(),
-  icon: z.string().nullable().optional(),
-  parentId: z.string().uuid('Parent ID UUID formatında olmalıdır').nullable().optional(),
-  displayOrder: z.number().int().min(0).default(0),
-  isFeatured: z.boolean().default(false),
-  isActive: z.boolean().default(true),
-  metaTitle: z.string().max(255).nullable().optional(),
-  metaDescription: z.string().max(500).nullable().optional(),
-  metaKeywords: z.string().max(255).nullable().optional(),
-});
-
-const updateCategorySchema = createCategorySchema.partial().extend({
-  archived: z.boolean().optional(),
-});
+import { requireCsrf } from '@/lib/csrf';
+ 
+import { createCategorySchema, updateCategorySchema } from '@/lib/validations/category';
 
 // ─── GET: Kateqoriyaları listələ (caching ilə) ──────────────────────────────
 export async function GET(request: NextRequest) {
@@ -50,7 +30,7 @@ export async function GET(request: NextRequest) {
     const limit = Math.min(Number(searchParams.get('limit')) || 50, 100);
     const offset = Number(searchParams.get('offset')) || 0;
 
-    let conditions = [];
+    const conditions = [];
 
     if (search) {
       const searchTerm = `%${search}%`;
@@ -91,7 +71,9 @@ export async function GET(request: NextRequest) {
           products: {
             columns: { id: true },
           },
-          parent: true,
+          parent: {
+            columns: { id: true, name: true, slug: true },
+          },
         },
         orderBy: [desc(categories.isFeatured), desc(categories.displayOrder), desc(categories.createdAt)],
         limit,
@@ -118,13 +100,7 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    // Cache başlıqları – 5 dəqiqə cache, stale-while-revalidate
-    response.headers.set(
-      'Cache-Control',
-      'public, s-maxage=300, stale-while-revalidate=600'
-    );
-    response.headers.set('CDN-Cache-Control', 'public, s-maxage=600');
-    response.headers.set('Vercel-CDN-Cache-Control', 'public, s-maxage=600');
+    response.headers.set('Cache-Control', 'private, no-store');
 
     return response;
   } catch (error) {
@@ -139,6 +115,7 @@ export async function GET(request: NextRequest) {
 // ─── POST: Yeni kateqoriya yarat ─────────────────────────────────────────────
 export async function POST(request: NextRequest) {
   try {
+    await requireCsrf(request);
     const { user } = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
 
     const body = await request.json();
@@ -193,9 +170,9 @@ export async function POST(request: NextRequest) {
       })
       .returning();
 
-    // Cache-i invalid et – Next.js 16 tələblərinə uyğun olaraq ikinci arqument əlavə edilir
-    revalidateTag('categories', 'default');
-    revalidateTag('category-tree', 'default');
+    // Cache-i invalid et
+    revalidateTag('categories', { expire: 0 });
+    revalidateTag('category-tree', { expire: 0 });
 
     return NextResponse.json(newCategory, { status: 201 });
   } catch (error) {
@@ -216,6 +193,7 @@ export async function POST(request: NextRequest) {
 // ─── PUT: Kateqoriyanı yenilə ────────────────────────────────────────────────
 export async function PUT(request: NextRequest) {
   try {
+    await requireCsrf(request);
     const { user } = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
 
     const body = await request.json();
@@ -259,7 +237,7 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    const updatePayload: any = {
+    const updatePayload: Record<string, unknown> = {
       updatedBy: user.id,
       updatedAt: new Date(),
     };
@@ -289,8 +267,8 @@ export async function PUT(request: NextRequest) {
       .returning();
 
     // Cache-i invalid et
-    revalidateTag('categories', 'default');
-    revalidateTag('category-tree', 'default');
+    revalidateTag('categories', { expire: 0 });
+    revalidateTag('category-tree', { expire: 0 });
 
     return NextResponse.json(updated);
   } catch (error) {
@@ -311,6 +289,7 @@ export async function PUT(request: NextRequest) {
 // ─── DELETE: Kateqoriyanı arxivlə və ya sil (permanent) ─────────────────────
 export async function DELETE(request: NextRequest) {
   try {
+    await requireCsrf(request);
     const { user } = await requireAuth(request, ['ADMIN', 'SUPERADMIN']);
 
     const searchParams = request.nextUrl.searchParams;
@@ -362,8 +341,8 @@ export async function DELETE(request: NextRequest) {
     }
 
     // Cache-i invalid et
-    revalidateTag('categories', 'default');
-    revalidateTag('category-tree', 'default');
+    revalidateTag('categories', { expire: 0 });
+    revalidateTag('category-tree', { expire: 0 });
 
     return NextResponse.json({
       success: true,

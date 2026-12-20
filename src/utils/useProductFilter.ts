@@ -1,7 +1,7 @@
 // src/utils/useProductFilter.ts
 import { useMemo } from 'react';
 import { Product } from '@/types/products';
-import { productDisplayPrice, avgRating, isDiscountActive, productTotalStock } from '@/lib/calc';
+import { productDisplayPrice, avgRating, isDiscountActive, productTotalStock, minPrice } from '@/lib/calc';
 
 export interface FilterState {
   searchTerm: string;
@@ -15,8 +15,49 @@ export interface FilterState {
   sortKey: 'newest' | 'price_asc' | 'price_desc' | 'rating';
 }
 
+interface ProductMetrics {
+  displayPrice: number;
+  basePrice: number;
+  rating: number;
+  stock: number;
+  discountActive: boolean;
+  createdAt: number;
+}
+
+/**
+ * Filtr+sort hook-u.
+ * Əvvəl `productDisplayPrice`/`avgRating`/`productTotalStock` sort
+ * comparator-ı içində təkrar-təkrar çağırılırdı — O(n log n) ağır
+ * hesablamalar hər kataloq filterində. İndi metriklər products
+ * dəyişəndə BİR dəfə hesablanır (WeakMap — yeni array referansında
+ * automatically yenilənir, köhnə array-lər GC olunur).
+ */
+const metricsCache = new WeakMap<Product[], Map<string, ProductMetrics>>();
+
+function getMetrics(products: Product[]): Map<string, ProductMetrics> {
+  let map = metricsCache.get(products);
+  if (!map) {
+    map = new Map();
+    for (const p of products) {
+      map.set(p.id, {
+        displayPrice: productDisplayPrice(p),
+        basePrice: minPrice(p),
+        rating: avgRating(p),
+        stock: productTotalStock(p),
+        discountActive: isDiscountActive(p),
+        createdAt: new Date(p.createdAt).getTime() || 0,
+      });
+    }
+    metricsCache.set(products, map);
+  }
+  return map;
+}
+
 export function useProductFilters(products: Product[], filters: FilterState): Product[] {
   return useMemo(() => {
+    const metrics = getMetrics(products);
+    const metric = (p: Product) => metrics.get(p.id)!;
+
     let list = products;
 
     // 1. Archived filter
@@ -24,9 +65,9 @@ export function useProductFilters(products: Product[], filters: FilterState): Pr
       list = list.filter((p) => !p.archived);
     }
 
-    // 2. Search
-    if (filters.searchTerm.trim()) {
-      const term = filters.searchTerm.toLowerCase().trim();
+    // 2. Search — ad, tag, slug, təsvir (bir dəfə lowercase)
+    const term = filters.searchTerm.trim().toLowerCase();
+    if (term) {
       list = list.filter(
         (p) =>
           p.name.toLowerCase().includes(term) ||
@@ -45,49 +86,50 @@ export function useProductFilters(products: Product[], filters: FilterState): Pr
     const min = parseFloat(filters.minPrice);
     const max = parseFloat(filters.maxPrice);
     if (!isNaN(min) && min > 0) {
-      list = list.filter((p) => productDisplayPrice(p) >= min);
+      list = list.filter((p) => metric(p).displayPrice >= min);
     }
     if (!isNaN(max) && max > 0) {
-      list = list.filter((p) => productDisplayPrice(p) <= max);
+      list = list.filter((p) => metric(p).displayPrice <= max);
     }
 
     // 5. Stock
+    const minStockDefault = 5;
     if (filters.stockFilter === 'in_stock') {
-      list = list.filter((p) => productTotalStock(p) > 0);
+      list = list.filter((p) => metric(p).stock > 0);
     } else if (filters.stockFilter === 'low_stock') {
       list = list.filter((p) => {
-        const stock = productTotalStock(p);
-        return stock > 0 && stock <= (p.minStock ?? 5);
+        const m = metric(p);
+        return m.stock > 0 && m.stock <= (p.minStock ?? minStockDefault);
       });
     } else if (filters.stockFilter === 'out_of_stock') {
-      list = list.filter((p) => productTotalStock(p) === 0);
+      list = list.filter((p) => metric(p).stock === 0);
     }
 
     // 6. Discount only
     if (filters.discountOnly) {
-      list = list.filter((p) => isDiscountActive(p));
+      list = list.filter((p) => metric(p).discountActive);
     }
 
     // 7. Min rating
     const minRating = parseFloat(filters.minRating);
     if (!isNaN(minRating) && minRating > 0) {
-      list = list.filter((p) => avgRating(p) >= minRating);
+      list = list.filter((p) => metric(p).rating >= minRating);
     }
 
-    // 8. Sort
+    // 8. Sort — precomputed metriklərlə (comparator-da hesablamırıq)
     const sorted = [...list];
     switch (filters.sortKey) {
       case 'newest':
-        sorted.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        sorted.sort((a, b) => metric(b).createdAt - metric(a).createdAt);
         break;
       case 'price_asc':
-        sorted.sort((a, b) => productDisplayPrice(a) - productDisplayPrice(b));
+        sorted.sort((a, b) => metric(a).displayPrice - metric(b).displayPrice);
         break;
       case 'price_desc':
-        sorted.sort((a, b) => productDisplayPrice(b) - productDisplayPrice(a));
+        sorted.sort((a, b) => metric(b).displayPrice - metric(a).displayPrice);
         break;
       case 'rating':
-        sorted.sort((a, b) => avgRating(b) - avgRating(a));
+        sorted.sort((a, b) => metric(b).rating - metric(a).rating || metric(b).createdAt - metric(a).createdAt);
         break;
       default:
         break;

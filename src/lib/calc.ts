@@ -1,38 +1,86 @@
-// src/lib/calc.ts – TİP UYĞUNSUZLUQLARI VƏ İMPORT XƏTALARI HƏLL EDİLDİ
-import { ProductGrade, Variant, Product } from "@/types/products";
-import { KPI } from "./types";
-import { Order } from "@/types/orders";
+import { deliveryFee } from './commerce/rules';
+// src/lib/calc.ts – tam qəpik əsaslı hesablama ilə (float xətasızlığı)
+import type { ProductGrade, Variant, Product } from "@/types/products";
+import type { KPI } from "./types";
+import type { Order } from "@/types/orders";
+
+// ─── Köməkçi: qəpik çeviriciləri ─────────────────────────────────────────
+const toCents = (amount: number): number => Math.round(amount * 100);
+const fromCents = (cents: number): number => +(cents / 100).toFixed(2);
+ 
+// ============================================================
+// 1. BASKET PROFİT HESABLAMA (qəpik əsaslı)
+// ============================================================
+type BasketProfitInput = {
+  products?: Array<{
+    productId: string;
+    productVariantId?: string | null;
+    quantity?: number | string | null;
+  }>;
+  variants?: Array<{
+    price?: number | string | null;
+    costPrice?: number | string | null;
+    arrivalCost?: number | string | null;
+  }>;
+};
+
+type ProfitProduct = {
+  id: string;
+  price?: number | null;
+  costPrice?: number | null;
+  arrivalCost?: number | null;
+  variants?: Array<{
+    id: string;
+    price?: number | null;
+    costPrice?: number | null;
+    arrivalCost?: number | null;
+  }>;
+};
+
+const toMoney = (v: number | string | null | undefined): number => {
+  const n = typeof v === 'string' ? parseFloat(v) : (v ?? 0);
+  return Number.isFinite(n) ? n : 0;
+};
 
 // ============================================================
-// 1. BASKET PROFİT HESABLAMA
+// 1. BASKET PROFİT HESABLAMA (qəpik əsaslı)
 // ============================================================
-export function calculateBasketProfit(basket: any, products: any[]) {
-  let totalRevenue = 0;
-  let totalCost = 0;
+export function calculateBasketProfit(basket: BasketProfitInput, products: ProfitProduct[]) {
+  let totalRevenueCents = 0;
+  let totalCostCents = 0;
+  let costComplete = true;
 
   if (basket.products && basket.products.length > 0) {
     for (const bp of basket.products) {
       const product = products.find(p => p.id === bp.productId);
-      if (product) {
-        const variant = product.variants?.find((v: { id: any; }) => v.id === bp.productVariantId) || product.variants?.[0];
-        const price = variant?.price ?? 0;
-        const cost = variant?.costPrice ?? 0;
-        const qty = parseFloat(bp.quantity) || 1;
-        totalRevenue += price * qty;
-        totalCost += cost * qty;
-      }
+      if (!product) continue;
+      const variant = product.variants?.find(v => v.id === bp.productVariantId) ?? product.variants?.[0];
+      const price = toMoney(variant?.price ?? product.price);
+      const unitCost = toMoney(variant?.costPrice ?? product.costPrice) + toMoney(variant?.arrivalCost ?? product.arrivalCost);
+      const qty = Math.max(0, toMoney(bp.quantity) || 1);
+      totalRevenueCents += Math.round(toCents(price) * qty);
+      if (unitCost <= 0) costComplete = false;
+      totalCostCents += Math.round(toCents(unitCost) * qty);
     }
   } else {
     const primaryVariant = basket.variants?.[0];
-    const price = primaryVariant ? parseFloat(primaryVariant.price) : 0;
-    totalRevenue = price;
-    totalCost = price * 0.6;
+    const price = toMoney(primaryVariant?.price);
+    const unitCost = toMoney(primaryVariant?.costPrice) + toMoney(primaryVariant?.arrivalCost);
+    totalRevenueCents = toCents(price);
+    if (unitCost <= 0) costComplete = false;
+    totalCostCents = toCents(unitCost);
   }
 
-  const profit = totalRevenue - totalCost;
-  const margin = totalRevenue > 0 ? (profit / totalRevenue) * 100 : 0;
+  const profitCents = totalRevenueCents - totalCostCents;
+  const margin = totalRevenueCents > 0 ? (profitCents / totalRevenueCents) * 100 : 0;
 
-  return { totalRevenue, totalCost, profit, margin };
+  return {
+    totalRevenue: fromCents(totalRevenueCents),
+    totalCost: fromCents(totalCostCents),
+    profit: fromCents(profitCents),
+    margin: +margin.toFixed(2),
+    costComplete,
+  };
 }
 
 // ============================================================
@@ -40,16 +88,15 @@ export function calculateBasketProfit(basket: any, products: any[]) {
 // ============================================================
 export function abcSplit(items: { id: string; name: string; revenue: number }[]) {
   if (!items.length) return { A: [], B: [], C: [] };
-
   const total = items.reduce((sum, i) => sum + i.revenue, 0);
   let cumulative = 0;
   const A: typeof items = [];
   const B: typeof items = [];
   const C: typeof items = [];
-
   for (const item of [...items].sort((a, b) => b.revenue - a.revenue)) {
     cumulative += item.revenue;
-    const pct = cumulative / total;
+    // total <= 0 (məs. hamısı 0 gəlirli) → pct=1, hamısı "C" kovasına düşür
+    const pct = total > 0 ? cumulative / total : 1;
     if (pct <= 0.8) A.push(item);
     else if (pct <= 0.95) B.push(item);
     else C.push(item);
@@ -61,31 +108,24 @@ export function abcSplit(items: { id: string; name: string; revenue: number }[])
 // 3. YAŞ VƏ TƏZƏLİK HESABLAMA
 // ============================================================
 export function ageInDays(from: Date | string, to: Date | string = new Date()): number {
+  if (!from) return 0;
   const f = new Date(from).getTime();
   const t = new Date(to).getTime();
-  return Math.max(0, Math.floor((t - f) / 86400000));
+  return Number.isFinite(f) && Number.isFinite(t) ? Math.max(0, Math.floor((t - f) / 86400000)) : 0;
 }
-
 export function batchAgeInDays(batchDate: string, to: Date | string = new Date()): number {
   return ageInDays(batchDate, to);
 }
-
 export function isExpiringSoon(v: Variant, productShelfLifeDays?: number): boolean {
   const shelfLife = productShelfLifeDays ?? 0;
   if (shelfLife <= 0 || !v.batchDate) return false;
-
   const age = batchAgeInDays(v.batchDate);
   return age >= (shelfLife * 0.75);
 }
 
 // ============================================================
-// 4. ENDİRİM & QİYMƏT LOGİKASI (discountType normalizasiyası ilə)
+// 4. ENDİRİM & QİYMƏT LOGİKASI (qəpik əsaslı, discountType normalizasiyası)
 // ============================================================
-
-/**
- * discountType dəyərini standart "percentage" | "fixed" | undefined formatına çevirir.
- * Backend-dən gələn 'PERCENTAGE', 'FIXED' kimi dəyərləri də idarə edir.
- */
 function normalizeDiscountType(type: string | null | undefined): "percentage" | "fixed" | undefined {
   if (!type) return undefined;
   const normalized = type.toLowerCase();
@@ -94,25 +134,21 @@ function normalizeDiscountType(type: string | null | undefined): "percentage" | 
   return undefined;
 }
 
-/** Endirimin aktiv olub-olmadığını yoxlayır (discountType normalizasiyası ilə) */
-export function isDiscountActive(p: Product, at: Date = new Date()): boolean {
-  if (!p.discountType || !p.discountValue) return false;
-
-  // discountType normalizasiya
+export function isDiscountActive(p: {
+  discountType?: string | null; discountValue?: number | string | null;
+  discountStart?: string | Date | null; discountEnd?: string | Date | null;
+}, at: Date = new Date()): boolean {
+  if (!p.discountType || !Number.isFinite(Number(p.discountValue)) || Number(p.discountValue) <= 0) return false;
   const type = normalizeDiscountType(p.discountType as string);
   if (!type) return false;
-
-  if (p.discountStart && p.discountEnd) {
-    const start = new Date(p.discountStart);
-    const end = new Date(p.discountEnd);
-    return at >= start && at <= end;
-  }
+  if (p.discountStart && !(at >= new Date(p.discountStart))) return false;
+  if (p.discountEnd && !(at <= new Date(p.discountEnd))) return false;
   return true;
 }
 
 /**
- * Tək qiymət üzərindən yekun qiyməti hesablayır.
- * discountType normalizasiyası burada da tətbiq olunur.
+ * Tək qiymət üzərindən yekun qiyməti **qəpik əsasında** hesablayır,
+ * nəticəni number olaraq (dəqiq onluq) qaytarır.
  */
 export function finalPrice(
   base: number,
@@ -120,14 +156,19 @@ export function finalPrice(
   value?: number | null
 ): number {
   const normalizedType = normalizeDiscountType(type);
-  if (!normalizedType || !value) return +base.toFixed(2);
-  const result = normalizedType === "percentage"
-    ? base * (1 - value / 100)
-    : Math.max(base - value, 0);
-  return +result.toFixed(2);
+  if (!Number.isFinite(base) || base < 0) return 0;
+  if (!normalizedType || !value || !Number.isFinite(value) || value < 0) return +base.toFixed(2);
+  const baseCents = toCents(base);
+  let resultCents: number;
+  if (normalizedType === "percentage") {
+    resultCents = Math.round(baseCents * (1 - Math.min(value, 100) / 100));
+  } else {
+    resultCents = Math.max(baseCents - toCents(value), 0);
+  }
+  return fromCents(resultCents);
 }
 
-/** Variantın endirimli qiyməti (discountType normalizasiyası ilə) */
+/** Variantın endirimli qiyməti (qəpik əsaslı) */
 export function variantFinalPrice(p: Product, v: Variant, at: Date = new Date()): number {
   const base = v.price ?? 0;
   if (!isDiscountActive(p, at)) return +base.toFixed(2);
@@ -147,9 +188,10 @@ export function priceRange(p: Product): { min: number; max: number } {
 /** Məhsulun mağaza vitrinində göstəriləcək qiyməti (Ən aşağı endirimli qiymət) */
 export function productDisplayPrice(p: Product, at: Date = new Date()): number {
   if (!p.variants || p.variants.length === 0) {
-    return finalPrice(p.price ?? 0, p.discountType as string, p.discountValue);
+    return isDiscountActive(p, at)
+      ? finalPrice(p.price ?? 0, p.discountType as string, p.discountValue)
+      : +(p.price ?? 0).toFixed(2);
   }
-
   const prices = p.variants.map(v => variantFinalPrice(p, v, at));
   return Math.min(...prices);
 }
@@ -169,28 +211,22 @@ export function minPrice(p: Product): number {
 export function productTotalStock(p: Product): number {
   return (p.variants || []).reduce((sum, v) => sum + (v.stock ?? 0), 0);
 }
-
 export function lowStockProducts(products: Product[], threshold = 10): Product[] {
   return products.filter((p) => productTotalStock(p) < (p.minStock ?? threshold));
 }
-
 export function getStockStatusColor(stock: number, minStock: number): 'green' | 'orange' | 'red' {
   if (stock <= 0) return 'red';
   if (stock <= minStock) return 'orange';
   if (stock < minStock * 2) return 'orange';
   return 'green';
 }
-
 export function getFreshnessColor(p: Product, v: Variant): 'green' | 'yellow' | 'red' {
   const shelfLife = p.shelfLifeDays ?? 0;
   if (shelfLife <= 0 || !v.batchDate) return 'green';
-
   const age = batchAgeInDays(v.batchDate);
   const remainingDays = shelfLife - age;
-
   if (remainingDays <= 0) return 'red';
   if (remainingDays <= shelfLife * 0.25) return 'yellow';
-
   return 'green';
 }
 
@@ -203,11 +239,8 @@ export function avgRating(p: Product): number {
     ? reviews.reduce((sum, r) => sum + (r.rating ?? 0), 0) / reviews.length
     : 0;
 }
-
 export function topRatedProducts(products: Product[], count = 5): Product[] {
-  return [...products]
-    .sort((a, b) => avgRating(b) - avgRating(a))
-    .slice(0, count);
+  return [...products].sort((a, b) => avgRating(b) - avgRating(a)).slice(0, count);
 }
 
 // ============================================================
@@ -216,15 +249,12 @@ export function topRatedProducts(products: Product[], count = 5): Product[] {
 export function bucketByDay(orders: Order[]): Record<string, Order[]> {
   const map = new Map<string, Order[]>();
   for (const o of orders) {
-    const day = new Date(o.createdAt).toISOString().split("T")[0];
+    const ts = new Date(o.createdAt).getTime();
+    if (!Number.isFinite(ts)) continue;
+    const day = new Date(ts).toISOString().split("T")[0];
     if (!day) continue;
-    if (!map.has(day)) {
-      map.set(day, []);
-    }
-    const existing = map.get(day);
-    if (existing) {
-      existing.push(o);
-    }
+    if (!map.has(day)) map.set(day, []);
+    map.get(day)!.push(o);
   }
   return Object.fromEntries(map);
 }
@@ -239,32 +269,37 @@ export function organicRatio(products: Product[]): number {
 }
 
 // ============================================================
-// 9. KPI-lar
+// 9. KPI-lar (qəpik əsaslı)
 // ============================================================
 export function kpis(orders: Order[], products: Product[]): KPI {
-  const revenue: number = orders.reduce(
-    (sum: number, o: Order) => sum + Number(o.total ?? 0),
-    0
-  );
+  const revenueCents = orders.reduce((sum, o) => sum + toCents(Number(o.total ?? 0)), 0);
+  // Real COGS: order_items.cost_at_order snapshot-ı (satış anındakı maya)
+  let costCents = 0;
+  let costCoverage = 0;
+  let costLines = 0;
+  for (const o of orders) {
+    for (const item of o.items ?? []) {
+      costLines++;
+      const c = toMoney(item.costAtOrder);
+      if (c > 0) {
+        costCents += Math.round(toCents(c) * (item.qty || 1));
+        costCoverage++;
+      }
+    }
+  }
+  const profitCents = revenueCents - costCents;
+  void costCoverage; // maya örtüyü gələcəkdə göstərmək üçün saxlanılır
 
-  const cost = 0;
-  const profit = +(revenue - cost).toFixed(2);
-
-  let totalStockCost = 0;
-  let potentialRevenue = 0;
+  let totalStockCostCents = 0;
+  let potentialRevenueCents = 0;
   let expiredSoon = 0;
   let lowStockCount = 0;
 
   for (const p of products) {
     const variants = p.variants?.length ? p.variants : [{
-      id: p.id,
-      name: p.name,
-      price: p.price ?? 0,
-      costPrice: p.costPrice ?? 0,
-      stock: p.variants?.[0]?.stock ?? 0,
-      minStock: p.variants?.[0]?.minStock ?? 0,
-      batchDate: p.variants?.[0]?.batchDate ?? p.createdAt,
-      grade: 'Unsorted' as ProductGrade,
+      id: p.id, name: p.name, price: p.price ?? 0, costPrice: p.costPrice ?? 0,
+      stock: p.variants?.[0]?.stock ?? 0, minStock: p.variants?.[0]?.minStock ?? 0,
+      batchDate: p.variants?.[0]?.batchDate ?? p.createdAt, grade: 'Unsorted' as ProductGrade,
     } as Variant];
 
     for (const v of variants) {
@@ -273,32 +308,26 @@ export function kpis(orders: Order[], products: Product[]): KPI {
       const stockQty = v.stock ?? 0;
       const minStockQty = v.minStock ?? 0;
 
-      totalStockCost += itemCost * stockQty;
-      potentialRevenue += itemPrice * stockQty;
+      totalStockCostCents += toCents(itemCost) * stockQty;
+      potentialRevenueCents += toCents(itemPrice) * stockQty;
 
-      if (stockQty > 0 && stockQty <= minStockQty) {
-        lowStockCount++;
-      }
-
-      if (p.shelfLifeDays && v.batchDate && isExpiringSoon(v, p.shelfLifeDays)) {
-        expiredSoon++;
-      }
+      if (stockQty > 0 && stockQty <= minStockQty) lowStockCount++;
+      if (p.shelfLifeDays && v.batchDate && isExpiringSoon(v, p.shelfLifeDays)) expiredSoon++;
     }
   }
 
-  const potentialProfit = +(potentialRevenue - totalStockCost).toFixed(2);
+  const potentialProfitCents = potentialRevenueCents - totalStockCostCents;
   const totalProducts = products.length;
   const totalOrders = orders.length;
-
-  const pending = orders.filter((o) => o.status === "PENDING").length;
-  const delivered = orders.filter((o) => o.status === "DELIVERED").length;
-  const cancelled = orders.filter((o) => o.status === "CANCELLED").length;
+  const pending = orders.filter(o => o.status === "PENDING").length;
+  const delivered = orders.filter(o => o.status === "DELIVERED").length;
+  const cancelled = orders.filter(o => o.status === "CANCELLED").length;
 
   const avgRatingAll = products.length
     ? products.reduce((sum, p) => sum + avgRating(p), 0) / products.length
     : 0;
 
-  const activeDiscounts = products.filter((p) => isDiscountActive(p)).length;
+  const activeDiscounts = products.filter(p => isDiscountActive(p)).length;
   const topRated = topRatedProducts(products, 5);
 
   return {
@@ -306,17 +335,17 @@ export function kpis(orders: Order[], products: Product[]): KPI {
     totalOrders,
     ordersByStatus: { pending, delivered, cancelled },
     totals: {
-      revenue: +revenue.toFixed(2),
-      cost: +cost.toFixed(2),
-      profit,
+      revenue: fromCents(revenueCents),
+      cost: fromCents(costCents),
+      profit: fromCents(profitCents),
     },
     avgRating: +avgRatingAll.toFixed(2),
     lowStock: lowStockCount,
     activeDiscounts,
     topRated,
-    totalStockCost: +totalStockCost.toFixed(2),
-    potentialRevenue: +potentialRevenue.toFixed(2),
-    potentialProfit: potentialProfit,
+    totalStockCost: fromCents(totalStockCostCents),
+    potentialRevenue: fromCents(potentialRevenueCents),
+    potentialProfit: fromCents(potentialProfitCents),
     expiredSoon,
   };
 }
@@ -332,25 +361,17 @@ export const DELIVERY_RATES = [
   { min: 100, max: Infinity, pct: 5 },
 ];
 
-export function calculateDeliveryFee(total: number) {
-  for (const rate of DELIVERY_RATES) {
-    if (total >= rate.min && total < rate.max) return +(total * (rate.pct / 100)).toFixed(2);
-  }
-  return +(total * 0.05).toFixed(2);
+export function calculateDeliveryFee(total: number): number {
+  return Number.isFinite(total) && total >= 0 ? deliveryFee(total) : 0;
 }
 
 export function getDeliveryPercentage(total: number) {
-  for (const rate of DELIVERY_RATES) {
-    if (total >= rate.min && total < rate.max) return rate.pct;
-  }
-  return 5;
+  return total > 0 ? calculateDeliveryFee(total) / total * 100 : 0;
 }
 
 export function priceTrend(p: Product): "increasing" | "decreasing" | "stable" {
   if (!p.variants || p.variants.length < 2) return "stable";
-  const diffs = p.variants.map((v, i, arr) =>
-    i === 0 ? 0 : (v.price ?? 0) - ((arr[i - 1]?.price) ?? 0)
-  );
+  const diffs = p.variants.map((v, i, arr) => i === 0 ? 0 : (v.price ?? 0) - ((arr[i - 1]?.price) ?? 0));
   const avgDiff = diffs.reduce((s, d) => s + d, 0) / (diffs.length || 1);
   if (avgDiff > 0.5) return "increasing";
   if (avgDiff < -0.5) return "decreasing";
@@ -367,8 +388,32 @@ export function avgDiscount(products: Product[]): number {
   return +(total / active.length).toFixed(1);
 }
 
-export function salesByRegion(_products: Product[], _orders: Order[]) {
-  return [];
+export function salesByRegion(products: Product[], orders: Order[]) {
+  const regionByProduct = new Map<string, string>();
+  for (const p of products) {
+    const region = (p.originRegion ?? p.origin ?? 'Naməlum').trim() || 'Naməlum';
+    regionByProduct.set(p.id, region);
+  }
+  const map = new Map<string, { region: string; revenue: number; orders: number; units: number }>();
+  for (const o of orders) {
+    for (const item of o.items ?? []) {
+      const region = regionByProduct.get(item.productId) ?? 'Naməlum';
+      const revenue = toMoney(item.priceAtOrder) * (item.qty || 1);
+      const entry = map.get(region) ?? { region, revenue: 0, orders: 0, units: 0 };
+      entry.revenue += revenue;
+      entry.units += item.qty || 1;
+      map.set(region, entry);
+    }
+    // Sifariş sayı: hər sifarişin ən azı bir sətri varsa 1 dəfə say
+    const seen = new Set<string>();
+    for (const item of o.items ?? []) {
+      const region = regionByProduct.get(item.productId) ?? 'Naməlum';
+      if (!seen.has(region)) { seen.add(region); map.get(region)!.orders += 1; }
+    }
+  }
+  return [...map.values()]
+    .map(e => ({ ...e, revenue: fromCents(toCents(e.revenue)) }))
+    .sort((a, b) => b.revenue - a.revenue);
 }
 
 export function monthlyRevenue(orders: Order[]) {
@@ -381,8 +426,26 @@ export function monthlyRevenue(orders: Order[]) {
   return Array.from(map.entries()).map(([month, revenue]) => ({ month, revenue }));
 }
 
-export function topSellingProducts(_products: Product[], _orders: Order[]) {
-  return [];
+export function topSellingProducts(products: Product[], orders: Order[], limit = 10) {
+  const nameById = new Map(products.map(p => [p.id, p.name]));
+  const totals = new Map<string, { productId: string; name: string; units: number; revenue: number }>();
+  for (const o of orders) {
+    for (const item of o.items ?? []) {
+      const entry = totals.get(item.productId) ?? {
+        productId: item.productId,
+        name: item.productName || nameById.get(item.productId) || 'Naməlum məhsul',
+        units: 0,
+        revenue: 0,
+      };
+      entry.units += item.qty || 1;
+      entry.revenue += toMoney(item.priceAtOrder) * (item.qty || 1);
+      totals.set(item.productId, entry);
+    }
+  }
+  return [...totals.values()]
+    .map(e => ({ ...e, revenue: fromCents(toCents(e.revenue)) }))
+    .sort((a, b) => b.units - a.units || b.revenue - a.revenue)
+    .slice(0, limit);
 }
 
 export function advancedMetrics(products: Product[], orders: Order[]) {
@@ -393,8 +456,7 @@ export function advancedMetrics(products: Product[], orders: Order[]) {
   const regions = salesByRegion(products, orders);
   const topSelling = topSellingProducts(products, orders);
   return {
-    ...base.ordersByStatus,
-    ...base.totals,
+    ...base.ordersByStatus, ...base.totals,
     totalProducts: base.totalProducts,
     totalOrders: base.totalOrders,
     totalStockCost: base.totalStockCost,

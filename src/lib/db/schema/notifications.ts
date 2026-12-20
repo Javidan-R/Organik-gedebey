@@ -48,7 +48,9 @@ export const whatsappMessages = pgTable(
     messageType: varchar('message_type', { length: 50 }),
     content: text('content'),
     mediaUrl: text('media_url'),
+    mediaContentType: varchar('media_content_type', { length: 100 }),
     status: varchar('status', { length: 50 }),
+    messageSid: varchar('message_sid', { length: 100 }), // Twilio message SID for idempotency
     orderId: uuid('order_id').references(() => orders.id),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },

@@ -1,43 +1,37 @@
-// src/app/api/account/orders/route.ts
-import { NextRequest, NextResponse } from 'next/server'
-import { verifyCustomerToken, COOKIE_CUSTOMER } from '@/lib/auth/jwt'
-import { db } from '@/lib/db'
-import { orders } from '@/lib/db/schema'
-import { eq, desc } from 'drizzle-orm'
-
-export async function GET(req: NextRequest) {
+import { NextRequest, NextResponse } from 'next/server';
+import { orderOverviewColumns } from '@/lib/db/order-overview';
+import { db } from '@/lib/db';
+import { orders, orderItems } from '@/lib/db/schema';
+import { AuthError, requireCustomerAuth } from '@/lib/auth';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { z } from 'zod';
+const headers = { 'Cache-Control': 'private, no-store' };
+const input = z.object({ filter: z.enum(['all','active','completed']).default('all'), page: z.coerce.number().int().min(1).max(10000).default(1), limit: z.coerce.number().int().min(1).max(50).default(10) });
+const active = ['PENDING','CONFIRMED','PREPARING','READY_FOR_DELIVERY','OUT_FOR_DELIVERY'] as const;
+const completed = ['DELIVERED','CANCELLED','REFUNDED'] as const;
+export async function GET(request: NextRequest) {
   try {
-    const cookie = req.cookies.get(COOKIE_CUSTOMER)
-    if (!cookie?.value) {
-      return NextResponse.json({ error: 'Auth required' }, { status: 401 })
+    const { user } = await requireCustomerAuth(request);
+    const params = input.safeParse(Object.fromEntries(request.nextUrl.searchParams));
+    if (!params.success) return NextResponse.json({ error: 'Sifariş filtrləri düzgün deyil' }, { status: 400, headers });
+    const { filter, page, limit } = params.data;
+    const where = and(eq(orders.userId,user.id), filter === 'active' ? inArray(orders.status,[...active]) : filter === 'completed' ? inArray(orders.status,[...completed]) : undefined);
+    const [rows,[count]] = await Promise.all([
+      db.select(orderOverviewColumns).from(orders).where(where).orderBy(desc(orders.createdAt),desc(orders.id)).limit(limit).offset((page-1)*limit),
+      db.select({ total:sql<number>`count(*)` }).from(orders).where(where),
+    ]);
+    const ids = rows.map(row=>row.id);
+    const items = ids.length ? await db.select({ id: orderItems.id, orderId: orderItems.orderId, productName: orderItems.productName, variantName: orderItems.variantName, qty: orderItems.qty, priceAtOrder: orderItems.priceAtOrder, subtotal: orderItems.subtotal }).from(orderItems).where(inArray(orderItems.orderId,ids)) : [];
+    const byOrder = new Map<string,typeof items>();
+    for (const item of items) {
+      const group = byOrder.get(item.orderId);
+      if (group) group.push(item);
+      else byOrder.set(item.orderId, [item]);
     }
-    const payload = await verifyCustomerToken(cookie.value)
-    if (!payload) {
-      return NextResponse.json({ error: 'Invalid token' }, { status: 401 })
-    }
-
-    const { searchParams } = new URL(req.url)
-    const limit = parseInt(searchParams.get('limit') || '10')
-    const offset = parseInt(searchParams.get('offset') || '0')
-
-    const userOrders = await (db.query as any).orders.findMany({
-      where: eq(orders.userId, payload.sub),
-      with: {
-        items: {
-          with: {
-            product: true,
-            variant: true,
-          },
-        },
-      },
-      orderBy: [desc(orders.createdAt)],
-      limit,
-      offset,
-    })
-
-    return NextResponse.json({ orders: userOrders })
-  } catch (error) {
-    console.error('[account/orders] error:', error)
-    return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
+    const total = Number(count?.total??0);
+    return NextResponse.json({ orders:rows.map(row=>({...row,items:byOrder.get(row.id)??[]})), pagination:{ page,limit,total,totalPages:Math.ceil(total/limit),hasMore:page*limit<total } },{headers});
+  } catch(error) {
+    if(error instanceof AuthError)return NextResponse.json({error:error.message},{status:error.status,headers});
+    return NextResponse.json({error:'Sifarişlər yüklənmədi. Yenidən cəhd edin.'},{status:503,headers});
   }
 }

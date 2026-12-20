@@ -1,10 +1,12 @@
 // src/app/admin/AdminClientLayout.tsx
 "use client";
 
-import { usePathname } from "next/navigation";
+import { PageContent } from '@/components/ui/templates/PageContent';
+import { ROLE_LABELS, SELLER_HOME, sellerCanOpen } from '@/lib/auth/staff-roles';
+import { usePathname, useRouter } from "next/navigation";
 import {
   LogOut, LayoutDashboard, Package, Users, Settings,
-  ChevronRight, Bell, Search, Menu, X, Leaf, ShoppingCart, Truck, Sun, TrendingUp, Warehouse,
+  ChevronRight, Bell, Search, Menu, X, Leaf, ShoppingCart, Truck, TrendingUp, Warehouse,
   DollarSign, MessageSquare, Percent,
   UserCheck, RefreshCw, CheckCircle2,
   AlertTriangle, Star, Command, Home, Package2,
@@ -14,21 +16,23 @@ import {
   Calendar,
 } from "lucide-react";
 import Link from "next/link";
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, type RefObject } from "react";
 import { useAdminAuth } from "@/hooks/useAdminAuth";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useScroll, useSpring } from "framer-motion";
 import { NotificationProvider, useNotifications } from "@/contexts/NotificationContext";
 import { useNavigationCounts } from "@/hooks/useNavigationCounts";
+import type { NavigationCounts } from "@/hooks/useNavigationCounts";
+import "@/components/admin/admin-mobile.css";
 
 // ============================================================
-// Navigation Items – badgeKey ilə dinamik saylar
+// Types
 // ============================================================
 type NavItemBase = {
   id: string;
   href: string;
   label: string;
   icon: React.ReactNode;
-  badgeKey?: keyof import("@/hooks/useNavigationCounts").NavigationCounts; // Dinamik say açarı
+  badgeKey?: keyof NavigationCounts;
 };
 
 type NavItemLink = NavItemBase & { type: "link" };
@@ -37,21 +41,34 @@ type NavItemGroupLink = NavItemBase & { type: "group-link"; groupId: string };
 
 type NavItem = NavItemLink | NavItemGroupTitle | NavItemGroupLink;
 
+type GroupedNavItem = {
+  href: string;
+  label: string;
+  icon: React.ReactNode;
+  badgeKey?: keyof NavigationCounts;
+};
+
+// ============================================================
+// Navigation Items
+// ============================================================
 const navItems: NavItem[] = [
   { id: "dash", href: "/admin/dashboard", label: "Dashboard", icon: <LayoutDashboard className="w-4 h-4" />, type: "link" },
-  { id: "fresh-today", href: "/admin/fresh-today", label: "Bugün Gələnlər", icon: <Calendar className="w-4 h-4" />, type: "group-link", groupId: "fresh-today" },
+  { id: "fresh-today", href: "/admin/fresh-today", label: "Bugün Gələnlər", icon: <Calendar className="w-4 h-4" />, type: "link" },
   { id: "sales-group-title", href: "#", label: "Satış & Sifarişlər", icon: <ShoppingCart className="w-4 h-4" />, type: "group-title", groupId: "sales" },
   { id: "orders", href: "/admin/orders", label: "Bütün Sifarişlər", icon: <ClipboardList className="w-4 h-4" />, type: "group-link", groupId: "sales", badgeKey: "pendingOrders" },
   { id: "new-sale", href: "/admin/sales/new", label: "Satış qeydiyyatı", icon: <ClipboardList className="w-4 h-4" />, type: "group-link", groupId: "sales" },
-  { id: "whatsapp", href: "/admin/whatsapp/inbox", label: "Whatsapp Inbox", icon: <MessageSquare className="w-4 h-4" />, type: "group-link", groupId: "sales", badgeKey: "unreadMessages" },
+  { id: "whatsapp", href: "/admin/whatsapp/inbox", label: "WhatsApp", icon: <MessageSquare className="w-4 h-4" />, type: "group-link", groupId: "sales", badgeKey: "unreadMessages" },
+  { id: "chat", href: "/admin/chat", label: "Dəstək Chatı", icon: <MessageSquare className="w-4 h-4" />, type: "group-link", groupId: "sales", badgeKey: "activeChatSessions" },
   { id: "inventory-group-title", href: "#", label: "Stok & Məhsul", icon: <Warehouse className="w-4 h-4" />, type: "group-title", groupId: "inventory" },
   { id: "products", href: "/admin/products", label: "Məhsullar", icon: <PackageSearch className="w-4 h-4" />, type: "group-link", groupId: "inventory", badgeKey: "lowStockProducts" },
   { id: "categories", href: "/admin/categories", label: "Kateqoriyalar", icon: <Grid2X2 className="w-4 h-4" />, type: "group-link", groupId: "inventory" },
   { id: "baskets", href: "/admin/baskets", label: "Səbətlər", icon: <ClipboardList className="w-4 h-4" />, type: "group-link", groupId: "inventory" },
-  { id: "hero", href: "/admin/settings/hero", label: "Önə Çıxanlar", icon: <ClipboardList className="w-4 h-4" />, type: "group-link", groupId: "fresh-today" },
+  { id: "basket-config", href: "/admin/basket-config", label: "Səbət Qaydaları", icon: <Settings className="w-4 h-4" />, type: "group-link", groupId: "inventory" },
+  { id: "hero", href: "/admin/settings/hero", label: "Önə Çıxanlar", icon: <ClipboardList className="w-4 h-4" />, type: "link" },
   { id: "intake", href: "/admin/inventory/intake", label: "Mal qəbulu", icon: <Warehouse className="w-4 h-4" />, type: "group-link", groupId: "inventory" },
   { id: "spoilage", href: "/admin/inventory/spoilage", label: "Xarab olma", icon: <AlertTriangle className="w-4 h-4" />, type: "group-link", groupId: "inventory" },
   { id: "finance-group-title", href: "#", label: "Maliyyə & Analitika", icon: <LineChart className="w-4 h-4" />, type: "group-title", groupId: "finance" },
+  { id: "retail", href: "/admin/retail", label: "Mağaza uçotu", icon: <ClipboardList className="w-4 h-4" />, type: "group-link", groupId: "finance" },
   { id: "fin-overview", href: "/admin/finance", label: "Ümumi Maliyyə", icon: <CreditCard className="w-4 h-4" />, type: "group-link", groupId: "finance" },
   { id: "expenses", href: "/admin/expenses", label: "Xərclər", icon: <CreditCard className="w-4 h-4" />, type: "group-link", groupId: "finance" },
   { id: "daily-sum", href: "/admin/summary/daily", label: "Günlük Hesabat", icon: <TrendingUp className="w-4 h-4" />, type: "group-link", groupId: "finance" },
@@ -60,43 +77,49 @@ const navItems: NavItem[] = [
   { id: "settings", href: "/admin/settings", label: "Tənzimləmələr", icon: <Settings className="w-4 h-4" />, type: "link" },
 ];
 
-function buildNavGroups(items: NavItem[]) {
-  const groups: { label: string; items: any[] }[] = [];
-  const standalone: any[] = [];
-  let currentGroup: any = null;
-
-  items.forEach(item => {
-    if (item.type === "group-title") {
-      currentGroup = { label: item.label, items: [] };
-      groups.push(currentGroup);
-    } else if (item.type === "group-link" && currentGroup) {
-      currentGroup.items.push({ href: item.href, label: item.label, icon: item.icon, badgeKey: item.badgeKey });
-    } else if (item.type === "link") {
-      standalone.push({ href: item.href, label: item.label, icon: item.icon, badgeKey: item.badgeKey });
-    } else if (item.type === "group-link" && !currentGroup) {
-      standalone.push({ href: item.href, label: item.label, icon: item.icon, badgeKey: item.badgeKey });
+function buildNavGroups(items: NavItem[]): { label: string; items: GroupedNavItem[] }[] {
+  const groups: { label: string; items: GroupedNavItem[] }[] = [];
+  const standalone: GroupedNavItem[] = [];
+  const byId = new Map<string, (typeof groups)[number]>();
+  for (const item of items) {
+    if (item.type === 'group-title') {
+      const group = { label: item.label, items: [] };
+      byId.set(item.groupId, group);
+      groups.push(group);
     }
-  });
+  }
+  for (const item of items) {
+    if (item.type === 'group-title') continue;
+    const group = item.type === 'group-link' ? byId.get(item.groupId) : undefined;
+    (group?.items ?? standalone).push({ href: item.href, label: item.label, icon: item.icon, badgeKey: item.badgeKey });
+  }
 
   if (standalone.length) {
     groups.unshift({ label: "Əsas", items: standalone });
   }
-
   return groups;
 }
 
 const navGroups = buildNavGroups(navItems);
 
 // ============================================================
-// Notification Panel Component (useNotifications istifadə edir)
+// Notifications Panel
 // ============================================================
 function NotificationsPanel({ onClose }: { onClose: () => void }) {
-  const { notifications, isLoading, isError, unreadCount, markAllAsRead, dismiss, markAsRead } = useNotifications();
-  const [retryCount, setRetryCount] = useState(0);
+  const { notifications, isLoading, isError, unreadCount, markAllAsRead, dismiss, markAsRead, refetch } = useNotifications(true);
+  const [isMarkingAll, setIsMarkingAll] = useState(false);
 
-  const handleRetry = useCallback(() => {
-    setRetryCount((prev) => prev + 1);
-  }, []);
+  const handleMarkAllAsRead = useCallback(async () => {
+    if (isMarkingAll) return;
+    setIsMarkingAll(true);
+    try {
+      await markAllAsRead();
+    } catch (error) {
+      console.error("Failed to mark all as read:", error);
+    } finally {
+      setIsMarkingAll(false);
+    }
+  }, [markAllAsRead, isMarkingAll]);
 
   const formatTime = useCallback((dateStr: string) => {
     const now = new Date();
@@ -106,16 +129,16 @@ function NotificationsPanel({ onClose }: { onClose: () => void }) {
     const diffHours = Math.floor(diffMs / 3600000);
     const diffDays = Math.floor(diffMs / 86400000);
 
-    if (diffMins < 1) return 'İndi';
+    if (diffMins < 1) return "İndi";
     if (diffMins < 60) return `${diffMins} dəq əvvəl`;
     if (diffHours < 24) return `${diffHours} saat əvvəl`;
-    if (diffDays === 1) return 'Dünən';
+    if (diffDays === 1) return "Dünən";
     if (diffDays < 7) return `${diffDays} gün əvvəl`;
-    return date.toLocaleDateString('az-AZ', { day: 'numeric', month: 'short' });
+    return date.toLocaleDateString("az-AZ", { day: "numeric", month: "short" });
   }, []);
 
   const getNotificationIcon = useCallback((type: string) => {
-    const iconMap: Record<string, React.ComponentType<any>> = {
+    const map: Record<string, React.ComponentType<{ className?: string }>> = {
       ORDER_CREATED: ShoppingCart,
       ORDER_PAID: CreditCard,
       ORDER_CONFIRMED: CheckCircle2,
@@ -137,56 +160,59 @@ function NotificationsPanel({ onClose }: { onClose: () => void }) {
       COUPON_USED: Percent,
       WAREHOUSE_ALERT: Warehouse,
       PRICE_CHANGE: TrendingUp,
+      CHAT_MESSAGE: MessageSquare,
     };
-    return iconMap[type] || Info;
+    return map[type] || Info;
   }, []);
 
   const getNotificationColor = useCallback((type: string) => {
-    const colorMap: Record<string, string> = {
-      ORDER_CREATED: "text-blue-500 bg-blue-500/10 border-blue-500/20",
-      ORDER_PAID: "text-emerald-500 bg-emerald-500/10 border-emerald-500/20",
-      ORDER_CONFIRMED: "text-emerald-500 bg-emerald-500/10 border-emerald-500/20",
-      ORDER_SHIPPED: "text-indigo-500 bg-indigo-500/10 border-indigo-500/20",
-      ORDER_DELIVERED: "text-emerald-500 bg-emerald-500/10 border-emerald-500/20",
-      ORDER_CANCELLED: "text-red-500 bg-red-500/10 border-red-500/20",
-      ORDER_STATUS_CHANGED: "text-amber-500 bg-amber-500/10 border-amber-500/20",
-      NEW_PRODUCT: "text-purple-500 bg-purple-500/10 border-purple-500/20",
-      LOW_STOCK: "text-amber-500 bg-amber-500/10 border-amber-500/20",
-      OUT_OF_STOCK: "text-red-500 bg-red-500/10 border-red-500/20",
-      STOCK_RESTOCKED: "text-blue-500 bg-blue-500/10 border-blue-500/20",
-      NEW_MESSAGE: "text-violet-500 bg-violet-500/10 border-violet-500/20",
-      SYSTEM: "text-slate-400 bg-slate-500/10 border-slate-500/20",
-      PROMOTION: "text-pink-500 bg-pink-500/10 border-pink-500/20",
-      CUSTOMER_REGISTERED: "text-teal-500 bg-teal-500/10 border-teal-500/20",
-      DELIVERY_STARTED: "text-indigo-500 bg-indigo-500/10 border-indigo-500/20",
-      DELIVERY_COMPLETED: "text-emerald-500 bg-emerald-500/10 border-emerald-500/20",
-      PAYMENT_RECEIVED: "text-green-500 bg-green-500/10 border-green-500/20",
-      COUPON_USED: "text-orange-500 bg-orange-500/10 border-orange-500/20",
-      WAREHOUSE_ALERT: "text-amber-500 bg-amber-500/10 border-amber-500/20",
-      PRICE_CHANGE: "text-yellow-500 bg-yellow-500/10 border-yellow-500/20",
+    const map: Record<string, string> = {
+      ORDER_CREATED: "text-blue-600 bg-blue-50 border-blue-100",
+      ORDER_PAID: "text-emerald-600 bg-emerald-50 border-emerald-100",
+      ORDER_CONFIRMED: "text-emerald-600 bg-emerald-50 border-emerald-100",
+      ORDER_SHIPPED: "text-indigo-600 bg-indigo-50 border-indigo-100",
+      ORDER_DELIVERED: "text-emerald-600 bg-emerald-50 border-emerald-100",
+      ORDER_CANCELLED: "text-red-600 bg-red-50 border-red-100",
+      ORDER_STATUS_CHANGED: "text-amber-600 bg-amber-50 border-amber-100",
+      NEW_PRODUCT: "text-purple-600 bg-purple-50 border-purple-100",
+      LOW_STOCK: "text-amber-600 bg-amber-50 border-amber-100",
+      OUT_OF_STOCK: "text-red-600 bg-red-50 border-red-100",
+      STOCK_RESTOCKED: "text-blue-600 bg-blue-50 border-blue-100",
+      NEW_MESSAGE: "text-violet-600 bg-violet-50 border-violet-100",
+      SYSTEM: "text-slate-500 bg-slate-50 border-slate-100",
+      PROMOTION: "text-pink-600 bg-pink-50 border-pink-100",
+      CUSTOMER_REGISTERED: "text-teal-600 bg-teal-50 border-teal-100",
+      DELIVERY_STARTED: "text-indigo-600 bg-indigo-50 border-indigo-100",
+      DELIVERY_COMPLETED: "text-emerald-600 bg-emerald-50 border-emerald-100",
+      PAYMENT_RECEIVED: "text-green-600 bg-green-50 border-green-100",
+      COUPON_USED: "text-orange-600 bg-orange-50 border-orange-100",
+      WAREHOUSE_ALERT: "text-amber-600 bg-amber-50 border-amber-100",
+      PRICE_CHANGE: "text-yellow-600 bg-yellow-50 border-yellow-100",
+      CHAT_MESSAGE: "text-violet-600 bg-violet-50 border-violet-100",
     };
-    return colorMap[type] || "text-slate-400 bg-slate-500/10 border-slate-500/20";
+    return map[type] || "text-slate-400 bg-slate-50 border-slate-100";
   }, []);
 
   const getNotificationLink = useCallback((notification: any) => {
-    const refType = notification.refType;
-    const refId = notification.refId;
-    if (refType === 'ORDER' && refId) return `/admin/orders/${refId}`;
-    if (refType === 'PRODUCT' && refId) return `/admin/products/${refId}`;
-    if (refType === 'MESSAGE') return '/admin/whatsapp/inbox';
-    if (refType === 'USER' && refId) return `/admin/users/${refId}`;
-    if (refType === 'COUPON') return '/admin/promotions';
+    const { refType, refId } = notification;
+    if (refType === "ORDER" && refId) return `/admin/orders/${refId}`;
+    if (refType === "PRODUCT" && refId) return `/admin/products/${refId}`;
+    if (refType === "MESSAGE") return "/admin/whatsapp/inbox";
+    if (refType === "USER" && refId) return `/admin/users/${refId}`;
+    if (refType === "COUPON") return "/admin/promotions";
     return null;
   }, []);
 
   const handleNotificationClick = useCallback(async (notification: any) => {
-    if (!notification.isRead) {
-      await markAsRead(notification.id);
-    }
-    const link = getNotificationLink(notification);
-    if (link) {
-      onClose();
-      window.location.href = link;
+    try {
+      if (!notification.isRead) await markAsRead(notification.id);
+      const link = getNotificationLink(notification);
+      if (link) {
+        onClose();
+        window.location.href = link;
+      }
+    } catch (error) {
+      console.error("Failed to handle notification click:", error);
     }
   }, [markAsRead, getNotificationLink, onClose]);
 
@@ -196,14 +222,13 @@ function NotificationsPanel({ onClose }: { onClose: () => void }) {
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 8, scale: 0.97 }}
       transition={{ duration: 0.15 }}
-      className="absolute right-0 top-full mt-2 w-[380px] bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden z-50"
+      className="absolute right-0 top-full mt-2 w-[400px] max-w-[calc(100vw-2rem)] bg-white/95 backdrop-blur-xl border border-slate-200/80 rounded-2xl shadow-2xl overflow-hidden z-50"
     >
-      {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 bg-white/60">
         <div className="flex items-center gap-2">
           <span className="text-[13px] font-semibold text-slate-800">Bildirişlər</span>
           {unreadCount > 0 && (
-            <span className="text-[10px] font-bold bg-emerald-500/20 text-emerald-600 px-1.5 py-0.5 rounded-full">
+            <span className="text-[10px] font-bold bg-emerald-500 text-white px-1.5 py-0.5 rounded-full">
               {unreadCount} yeni
             </span>
           )}
@@ -211,10 +236,11 @@ function NotificationsPanel({ onClose }: { onClose: () => void }) {
         <div className="flex items-center gap-1.5">
           {unreadCount > 0 && (
             <button
-              onClick={markAllAsRead}
-              className="text-[11px] text-slate-500 hover:text-emerald-600 transition-colors px-2 py-0.5 rounded hover:bg-slate-50"
+              onClick={handleMarkAllAsRead}
+              disabled={isMarkingAll}
+              className="text-[11px] text-slate-500 hover:text-emerald-600 transition-colors px-2 py-0.5 rounded hover:bg-slate-50 disabled:opacity-50"
             >
-              Hamısını oxu
+              {isMarkingAll ? "Oxunur..." : "Hamısını oxu"}
             </button>
           )}
           <button
@@ -226,23 +252,28 @@ function NotificationsPanel({ onClose }: { onClose: () => void }) {
         </div>
       </div>
 
-      {/* Content */}
       <div className="max-h-[420px] overflow-y-auto overscroll-contain">
         {isLoading ? (
-          <div className="py-10 text-center">
-            <div className="w-8 h-8 mx-auto border-2 border-slate-200 border-t-emerald-500 rounded-full animate-spin mb-2" />
-            <p className="text-[13px] text-slate-500">Yüklənir...</p>
+          <div className="py-10 space-y-4 px-4">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="flex gap-3 animate-pulse">
+                <div className="w-8 h-8 rounded-lg bg-slate-200" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-3 bg-slate-200 rounded w-3/4" />
+                  <div className="h-2 bg-slate-100 rounded w-full" />
+                </div>
+              </div>
+            ))}
           </div>
         ) : isError ? (
           <div className="py-10 text-center px-4">
-            <XCircle className="w-10 h-10 mx-auto text-red-500/60 mb-3" />
+            <XCircle className="w-10 h-10 mx-auto text-red-400 mb-3" />
             <p className="text-[13px] text-slate-400 mb-1">Bildirişlər yüklənərkən xəta baş verdi</p>
             <button
-              onClick={handleRetry}
+              onClick={refetch}
               className="text-[12px] text-emerald-500 hover:text-emerald-600 transition-colors mt-2 flex items-center justify-center gap-1.5 mx-auto"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
-              Yenidən cəhd et
+              <RefreshCw className="w-3.5 h-3.5" /> Yenidən cəhd et
             </button>
           </div>
         ) : notifications.length === 0 ? (
@@ -257,35 +288,28 @@ function NotificationsPanel({ onClose }: { onClose: () => void }) {
             const colorClass = getNotificationColor(notification.type);
             const link = getNotificationLink(notification);
             const timeAgo = formatTime(notification.createdAt);
-
             return (
               <div
                 key={notification.id}
-                className={`relative flex gap-3 px-4 py-3 border-b border-slate-100 hover:bg-slate-50 transition-colors cursor-pointer ${
-                  !notification.isRead ? "bg-slate-50" : ""
+                className={`relative flex gap-3 px-4 py-3 border-b border-slate-50 hover:bg-slate-50/80 transition-colors cursor-pointer ${
+                  !notification.isRead ? "bg-emerald-50/40" : ""
                 }`}
                 onClick={() => handleNotificationClick(notification)}
               >
                 {!notification.isRead && (
-                  <div className="absolute left-2 top-1/2 -translate-y-1/2 w-1.5 h-1.5 bg-emerald-500 rounded-full" />
+                  <div className="absolute left-2 top-1/2 -translate-y-1/2 w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse" />
                 )}
-
                 <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 border ${colorClass}`}>
                   <Icon className="w-4 h-4" />
                 </div>
-
                 <div className="flex-1 min-w-0">
                   <div className="flex items-start justify-between gap-2">
                     <p className={`text-[12px] font-semibold leading-snug ${notification.isRead ? "text-slate-400" : "text-slate-800"}`}>
                       {notification.title}
                     </p>
-                    {link && (
-                      <ArrowRight className="w-3.5 h-3.5 text-slate-400 flex-shrink-0 mt-0.5" />
-                    )}
+                    {link && <ArrowRight className="w-3.5 h-3.5 text-slate-400 flex-shrink-0 mt-0.5" />}
                   </div>
-                  <p className="text-[11px] text-slate-500 mt-0.5 leading-snug line-clamp-2">
-                    {notification.message}
-                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5 leading-snug line-clamp-2">{notification.message}</p>
                   <div className="flex items-center gap-2 mt-1.5">
                     <span className="text-[10px] text-slate-400">{timeAgo}</span>
                     {notification.refType && (
@@ -295,7 +319,6 @@ function NotificationsPanel({ onClose }: { onClose: () => void }) {
                     )}
                   </div>
                 </div>
-
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
@@ -327,6 +350,75 @@ function NotificationsPanel({ onClose }: { onClose: () => void }) {
 }
 
 // ============================================================
+// Search Overlay
+// ============================================================
+function SearchOverlay({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [query, setQuery] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (open) setTimeout(() => inputRef.current?.focus(), 50);
+  }, [open]);
+
+  const results = [
+    { label: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard },
+    { label: "Sifarişlər", href: "/admin/orders", icon: ShoppingCart },
+    { label: "Məhsullar", href: "/admin/products", icon: Package },
+    { label: "Kateqoriyalar", href: "/admin/categories", icon: Grid2X2 },
+    { label: "İstifadəçilər", href: "/admin/users", icon: Users },
+    { label: "Tənzimləmələr", href: "/admin/settings", icon: Settings },
+  ];
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <>
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[60]"
+            onClick={onClose}
+          />
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: -20 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: -20 }}
+            className="fixed top-[15%] left-1/2 -translate-x-1/2 w-full max-w-lg bg-white/95 backdrop-blur-xl rounded-2xl shadow-2xl z-[70] overflow-hidden border border-slate-200/80"
+          >
+            <div className="flex items-center gap-3 px-4 py-3 border-b border-slate-100">
+              <Search className="w-5 h-5 text-slate-400" />
+              <input
+                ref={inputRef}
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Səhifə, sifariş, məhsul axtar..."
+                className="flex-1 text-sm outline-none bg-transparent"
+              />
+              <kbd className="text-[10px] bg-slate-100 px-2 py-1 rounded text-slate-400 border border-ui-line">ESC</kbd>
+            </div>
+            <div className="p-2 max-h-64 overflow-y-auto">
+              {results.map((item, i) => (
+                <Link
+                  key={i}
+                  href={item.href}
+                  onClick={onClose}
+                  className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-slate-50 text-sm font-medium transition-colors"
+                >
+                  <item.icon className="w-4 h-4 text-slate-500" />
+                  {item.label}
+                </Link>
+              ))}
+            </div>
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
+  );
+}
+
+// ============================================================
 // TopHeader Component
 // ============================================================
 function TopHeader({ onMenuClick, onSearchTrigger }: { onMenuClick: () => void; onSearchTrigger: () => void }) {
@@ -353,15 +445,15 @@ function TopHeader({ onMenuClick, onSearchTrigger }: { onMenuClick: () => void; 
   }));
 
   return (
-    <header className="h-[60px] bg-white border-b border-slate-200 flex items-center justify-between px-4 lg:px-5 flex-shrink-0 z-30">
+    <header className="h-[60px] bg-white/80 backdrop-blur-md border-b border-slate-200/60 flex items-center justify-between px-4 lg:px-5 flex-shrink-0 z-30">
       <div className="flex items-center gap-3">
-        <button
+        <motion.button
+          whileTap={{ scale: 0.95 }}
           onClick={onMenuClick}
           className="lg:hidden w-9 h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center hover:bg-slate-200"
         >
           <Menu className="w-[18px] h-[18px]" />
-        </button>
-
+        </motion.button>
         <div className="hidden md:flex items-center gap-1.5 text-[12px]">
           <Link href="/admin/dashboard" className="text-slate-400 hover:text-slate-600 flex items-center gap-1">
             <Home className="w-3.5 h-3.5" />
@@ -380,26 +472,27 @@ function TopHeader({ onMenuClick, onSearchTrigger }: { onMenuClick: () => void; 
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-2">
         <div className="hidden xl:flex flex-col items-end mr-2">
           <span className="text-[12px] font-mono font-semibold text-slate-800 tabular-nums">{time}</span>
           <span className="text-[10px] text-slate-400 capitalize">{date}</span>
         </div>
 
-        <button
+        <motion.button
+          whileTap={{ scale: 0.95 }}
           onClick={onSearchTrigger}
-          className="flex items-center gap-2 pl-3 pr-2 h-9 rounded-xl bg-slate-100 border border-transparent text-slate-400 hover:text-slate-700 text-[12px] w-36 md:w-48"
+          className="flex items-center gap-2 pl-3 pr-2 h-9 rounded-xl bg-slate-100/80 border border-transparent text-slate-400 hover:text-slate-700 text-[12px] w-36 md:w-48"
         >
           <Search className="w-3.5 h-3.5 flex-shrink-0" />
           <span className="flex-1 text-left">Axtarış...</span>
-          <kbd className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-white border border-slate-200 rounded text-[9px] font-mono text-slate-400 shadow-sm">
+          <kbd className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-ui-surface border border-ui-line rounded text-[9px] font-mono text-slate-400 shadow-ui">
             <Command className="w-2.5 h-2.5" />K
           </kbd>
-        </button>
+        </motion.button>
 
-        {/* Notification Bell */}
         <div className="relative" ref={notifRef}>
-          <button
+          <motion.button
+            whileTap={{ scale: 0.9 }}
             onClick={() => setNotifOpen((o) => !o)}
             className="relative w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors"
           >
@@ -409,11 +502,11 @@ function TopHeader({ onMenuClick, onSearchTrigger }: { onMenuClick: () => void; 
                 <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-emerald-500 rounded-full border-2 border-white animate-ping" />
                 <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-emerald-500 rounded-full border-2 border-white" />
                 <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] rounded-full bg-emerald-500 text-white text-[10px] font-bold flex items-center justify-center px-1 border-2 border-white">
-                  {unreadCount > 99 ? '99+' : unreadCount}
+                  {unreadCount > 99 ? "99+" : unreadCount}
                 </span>
               </>
             )}
-          </button>
+          </motion.button>
           <AnimatePresence>
             {notifOpen && <NotificationsPanel onClose={() => setNotifOpen(false)} />}
           </AnimatePresence>
@@ -424,9 +517,14 @@ function TopHeader({ onMenuClick, onSearchTrigger }: { onMenuClick: () => void; 
 }
 
 // ============================================================
-// Sidebar Component – Dinamik saylar ilə
+// Sidebar Component
 // ============================================================
-function Sidebar({ open, onClose, collapsed, toggleCollapse }: {
+function Sidebar({
+  open,
+  onClose,
+  collapsed,
+  toggleCollapse,
+}: {
   open: boolean;
   onClose: () => void;
   collapsed: boolean;
@@ -435,6 +533,7 @@ function Sidebar({ open, onClose, collapsed, toggleCollapse }: {
   const pathname = usePathname();
   const { user, logout } = useAdminAuth();
   const [loggingOut, setLoggingOut] = useState(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const counts = useNavigationCounts();
 
   const isActive = useCallback(
@@ -444,8 +543,15 @@ function Sidebar({ open, onClose, collapsed, toggleCollapse }: {
 
   const handleLogout = async () => {
     setLoggingOut(true);
-    await logout();
-    setLoggingOut(false);
+    try {
+      await logout();
+    } catch (err) {
+      console.error("Logout error:", err);
+      window.location.href = "/admin/login";
+    } finally {
+      setLoggingOut(false);
+      setShowLogoutConfirm(false);
+    }
   };
 
   return (
@@ -466,11 +572,10 @@ function Sidebar({ open, onClose, collapsed, toggleCollapse }: {
         initial={false}
         animate={{ width: collapsed ? 68 : 264 }}
         transition={{ duration: 0.22, ease: [0.4, 0, 0.2, 1] }}
-        className={`fixed top-0 left-0 h-screen z-50 flex flex-col bg-white border-r border-slate-200 shadow-2xl lg:relative lg:translate-x-0 ${
+        className={`fixed top-0 left-0 h-screen z-50 flex flex-col bg-white/95 backdrop-blur-xl border-r border-slate-200/60 shadow-2xl lg:relative lg:translate-x-0 ${
           open ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         }`}
       >
-        {/* Logo */}
         <div className="h-[60px] flex items-center justify-between px-3 border-b border-slate-100 flex-shrink-0">
           {!collapsed ? (
             <Link href="/admin/dashboard" className="flex items-center gap-2.5 min-w-0">
@@ -481,7 +586,7 @@ function Sidebar({ open, onClose, collapsed, toggleCollapse }: {
                 <div className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-emerald-400 rounded-full border-2 border-white" />
               </div>
               <div className="min-w-0">
-                <p className="text-[13px] font-bold text-slate-800 tracking-tight leading-none">Organik Gədəbəy</p>
+                <p className="text-[13px] font-bold text-slate-800 tracking-tight leading-none">Yaylaq</p>
                 <p className="text-[9px] text-emerald-500 font-semibold uppercase tracking-[0.15em] mt-0.5">Admin Panel</p>
               </div>
             </Link>
@@ -508,7 +613,6 @@ function Sidebar({ open, onClose, collapsed, toggleCollapse }: {
           </div>
         </div>
 
-        {/* Navigation */}
         <nav className="flex-1 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-1 scrollbar-none">
           {navGroups.map((group, gIdx) => (
             <div key={gIdx}>
@@ -520,7 +624,7 @@ function Sidebar({ open, onClose, collapsed, toggleCollapse }: {
               {collapsed && <div className="h-px bg-slate-100 mx-1 my-2" />}
 
               <ul className="space-y-0.5">
-                {group.items.map((item: any, idx: number) => {
+                {group.items.map((item: GroupedNavItem, idx: number) => {
                   const active = isActive(item.href ?? "");
                   const badgeValue = item.badgeKey ? counts[item.badgeKey] : undefined;
                   return (
@@ -533,39 +637,25 @@ function Sidebar({ open, onClose, collapsed, toggleCollapse }: {
                           "flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium transition-all duration-150 relative group",
                           collapsed ? "justify-center" : "",
                           active
-                            ? "text-emerald-500 bg-gradient-to-r from-emerald-500/[0.12] to-teal-500/[0.06]"
+                            ? "text-emerald-600 bg-emerald-50/80 font-semibold"
                             : "text-slate-600 hover:text-slate-900 hover:bg-slate-50",
                         ].join(" ")}
                       >
                         {active && (
-                          <motion.div
-                            layoutId="activeNav"
-                            className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-4 bg-emerald-500 rounded-full"
-                          />
+                          <div className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-4 bg-emerald-500 rounded-full" />
                         )}
-                        <span className={`w-4 h-4 flex-shrink-0 ${active ? "text-emerald-500" : "text-slate-400"}`}>
+                        <span className={`w-4 h-4 flex-shrink-0 ${active ? "text-emerald-600" : "text-slate-400"}`}>
                           {item.icon}
                         </span>
                         {!collapsed && (
                           <>
                             <span className="flex-1 truncate">{item.label}</span>
                             {badgeValue !== undefined && badgeValue > 0 && (
-                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-600 min-w-[18px] text-center">
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-500 text-white min-w-[18px] text-center">
                                 {badgeValue}
                               </span>
                             )}
                           </>
-                        )}
-                        {collapsed && (
-                          <div className="absolute left-full ml-3 px-2.5 py-1.5 bg-white border border-slate-200 text-slate-800 text-xs font-medium rounded-lg opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity shadow-xl z-[60] whitespace-nowrap">
-                            {item.label}
-                            {badgeValue !== undefined && badgeValue > 0 && (
-                              <span className="ml-2 bg-emerald-500/20 text-emerald-600 px-1.5 py-0.5 rounded-full text-[9px]">
-                                {badgeValue}
-                              </span>
-                            )}
-                            <div className="absolute right-full top-1/2 -translate-y-1/2 border-4 border-transparent border-r-white" />
-                          </div>
                         )}
                       </Link>
                     </li>
@@ -576,20 +666,18 @@ function Sidebar({ open, onClose, collapsed, toggleCollapse }: {
           ))}
         </nav>
 
-        {/* User panel */}
-        <div className="flex-shrink-0 p-2 border-t border-slate-100 bg-slate-50">
+        <div className="flex-shrink-0 p-2 border-t border-slate-100 bg-slate-50/60">
           {!collapsed ? (
-            <div className="bg-white border border-slate-200 rounded-xl p-2.5 mb-2">
+            <div className="bg-ui-surface border border-slate-200/80 rounded-ui-sm p-2.5 mb-2 shadow-ui">
               <div className="flex items-center gap-2.5">
-                <div className="relative flex-shrink-0">
-                  <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center text-white text-[11px] font-black">
-                    {user?.firstName ? user.firstName.slice(0, 2).toUpperCase() : "AD"}
-                  </div>
-                  <div className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-emerald-400 rounded-full border-2 border-white" />
+                <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center text-white text-[11px] font-black">
+                  {user?.firstName ? user.firstName.slice(0, 2).toUpperCase() : "AD"}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-[12px] font-semibold text-slate-800 truncate">{user?.firstName ? `${user.firstName} ${user.lastName ?? ''}` : "Admin"}</p>
-                  <p className="text-[10px] text-emerald-600 font-medium truncate">{user?.email ?? ""}</p>
+                  <p className="text-[12px] font-semibold text-slate-800 truncate">
+                    {user?.firstName ? `${user.firstName} ${user.lastName ?? ""}` : "Admin"}
+                  </p>
+                  <p className="text-[10px] text-emerald-600 font-medium truncate">{ROLE_LABELS[user?.role ?? ""] ?? user?.role}</p>
                 </div>
                 <Link href="/admin/settings" className="w-6 h-6 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-600">
                   <Settings className="w-3.5 h-3.5" />
@@ -605,7 +693,7 @@ function Sidebar({ open, onClose, collapsed, toggleCollapse }: {
           )}
 
           <button
-            onClick={handleLogout}
+            onClick={() => setShowLogoutConfirm(true)}
             disabled={loggingOut}
             className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[12px] font-medium transition-all text-slate-500 hover:text-red-500 hover:bg-red-50 ${
               collapsed ? "justify-center" : ""
@@ -614,6 +702,31 @@ function Sidebar({ open, onClose, collapsed, toggleCollapse }: {
             <LogOut className={`w-3.5 h-3.5 flex-shrink-0 ${loggingOut ? "animate-spin" : ""}`} />
             {!collapsed && <span>{loggingOut ? "Çıxılır..." : "Sistemdən Çıx"}</span>}
           </button>
+
+          <AnimatePresence>
+            {showLogoutConfirm && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center"
+                onClick={() => setShowLogoutConfirm(false)}
+              >
+                <div className="bg-ui-surface p-6 rounded-ui shadow-xl max-w-sm mx-4" onClick={(e) => e.stopPropagation()}>
+                  <h3 className="text-lg font-bold">Çıxış etmək istəyirsiniz?</h3>
+                  <p className="text-sm text-slate-500 mt-2">Mövcud admin sessiyası sonlandırılacaq.</p>
+                  <div className="flex gap-3 mt-6 justify-end">
+                    <button onClick={() => setShowLogoutConfirm(false)} className="px-4 py-2 rounded-lg text-sm font-medium hover:bg-slate-100">
+                      Ləğv et
+                    </button>
+                    <button onClick={handleLogout} className="px-4 py-2 rounded-lg bg-red-500 text-white text-sm font-medium hover:bg-red-600">
+                      Çıxış
+                    </button>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </motion.aside>
     </>
@@ -621,7 +734,7 @@ function Sidebar({ open, onClose, collapsed, toggleCollapse }: {
 }
 
 // ============================================================
-// Mobile Bottom Nav (da tünd rejim silindi)
+// Mobile Bottom Nav
 // ============================================================
 function MobileBottomNav() {
   const pathname = usePathname();
@@ -635,19 +748,36 @@ function MobileBottomNav() {
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
 
   return (
-    <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-slate-200 safe-area-pb">
-      <div className="flex items-center justify-around px-2 py-2">
-        {links.map(l => {
+    <nav
+      className="admin-safe-bottom lg:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200/70 bg-white/92 backdrop-blur-xl"
+      style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
+      aria-label="Mobil naviqasiya"
+    >
+      <div className="flex items-stretch justify-around px-1 pt-1.5">
+        {links.map((l) => {
           const active = isActive(l.href);
           return (
             <Link
               key={l.href}
               href={l.href}
-              className={`flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-xl transition-all ${active ? "text-emerald-500" : "text-slate-400"}`}
+              aria-current={active ? "page" : undefined}
+              className={`relative flex min-h-[52px] min-w-[56px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1.5 transition-all duration-150 active:scale-95 ${
+                active
+                  ? "text-emerald-700"
+                  : "text-slate-400 hover:text-slate-600"
+              }`}
             >
-              <l.icon className="w-5 h-5" />
-              <span className="text-[9px] font-medium">{l.label}</span>
-              {active && <div className="w-1 h-1 bg-emerald-500 rounded-full" />}
+              {active && (
+                <motion.span
+                  layoutId="admin-mobile-nav-dot"
+                  className="absolute -top-1.5 h-1 w-8 rounded-full bg-emerald-600"
+                  transition={{ type: "spring", stiffness: 500, damping: 32 }}
+                />
+              )}
+              <l.icon className={`h-[22px] w-[22px] transition-transform ${active ? "scale-110" : ""}`} strokeWidth={active ? 2.4 : 2} />
+              <span className={`text-[10px] leading-none ${active ? "font-bold" : "font-medium"}`}>
+                {l.label}
+              </span>
             </Link>
           );
         })}
@@ -656,9 +786,20 @@ function MobileBottomNav() {
   );
 }
 
-// ============================================================
-// Clock Hook
-// ============================================================
+// Scroll progress — nazik gradient zolaq səhifə yuxarısında
+function ScrollProgress({ container }: { container: RefObject<HTMLElement | null> }) {
+  const { scrollYProgress } = useScroll({ container });
+  const scaleX = useSpring(scrollYProgress, { stiffness: 140, damping: 26, mass: 0.4 });
+  return (
+    <motion.div
+      className="admin-scroll-progress"
+      style={{ scaleX }}
+      data-visible="true"
+      aria-hidden="true"
+    />
+  );
+}
+
 function useClock() {
   const [time, setTime] = useState("");
   const [date, setDate] = useState("");
@@ -675,58 +816,45 @@ function useClock() {
   return { time, date };
 }
 
-// ============================================================
-// Loading Screen
-// ============================================================
 function LoadingScreen() {
   return (
     <div className="fixed inset-0 bg-white flex items-center justify-center z-[200]">
       <div className="flex flex-col items-center gap-5">
-        <div className="relative">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center shadow-2xl shadow-emerald-500/30">
-            <Leaf className="w-7 h-7 text-white" />
-          </div>
-          <div className="absolute inset-0 rounded-2xl bg-emerald-500/20 blur-xl scale-150 animate-pulse" />
+        <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center shadow-xl animate-pulse">
+          <Leaf className="w-7 h-7 text-white" />
         </div>
-        <div className="text-center space-y-2">
-          <p className="text-[11px] font-bold text-slate-400 uppercase tracking-[0.2em]">Organik Gədəbəy</p>
-          <div className="flex gap-1 justify-center">
-            {[0, 1, 2].map(i => (
-              <motion.div
-                key={i}
-                className="w-1.5 h-1.5 bg-emerald-500 rounded-full"
-                animate={{ scale: [1, 1.5, 1], opacity: [0.5, 1, 0.5] }}
-                transition={{ duration: 1, delay: i * 0.2, repeat: Infinity }}
-              />
-            ))}
-          </div>
-        </div>
+        <p className="text-[11px] font-bold text-slate-400 uppercase tracking-[0.2em]">Yaylaq Admin</p>
       </div>
     </div>
   );
 }
 
 // ============================================================
-// Main Export – NotificationProvider ilə sarınmış
+// Qorunan Panel Layout (Yalnız daxil olmuş adminlər üçün)
 // ============================================================
-export default function AdminClientLayout({ children }: { children: React.ReactNode }) {
+function ProtectedAdminLayout({ children }: { children: React.ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const { loading } = useAdminAuth();
+  const mainRef = useRef<HTMLElement | null>(null);
+  const { user, loading, error, status, refetch, logout } = useAdminAuth();
+  const router = useRouter();
   const pathname = usePathname();
 
-  useEffect(() => { setSidebarOpen(false); }, [pathname]);
+  useEffect(() => {
+    setSidebarOpen(false);
+  }, [pathname]);
 
   useEffect(() => {
-    const saved = localStorage.getItem("admin_sidebar_collapsed");
-    if (saved !== null) setCollapsed(saved === "true");
+    try {
+      if (localStorage.getItem("admin_sidebar_collapsed") === "true") setCollapsed(true);
+    } catch { /* Storage may be unavailable in private browsing. */ }
   }, []);
 
   const toggleCollapse = useCallback(() => {
-    setCollapsed(c => {
+    setCollapsed((c) => {
       const next = !c;
-      localStorage.setItem("admin_sidebar_collapsed", String(next));
+      try { localStorage.setItem("admin_sidebar_collapsed", String(next)); } catch { /* The toggle still works for this visit. */ }
       return next;
     });
   }, []);
@@ -735,32 +863,87 @@ export default function AdminClientLayout({ children }: { children: React.ReactN
     const handler = (e: KeyboardEvent) => {
       if ((e.key === "k" || e.key === "K") && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
-        setSearchOpen(o => !o);
+        setSearchOpen((o) => !o);
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
-  if (loading) return <LoadingScreen />;
+  useEffect(() => {
+    if (!loading && !user && (status === 401 || status === 403)) {
+      router.replace(`/admin/login?next=${encodeURIComponent(pathname)}`);
+    }
+  }, [loading, user, status, pathname, router]);
+
+  useEffect(() => {
+    if (user?.role === 'SELLER' && !sellerCanOpen(pathname)) router.replace(SELLER_HOME);
+  }, [user?.role, pathname, router]);
+
+  if (loading || (!user && (status === 401 || status === 403))) return <LoadingScreen />;
+  if (!user) return (
+    <div role="alert" className="mx-auto my-20 max-w-md rounded-ui border border-ui-line bg-ui-surface p-8 text-center">
+      <h1 className="text-xl font-semibold">Panelə bağlantı qurulmadı</h1>
+      <p className="mt-3 text-sm text-slate-600">{error || 'Bir qədər sonra yenidən cəhd edin.'}</p>
+      <button type="button" onClick={() => void refetch()} className="mt-6 rounded-xl bg-emerald-700 px-5 py-3 text-sm font-semibold text-white">Yenidən yoxla</button>
+    </div>
+  );
+
+  if (user.role === 'SELLER') {
+    if (!sellerCanOpen(pathname)) return <LoadingScreen />;
+    return (
+      <div className="min-h-screen bg-slate-50">
+        <header className="border-b border-emerald-900 bg-emerald-950 px-4 py-4 text-white sm:px-8">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
+            <div><p className="text-xs font-semibold text-emerald-200">Yaylaq · Satıcı</p><strong>{user.name || user.email}</strong></div>
+            <nav className="flex flex-wrap items-center gap-2 text-sm" aria-label="Satıcı əməliyyatları">
+              <Link href={SELLER_HOME} aria-current={pathname === SELLER_HOME ? 'page' : undefined} className="rounded-lg bg-white/10 px-3 py-2 aria-[current=page]:bg-white aria-[current=page]:text-emerald-950">Satış qeydiyyatı</Link>
+              <Link href="/admin/whatsapp/inbox" aria-current={pathname === '/admin/whatsapp/inbox' ? 'page' : undefined} className="rounded-lg bg-white/10 px-3 py-2 aria-[current=page]:bg-white aria-[current=page]:text-emerald-950">WhatsApp</Link>
+              <button type="button" onClick={() => void logout().catch(() => router.replace('/admin/login'))} className="px-3 py-2">Çıxış</button>
+            </nav>
+          </div>
+        </header>
+        <main className="mx-auto max-w-7xl p-4 sm:p-6">{children}</main>
+      </div>
+    );
+  }
 
   return (
-    <NotificationProvider>
-      <div className="flex h-screen bg-slate-50 text-slate-900 overflow-hidden antialiased">
+    <NotificationProvider key={user.id} userId={user.id}>
+      <div className="admin-root flex h-screen bg-ui-tint text-ui-ink overflow-hidden antialiased">
         <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} collapsed={collapsed} toggleCollapse={toggleCollapse} />
 
         <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
           <TopHeader onMenuClick={() => setSidebarOpen(true)} onSearchTrigger={() => setSearchOpen(true)} />
 
-          <main className="flex-1 overflow-y-auto bg-slate-50 pb-16 lg:pb-0">
-            <div className="p-4 md:p-6 max-w-[1600px] mx-auto w-full min-h-full">
+          <main ref={mainRef} className="flex-1 overflow-y-auto bg-ui-tint pb-20 lg:pb-0">
+            <PageContent as="div" layout="workspace" className="min-h-full">
               {children}
-            </div>
+            </PageContent>
           </main>
         </div>
 
         <MobileBottomNav />
+        <ScrollProgress container={mainRef} />
+        <SearchOverlay open={searchOpen} onClose={() => setSearchOpen(false)} />
       </div>
     </NotificationProvider>
   );
+}
+
+// ============================================================
+// Main Root Export
+// ============================================================
+export default function AdminClientLayout({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+
+  // Login səhifəsini tam zəmanətlə müəyyən edirik
+  const isLoginPage = pathname === "/admin/login" || pathname?.startsWith("/admin/login");
+
+  // Əgər login səhifəsidirsə, sidebar və digər panel komponentləri qətiyyən render olmur
+  if (isLoginPage) {
+    return <div className="min-h-screen bg-slate-950">{children}</div>;
+  }
+
+  return <ProtectedAdminLayout>{children}</ProtectedAdminLayout>;
 }

@@ -61,7 +61,7 @@ export interface User {
   phone?: string;
   firstName: string;
   lastName: string;
-  role: 'CUSTOMER' | 'COURIER' | 'WAREHOUSE_STAFF' | 'MANAGER' | 'ADMIN' | 'SUPERADMIN';
+  role: 'CUSTOMER' | 'COURIER' | 'WAREHOUSE_STAFF' | 'SELLER' | 'MANAGER' | 'ADMIN' | 'SUPERADMIN';
   avatarUrl?: string;
   isEmailVerified: boolean;
   isPhoneVerified: boolean;

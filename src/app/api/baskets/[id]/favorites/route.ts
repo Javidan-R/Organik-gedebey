@@ -6,17 +6,18 @@ import { db } from '@/lib/db'
 import { baskets, basketFavorites } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { requireAuth, AuthError } from '@/lib/auth'
+import { logger } from '@/lib/logger';
 
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await requireAuth(request, ['CUSTOMER', 'ADMIN', 'MANAGER', 'SUPERADMIN'])
     
     // Check if basket exists
     const basket = await db.query.baskets.findFirst({
-      where: eq(baskets.id, params.id),
+      where: eq(baskets.id, (await params).id),
     })
  
     if (!basket) {
@@ -27,7 +28,7 @@ export async function POST(
     const existing = await db.query.basketFavorites.findFirst({
       where: and(
         eq(basketFavorites.userId, session.user.id),
-        eq(basketFavorites.basketId, params.id)
+        eq(basketFavorites.basketId, (await params).id)
       ),
     })
 
@@ -38,7 +39,7 @@ export async function POST(
       // Update favorite count
       await db.update(baskets)
         .set({ favoriteCount: (basket.favoriteCount || 0) - 1 })
-        .where(eq(baskets.id, params.id))
+        .where(eq(baskets.id, (await params).id))
 
       return NextResponse.json({ favorited: false })
     }
@@ -46,27 +47,27 @@ export async function POST(
     // Add favorite
     await db.insert(basketFavorites).values({
       userId: session.user.id,
-      basketId: params.id,
+      basketId: (await params).id,
     })
 
     // Update favorite count
     await db.update(baskets)
       .set({ favoriteCount: (basket.favoriteCount || 0) + 1 })
-      .where(eq(baskets.id, params.id))
+      .where(eq(baskets.id, (await params).id))
 
     return NextResponse.json({ favorited: true })
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status })
     }
-    console.error('[baskets/[id]/favorites] error:', error)
+    logger.error('[baskets/[id]/favorites] error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await requireAuth(request, ['CUSTOMER', 'ADMIN', 'MANAGER', 'SUPERADMIN'])
@@ -74,7 +75,7 @@ export async function GET(
     const favorite = await db.query.basketFavorites.findFirst({
       where: and(
         eq(basketFavorites.userId, session.user.id),
-        eq(basketFavorites.basketId, params.id)
+        eq(basketFavorites.basketId, (await params).id)
       ),
     })
 
@@ -83,7 +84,7 @@ export async function GET(
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status })
     }
-    console.error('[baskets/[id]/favorites] error:', error)
+    logger.error('[baskets/[id]/favorites] error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }

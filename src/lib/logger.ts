@@ -8,16 +8,22 @@ export enum LogLevel {
   FATAL = 4,
 }
 
-interface LogContext {
-  [key: string]: any;
-}
-
-interface LogEntry {
-  level: LogLevel;
-  message: string;
-  context?: LogContext;
-  timestamp: string;
-  stack?: string;
+/** Redact credentials and serialize errors before any log transport sees them. */
+export function sanitizeLogContext(value: unknown, seen = new WeakSet<object>(), depth = 0): unknown {
+  if (typeof value === 'string') return value.replace(/(postgres(?:ql)?:\/\/)[^@\s]+@/gi, '$1[REDACTED]@');
+  if (value === null || typeof value !== 'object') return typeof value === 'bigint' ? value.toString() : value;
+  if (depth > 6) return '[Max depth]';
+  if (seen.has(value)) return '[Circular]';
+  seen.add(value);
+  if (value instanceof Error) return {
+    name: value.name, message: sanitizeLogContext(value.message, seen, depth + 1),
+    ...(process.env.NODE_ENV !== 'production' ? { stack: sanitizeLogContext(value.stack, seen, depth + 1) } : {}),
+    ...('code' in value ? { code: value.code } : {}),
+  };
+  if (Array.isArray(value)) return value.map(item => sanitizeLogContext(item, seen, depth + 1));
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key,
+    /password|secret|token|authorization|cookie|database.?url|api.?key/i.test(key) ? '[REDACTED]' : sanitizeLogContext(item, seen, depth + 1),
+  ]));
 }
 
 class Logger {
@@ -34,44 +40,41 @@ class Logger {
     return level >= this.minLevel;
   }
 
-  private format(level: LogLevel, message: string, context?: LogContext): string {
+  private format(level: LogLevel, message: string, context?: unknown): string {
     const levelName = LogLevel[level];
     const timestamp = new Date().toISOString();
     let output = `[${timestamp}] [${levelName}] ${message}`;
-    if (context && Object.keys(context).length > 0) {
+    if (context !== undefined) {
       try {
-        output += ' ' + JSON.stringify(context);
+        output += ' ' + JSON.stringify(sanitizeLogContext(context));
       } catch {
         output += ' [unstringifiable context]';
       }
     }
-    if (context?.error instanceof Error) {
-      output += '\n' + (context.error.stack || context.error.message);
-    }
     return output;
   }
 
-  debug(message: string, context?: LogContext): void {
+  debug(message: string, context?: unknown): void {
     if (!this.shouldLog(LogLevel.DEBUG)) return;
     console.debug(this.format(LogLevel.DEBUG, message, context));
   }
 
-  info(message: string, context?: LogContext): void {
+  info(message: string, context?: unknown): void {
     if (!this.shouldLog(LogLevel.INFO)) return;
     console.info(this.format(LogLevel.INFO, message, context));
   }
 
-  warn(message: string, context?: LogContext): void {
+  warn(message: string, context?: unknown): void {
     if (!this.shouldLog(LogLevel.WARN)) return;
     console.warn(this.format(LogLevel.WARN, message, context));
   }
 
-  error(message: string, context?: LogContext): void {
+  error(message: string, context?: unknown): void {
     if (!this.shouldLog(LogLevel.ERROR)) return;
     console.error(this.format(LogLevel.ERROR, message, context));
   }
 
-  fatal(message: string, context?: LogContext): void {
+  fatal(message: string, context?: unknown): void {
     if (!this.shouldLog(LogLevel.FATAL)) return;
     console.error(this.format(LogLevel.FATAL, message, context));
   }

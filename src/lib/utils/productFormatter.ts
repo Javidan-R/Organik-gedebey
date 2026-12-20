@@ -1,176 +1,276 @@
 // src/lib/utils/productFormatter.ts
+import type { Product, Variant, ProductImage, ProductGrade, ProductStatus, UnitType } from '@/types/products';
 
-/**
- * Məhsul məlumatlarını frontend-in gözlədiyi formata çevirir.
- * Variant: basePrice → price, basePrice silinir
- * Images: altText → alt, altText silinir
- * Tags: { id, productId, tag, createdAt } → string[]
- * 
- * Həmçinin:
- * - Decimal sahələri number-a çevirir
- * - Null dəyərləri undefined-ə çevirir (frontend üçün təhlükəsiz)
- * - Stok məlumatlarını hesablayır
- */
-export function formatProductWithRelations(product: any) {
-  if (!product) return null;
+export function toNumber(val: unknown, fallback = 0): number {
+  if (val === null || val === undefined || val === '') return fallback;
+  const num = typeof val === 'string' ? Number(val.trim().replace(',', '.')) : typeof val === 'number' ? val : NaN;
+  return Number.isFinite(num) ? num : fallback;
+}
 
-  // Decimal → Number çevir
-  const toNumber = (val: any) => {
-    if (val === null || val === undefined) return undefined;
-    const num = typeof val === 'string' ? parseFloat(val) : val;
-    return isNaN(num) ? undefined : num;
-  };
+export function toStringSafe(val: unknown, fallback = ''): string {
+  if (val === null || val === undefined) return fallback;
+  return String(val).trim();
+}
 
-  // Variantları formatla
-  const variants = (product.variants || []).map((v: any) => ({
-    id: v.id,
-    name: v.name,
-    sku: v.sku,
-    price: toNumber(v.basePrice) ?? 0,
-    costPrice: toNumber(v.costPrice),
-    arrivalCost: toNumber(v.arrivalCost),
-    stock: v.stock ?? 0,
-    minStock: v.minStock ?? 10,
-    unit: v.unit ?? 'ədəd',
-    grade: v.grade ?? 'A',
-    batchDate: v.batchDate,
-    isDefault: v.isDefault ?? false,
-    createdAt: v.createdAt,
-    updatedAt: v.updatedAt,
-  }));
+export function toBooleanSafe(val: unknown): boolean {
+  return val === true || val === 'true' || val === 1 || val === '1';
+}
 
-  // Ümumi stok hesabla
-  const totalStock = variants.reduce((sum: number, v: any) => sum + (v.stock || 0), 0);
+export function toIsoDateSafe(val: unknown): string | null {
+  if (typeof val !== 'string' && typeof val !== 'number' && !(val instanceof Date)) return null;
+  const d = new Date(val);
+  return isNaN(d.getTime()) ? null : d.toISOString();
+}
 
-  // İlk variantın qiyməti (əsas qiymət kimi)
-  const defaultVariant = variants.find((v: any) => v.isDefault) || variants[0];
+const knownUnits = new Set<UnitType>(['ədəd', 'kq', 'qram', 'litr', 'ml', 'qutu', 'paket', 'balon', 'meşov']);
+const statuses: ProductStatus[] = [
+  'featured', 'newArrival', 'seasonal', 'organic', 'bestValue', 'limitedEdition',
+  'mustTry', 'ecoFriendly', 'locallySourced', 'upcoming', 'bestSeller', 'flashDeal', 'fresh',
+];
+const statusByTag = new Map(statuses.map(status => [status.toLowerCase(), status]));
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+const records = (value: unknown) => Array.isArray(value) ? value.filter(isRecord) : [];
 
-  // Şəkilləri formatla
-  const images = (product.images || []).map((img: any) => ({
-    id: img.id,
-    url: img.url,
-    alt: img.altText || product.name || 'Məhsul şəkli',
-    displayOrder: img.displayOrder ?? 0,
-  })).sort((a: any, b: any) => (a.displayOrder || 0) - (b.displayOrder || 0));
+function productUnit(value: unknown, fallback: UnitType = 'ədəd'): UnitType {
+  return typeof value === 'string' && knownUnits.has(value as UnitType) ? value as UnitType : fallback;
+}
 
-  // Etiketləri formatla (string array)
-  const tags = (product.tags || []).map((t: any) => t.tag);
+function productGrade(value: unknown): ProductGrade {
+  const grade = toStringSafe(value).toUpperCase();
+  if (grade === 'B' || grade === 'C') return grade;
+  return grade === 'UNSORTED' ? 'Unsorted' : 'A';
+}
 
-  // Rəyləri formatla
-  const reviews = (product.reviews || []).map((r: any) => ({
-    id: r.id,
-    name: r.user?.name || r.name || 'İstifadəçi',
-    rating: r.rating ?? 0,
-    text: r.comment || r.text || '',
-    createdAt: r.createdAt,
-    isApproved: r.isApproved ?? true,
-  })).filter((r: any) => r.isApproved);
+export function formatProductWithRelations(product: unknown): Product | null {
+  if (!isRecord(product)) return null;
 
-  // Kateqoriya məlumatı
-  const category = product.category ? {
-    id: product.category.id,
-    name: product.category.name,
-    slug: product.category.slug,
-  } : null;
+  // 1. Variantlar (Drizzle: productVariants cədvəlindən basePrice oxunur)
+  const rawVariants = records(product.variants);
+  const unit = productUnit(product.unit);
+  const grade = productGrade(product.grade);
+  const category = isRecord(product.category) ? product.category : null;
+  const dateFallback = toIsoDateSafe(product.createdAt) ?? new Date(0).toISOString();
+  const variants: Variant[] = rawVariants.map((v, idx) => {
+    const price = toNumber(v.basePrice ?? v.price, 0);
+    const costPrice = toNumber(v.costPrice, 0);
+    const arrivalCost = toNumber(v.arrivalCost, 0);
+    const varStock = Math.max(0, parseInt(String(v.stock ?? 0), 10) || 0);
+    const varMinStock = Math.max(0, toNumber(v.minStock ?? product.minStock, 10));
+
+    return {
+      id: toStringSafe(v.id, `var-${product.id}-${idx}`),
+      productId: toStringSafe(v.productId || product.id),
+      name: toStringSafe(v.name, `Çeşid ${idx + 1}`),
+      label: toStringSafe(v.label, toStringSafe(v.name, 'Standart')),
+      sku: v.sku ? String(v.sku).trim() : undefined,
+      price,
+      costPrice,
+      arrivalCost,
+      stock: varStock,
+      minStock: varMinStock,
+      weight: toNumber(v.weight),
+      length: toNumber(v.length),
+      dimensions: v.dimensions ? String(v.dimensions).trim() : undefined,
+      batchNumber: v.batchNumber ? String(v.batchNumber).trim() : undefined,
+      batchDate: toIsoDateSafe(v.batchDate) || dateFallback,
+      expiryDate: toIsoDateSafe(v.expiryDate) || undefined,
+      shelfLifeDays: toNumber(v.shelfLifeDays ?? product.shelfLifeDays),
+      unit: productUnit(v.unit, unit),
+      grade: v.grade ? productGrade(v.grade) : grade,
+      isDefault: Boolean(v.isDefault ?? idx === 0),
+      createdAt: toIsoDateSafe(v.createdAt) || dateFallback,
+      updatedAt: toIsoDateSafe(v.updatedAt) || dateFallback,
+    };
+  });
+
+  // 2. Ümumi stok hesabı (products cədvəlində stock sütunu OLMADIĞI ÜÇÜN variantlardan cəmlənir)
+  const calculatedTotalStock = variants.length > 0
+    ? variants.reduce((sum, v) => sum + (v.stock || 0), 0)
+    : Math.max(0, parseInt(String(product.stock ?? product.totalStock ?? 0), 10) || 0);
+
+  // 3. Əsas variant və qiymətlər
+  const defaultVariant = variants.find((v) => v.isDefault) || variants[0];
+  const resolvedBasePrice = defaultVariant
+    ? defaultVariant.price
+    : toNumber(product.basePrice ?? product.price, 0);
+  const resolvedCostPrice = defaultVariant?.costPrice ?? toNumber(product.costPrice, 0);
+
+  // 4. Şəkillər
+  const rawImages = Array.isArray(product.images) ? product.images : [];
+  const images: ProductImage[] = rawImages
+    .map((value: unknown, idx: number): ProductImage | null => {
+      const img = isRecord(value) ? value : undefined;
+      const url = typeof value === 'string' ? value.trim() : toStringSafe(img?.url || img?.src);
+      if (!url || url === 'null' || url === 'undefined') return null;
+      return {
+        id: toStringSafe(img?.id, `img-${product.id}-${idx}`),
+        url,
+        src: url,
+        alt: toStringSafe(img?.altText || img?.alt, toStringSafe(product.name, 'Məhsul şəkli')),
+        displayOrder: toNumber(img?.displayOrder, idx),
+        source: img?.source === 'url' ? 'url' : 'upload',
+      };
+    })
+    .filter((img: ProductImage | null): img is ProductImage => img !== null)
+    .sort((a: ProductImage, b: ProductImage) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
+
+  const primaryImageUrl = images[0]?.url || (typeof product.image === 'string' ? product.image : undefined);
+
+  // 5. Teqlər
+  const rawTags = Array.isArray(product.tags) ? product.tags : [];
+  const tags: string[] = Array.from(
+    new Set(
+      rawTags
+        .map((t: unknown) => {
+          if (typeof t === 'string') return t.trim().toLowerCase();
+          if (isRecord(t) && t.tag) return String(t.tag).trim().toLowerCase();
+          if (isRecord(t) && t.name) return String(t.name).trim().toLowerCase();
+          return '';
+        })
+        .filter((t: string) => t.length > 0)
+    )
+  );
+
+  // 6. Rəylər
+  const rawReviews = records(product.reviews);
+  const reviews = rawReviews
+    .map((r) => ({
+      id: toStringSafe(r.id),
+      productId: toStringSafe(r.productId || product.id),
+      name: toStringSafe(
+        isRecord(r.user) ? [r.user.firstName, r.user.lastName].filter(Boolean).join(' ') : r.name,
+        'Müştəri'
+      ),
+      rating: Math.max(1, Math.min(5, toNumber(r.rating, 5))),
+      text: toStringSafe(r.comment || r.text || ''),
+      approved: toBooleanSafe(r.isApproved ?? r.approved ?? true),
+      createdAt: toIsoDateSafe(r.createdAt) || dateFallback,
+    }))
+    .filter((r: { approved: boolean }) => r.approved);
+
+  const safeArray = (arr: unknown): string[] => (Array.isArray(arr) ? arr.map(String).filter(Boolean) : []);
 
   return {
-    id: product.id,
-    name: product.name,
-    slug: product.slug,
-    description: product.description,
-    shortDescription: product.shortDescription,
-    categoryId: product.categoryId,
-    category,
-    
-    // Qiymət məlumatları
-    price: defaultVariant?.price ?? toNumber(product.basePrice) ?? 0,
-    basePrice: toNumber(product.basePrice) ?? 0,
-    costPrice: toNumber(product.costPrice),
-    
-    // Stok məlumatları
-    stock: totalStock,
-    totalStock,
-    variants,
-    minStock: product.minStock ?? 10,
-    unit: product.unit ?? 'ədəd',
-    grade: product.grade ?? 'A',
-    
-    // Endirim məlumatları
-    discountType: product.discountType,
-    discountValue: toNumber(product.discountValue),
-    discountStart: product.discountStart,
-    discountEnd: product.discountEnd,
-    
-    // Media
-    images,
-    video: product.video,
-    
-    // Etiketlər
-    tags,
-    
-    // Mənşə
-    origin: product.origin,
-    originRegion: product.originRegion,
-    supplier: product.supplier,
-    
-    // Keyfiyyət
-    isOrganic: product.isOrganic ?? false,
-    isGlutenFree: product.isGlutenFree ?? false,
-    isVegan: product.isVegan ?? false,
-    isFeatured: product.isFeatured ?? false,
-    isNewArrival: product.isNewArrival ?? false,
-    isSeasonal: product.isSeasonal ?? false,
-    featured: product.isFeatured ?? false,
-    seasonal: product.isSeasonal ?? false,
-    
-    // Rəylər
-    reviews,
-    averageRating: reviews.length > 0 
-      ? reviews.reduce((sum: number, r: any) => sum + r.rating, 0) / reviews.length 
-      : 0,
-    reviewCount: reviews.length,
-    
-    // SEO
-    metaTitle: product.metaTitle,
-    metaDescription: product.metaDescription,
-    metaKeywords: product.metaKeywords,
-    
-    // Qida dəyəri
-    caloriesPer100g: toNumber(product.caloriesPer100g),
-    proteinPer100g: toNumber(product.proteinPer100g),
-    carbsPer100g: toNumber(product.carbsPer100g),
-    fatPer100g: toNumber(product.fatPer100g),
-    
-    // Saxlanma
+    id: toStringSafe(product.id),
+    name: toStringSafe(product.name),
+    slug: toStringSafe(product.slug),
+    description: toStringSafe(product.description),
+    shortDescription: product.shortDescription ? String(product.shortDescription).trim() : null,
+    categoryId: toStringSafe(product.categoryId),
+    category: category
+      ? {
+          id: toStringSafe(category.id),
+          name: toStringSafe(category.name),
+          slug: toStringSafe(category.slug),
+          description: category.description ? String(category.description) : undefined,
+          image: category.image ? String(category.image) : undefined,
+          archived: toBooleanSafe(category.archived),
+        }
+      : null,
+
+    basePrice: resolvedBasePrice,
+    price: resolvedBasePrice,
+    costPrice: resolvedCostPrice,
+    unit,
+    grade,
+
+    stock: calculatedTotalStock,
+    minStock: toNumber(product.minStock, 10),
+    quantityStep: Math.max(1, toNumber(product.quantityStep, 1)),
     shelfLifeDays: toNumber(product.shelfLifeDays),
-    storageConditions: product.storageConditions,
-    
-    // Status
-    archived: product.archived ?? false,
-    statusTags: product.tags?.map((t: any) => t.tag) || [],
-    
-    // Statistika
-    viewCount: product.viewCount ?? 0,
-    soldCount: product.soldCount ?? 0,
-    createdAt: product.createdAt,
-    updatedAt: product.updatedAt,
+
+    discountType: product.discountType === 'percentage' || product.discountType === 'fixed' ||
+      product.discountType === 'PERCENTAGE' || product.discountType === 'FIXED' ? product.discountType : null,
+    discountValue: toNumber(product.discountValue),
+    discountStart: toIsoDateSafe(product.discountStart),
+    discountEnd: toIsoDateSafe(product.discountEnd),
+
+    images,
+    image: primaryImageUrl,
+    video: product.video ? String(product.video).trim() : undefined,
+
+    tags,
+    statusTags: tags.flatMap(tag => {
+      const status = statusByTag.get(tag);
+      return status ? [status] : [];
+    }),
+    archived: toBooleanSafe(product.archived),
+    isOrganic: toBooleanSafe(product.isOrganic),
+    isGlutenFree: toBooleanSafe(product.isGlutenFree),
+    isVegan: toBooleanSafe(product.isVegan),
+    isFeatured: toBooleanSafe(product.isFeatured ?? product.featured),
+    isNewArrival: toBooleanSafe(product.isNewArrival),
+    isSeasonal: toBooleanSafe(product.isSeasonal ?? product.seasonal),
+    arrivedAt: toIsoDateSafe(product.arrivedAt),
+    freshLabel: product.freshLabel ? String(product.freshLabel).trim() : null,
+    isHot: toBooleanSafe(product.isHot),
+    upcomingTime: product.upcomingTime ? String(product.upcomingTime).trim() : null,
+    flashDealStart: toIsoDateSafe(product.flashDealStart) ?? undefined,
+    flashDealEnd: toIsoDateSafe(product.flashDealEnd) ?? undefined,
+
+    origin: product.origin ? String(product.origin).trim() : 'Azərbaycanda istehsal olunub',
+    originRegion: product.originRegion ? String(product.originRegion).trim() : undefined,
+    supplier: product.supplier ? String(product.supplier).trim() : undefined,
+    storageConditions: typeof product.storageConditions === 'string' && product.storageConditions.trim()
+      ? [product.storageConditions.trim()] : safeArray(product.storageConditions),
+    allergens: safeArray(product.allergens),
+    benefits: safeArray(product.benefits),
+    usageTips: safeArray(product.usageTips),
+    certificates: safeArray(product.certificates),
+
+    variants,
+    reviews,
+    soldCount: toNumber(product.soldCount, 0),
+
+    metaTitle: product.metaTitle ? String(product.metaTitle) : null,
+    metaDescription: product.metaDescription ? String(product.metaDescription) : null,
+    metaKeywords: safeArray(product.metaKeywords),
+
+    nutritionalFacts: [
+      { key: 'calories', value: String(toNumber(product.caloriesPer100g, 0)), unit: 'kkal' },
+      { key: 'protein', value: String(toNumber(product.proteinPer100g, 0)), unit: 'q' },
+      { key: 'carbs', value: String(toNumber(product.carbsPer100g, 0)), unit: 'q' },
+      { key: 'fat', value: String(toNumber(product.fatPer100g, 0)), unit: 'q' },
+    ],
+
+    createdAt: dateFallback,
+    updatedAt: toIsoDateSafe(product.updatedAt) || dateFallback,
   };
 }
 
-/**
- * Bir neçə məhsulu formatla
- */
-export function formatProducts(products: any[]) {
-  return products.map((p) => formatProductWithRelations(p));
+export function formatProducts(products: readonly unknown[]): Product[] {
+  if (!Array.isArray(products)) return [];
+  return products.map(formatProductWithRelations).filter((p): p is Product => p !== null);
 }
 
-/**
- * Stok vəziyyətinə görə məhsulun statusunu qaytarır
- */
-export function getProductStockStatus(product: any): 'in_stock' | 'low_stock' | 'out_of_stock' {
-  const stock = product.totalStock ?? product.stock ?? 0;
-  const minStock = product.minStock ?? 5;
-  if (stock <= 0) return 'out_of_stock';
-  if (stock <= minStock) return 'low_stock';
+export function getProductStockStatus(product: unknown): 'in_stock' | 'low_stock' | 'out_of_stock' {
+  if (!isRecord(product)) return 'out_of_stock';
+  const totalStock = typeof product.totalStock === 'number'
+    ? product.totalStock
+    : typeof product.stock === 'number'
+    ? product.stock
+    : records(product.variants).reduce((sum, variant) => sum + toNumber(variant.stock), 0);
+
+  const minStock = typeof product.minStock === 'number' ? product.minStock : 5;
+
+  if (totalStock <= 0) return 'out_of_stock';
+  if (totalStock <= minStock) return 'low_stock';
   return 'in_stock';
+}
+/** Public DTO boundary shared by SSR and API; no accounting fields cross it. */
+export function formatPublicProduct(product: unknown): Product | null {
+  const formatted = formatProductWithRelations(product);
+  if (!formatted) return null;
+  delete formatted.costPrice;
+  delete formatted.supplier;
+  for (const variant of formatted.variants ?? []) {
+    delete variant.costPrice;
+    delete variant.arrivalCost;
+    delete variant.sku;
+  }
+  return formatted;
+}
+export function formatPublicProducts(products: unknown[]): Product[] {
+  return products.map(formatPublicProduct).filter((product): product is Product => product !== null);
 }

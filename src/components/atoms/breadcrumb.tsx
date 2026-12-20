@@ -3,7 +3,7 @@
 'use client';
 
 import Link from 'next/link';
-import { motion } from 'framer-motion';
+import { motion } from '@/lib/motion';
 import { ChevronRight, Home } from 'lucide-react';
 import type { Category } from '@/types/category';
 import { cn } from '@/lib/utils/cn';
@@ -79,7 +79,7 @@ export function generateCategoryBreadcrumbs(
 
   return path.map((cat, index) => ({
     label: cat.name,
-    href: `/category/${cat.slug}`,
+    href: `/categories/${cat.slug}`,
     isCurrent: index === path.length - 1,
   }));
 }

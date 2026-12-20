@@ -1,23 +1,28 @@
 // src/app/api/admin/categories/batch/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAuth, AuthError } from '@/lib/auth-helpers';
+import { requireAuth, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { categories } from '@/lib/db/schema';
 import { eq, inArray } from 'drizzle-orm';
 import { logger } from '@/lib/logger';
+import { requireCsrf } from '@/lib/csrf';
 import { z } from 'zod';
 
 const batchSchema = z.object({
-  ids: z.array(z.string().uuid()).min(1),
+  ids: z.array(z.string().uuid()).min(1).max(100),
   action: z.enum(['archive', 'unarchive', 'activate', 'deactivate', 'delete']),
 });
 
 export async function POST(request: NextRequest) {
   try {
-    const { user } = await requireAuth(request, ['ADMIN', 'SUPERADMIN']);
-    const body = await request.json();
+    const { user } = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
+    await requireCsrf(request);
+    const body = await request.json().catch(() => null);
     const { ids, action } = batchSchema.parse(body);
+    if (action === 'delete' && !['ADMIN', 'SUPERADMIN'].includes(user.role)) {
+      return NextResponse.json({ error: 'Silmək üçün administrator icazəsi tələb olunur' }, { status: 403 });
+    }
 
     let result;
 

@@ -1,0 +1,82 @@
+.category-tile {
+  position:relative;
+  isolation:isolate;
+  display:grid;
+  align-items:end;
+  width:100%;
+  min-height:clamp(160px,20vw,265px);
+  height:100%;
+  overflow:hidden;
+  border:1px solid #a48a5b;
+  border-radius:1.15rem 1.15rem .25rem .25rem;
+  background:#20392c;
+  color:#fff4db;
+  text-align:start;
+  transition:box-shadow .35s,border-color .3s,translate .35s;
+}
+.category-tile-photo,.category-tile-photo::after{position:absolute;inset:0}
+.category-tile-photo{z-index:-1;overflow:hidden}
+.category-tile-photo img{object-fit:cover;transition:transform .85s cubic-bezier(.18,.72,.28,1)}
+.category-tile-photo::after{content:"";background:linear-gradient(0deg,#12271bf9 2%,#162c2099 36%,transparent 85%)}
+.category-tile-caption{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:.45rem;margin:.7rem;padding-top:.55rem;border-top:1px solid #f1d5a676}
+.category-tile-caption strong{display:block;font:600 clamp(1rem,2vw,1.65rem)/1.08 Georgia,serif;overflow-wrap:anywhere}
+.category-tile-caption small{display:block;margin-top:.3rem;color:#ead5a9;font-size:.72rem}
+.category-tile-caption .category-tile-description{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:#f1e6cf}
+.category-tile-arrow{display:grid;place-items:center;width:1.9rem;height:1.9rem;border:1px solid #e8cc9499;border-radius:50%;transition:background .3s,color .3s,rotate .35s}
+.category-tile:is(:focus-visible,[aria-pressed=true]){outline:2px solid #dbb877;outline-offset:2px}
+@media(hover:hover){
+  .category-tile:hover{translate:0 -3px;box-shadow:0 13px 24px #172d2340;border-color:#d2b577}
+}
+.category-tile:is(:hover,:focus-visible) img{transform:scale(1.09)}
+.category-tile:is(:hover,:focus-visible,[aria-pressed=true]) .category-tile-arrow{background:#f2dfb7;color:#264332;rotate:10deg}
+@media(max-width:480px){.category-tile-caption{margin:.5rem}.category-tile-arrow{width:1.55rem;height:1.55rem}.category-tile-arrow svg{width:14px}}
+@media(prefers-reduced-motion:reduce){.category-tile,.category-tile *{transition:none!important;transform:none!important;translate:none!important;rotate:none!important}}
+
+/* ═══ PREMIUM CATEGORY TILE ═══ */
+.category-tile{
+  border-radius:1.5rem 1.5rem 1.5rem .35rem;
+  border-color:#b39b6d;
+  background:linear-gradient(165deg,#22392c,#1a2d22);
+  box-shadow:0 8px 26px #172d231f, inset 0 1px 0 #ffffff14;
+  transition:transform .45s cubic-bezier(.2,.8,.2,1),box-shadow .45s,border-color .3s;
+}
+.category-tile-photo::after{
+  background:
+    radial-gradient(ellipse 80% 45% at 50% 100%, #0f1f14cc 0%, transparent 70%),
+    linear-gradient(180deg, transparent 30%, #101d13b8 78%, #0d1a10f2 100%);
+}
+.category-tile-photo img{filter:saturate(.92) sepia(.08) contrast(1.03);transition:transform .9s cubic-bezier(.18,.72,.28,1),filter .5s}
+.category-tile:hover .category-tile-photo img,.category-tile:focus-visible .category-tile-photo img{filter:saturate(1.1) sepia(.04) contrast(1.05)}
+.category-tile-count{
+  position:absolute;top:.7rem;left:.7rem;z-index:2;
+  padding:.32rem .7rem;border-radius:99px;
+  background:#fff8e6dd;color:#5c4a1e;
+  font-size:.62rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;
+  border:1px solid #d9c58b;backdrop-filter:blur(6px);
+  box-shadow:0 4px 12px #00000022;
+}
+.category-tile-caption{
+  margin:.85rem .95rem .95rem;padding-top:.7rem;
+  border-top:1px dashed #f1d5a64d;
+}
+.category-tile-caption strong{font-size:clamp(1.05rem,1.9vw,1.5rem);letter-spacing:-.01em}
+.category-tile-caption .category-tile-description{color:#e9dcbd;line-height:1.45}
+.category-tile-arrow{
+  width:2.1rem;height:2.1rem;border-radius:.9rem .2rem .9rem .2rem;
+  background:#ffffff0d;border-color:#e8cc9466;
+  transition:background .3s,color .3s,transform .35s cubic-bezier(.2,.8,.2,1);
+}
+@media(hover:hover){
+  .category-tile:hover{
+    transform:translateY(-6px) rotate(-.5deg);
+    box-shadow:0 24px 46px #172d234f, inset 0 1px 0 #ffffff1f;
+    border-color:#d2b577;
+  }
+}
+.category-tile:is(:hover,:focus-visible,[aria-pressed=true]) .category-tile-arrow{
+  background:#f2dfb7;color:#264332;transform:translate(2px,-2px) rotate(8deg);
+}
+@media(max-width:480px){
+  .category-tile{border-radius:1.2rem 1.2rem 1.2rem .3rem}
+  .category-tile-count{top:.5rem;left:.5rem;font-size:.56rem;padding:.28rem .55rem}
+}

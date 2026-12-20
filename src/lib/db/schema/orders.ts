@@ -1,6 +1,5 @@
-// ============================================================
+import { isNotNull } from 'drizzle-orm';
 // src/lib/db/schema/orders.ts
-// ============================================================
 
 import {
   pgTable,
@@ -12,13 +11,23 @@ import {
   integer,
   index,
   uniqueIndex,
+  time,
 } from 'drizzle-orm/pg-core';
 import { users } from './users';
 import { addresses } from './users';
 import { products } from './products';
 import { productVariants } from './products';
 import { baskets, basketVariants } from './baskets';
-import { orderStatusEnum, paymentStatusEnum, paymentMethodEnum, deliveryStatusEnum } from './enums';
+import {
+  orderStatusEnum,
+  paymentStatusEnum,
+  paymentMethodEnum,
+  deliveryStatusEnum,
+  pickupStatusEnum,
+} from './enums';
+import { pickupSlots } from './pickup-slots';
+
+// ─── TABLES ────────────────────────────────────────────────────────────────
 
 export const orders = pgTable(
   'orders',
@@ -40,7 +49,8 @@ export const orders = pgTable(
     couponDiscount: decimal('coupon_discount', { precision: 10, scale: 2 }).default('0'),
     status: orderStatusEnum('status').default('PENDING').notNull(),
     paymentStatus: paymentStatusEnum('payment_status').default('UNPAID').notNull(),
-    paymentMethod: paymentMethodEnum('payment_method'),
+    paymentMethod: paymentMethodEnum('payment_method').notNull(),
+    whatsappHandoffAt: timestamp('whatsapp_handoff_at'),
     deliveryDate: timestamp('delivery_date'),
     deliveryTimeSlot: varchar('delivery_time_slot', { length: 50 }),
     courierId: uuid('courier_id').references(() => users.id),
@@ -57,14 +67,28 @@ export const orders = pgTable(
     deliveredAt: timestamp('delivered_at'),
     cancelledAt: timestamp('cancelled_at'),
     rating: integer('rating'),
+    // --- PICKUP SAHƏLƏRİ ---
+    pickupDate: timestamp('pickup_date'),
+    pickupTime: time('pickup_time'),
+    pickupTimeSlot: varchar('pickup_time_slot', { length: 50 }),
+    pickupSlotId: uuid('pickup_slot_id').references(() => pickupSlots.id, { onDelete: 'set null' }),
+    estimatedReadyAt: timestamp('estimated_ready_at'),
+    pickupStatus: pickupStatusEnum('pickup_status').default('PENDING'),
+    // ---
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (table) => ({
+    whatsappHandoffIdx: index('orders_whatsapp_handoff_idx').on(table.whatsappHandoffAt.desc(), table.id.desc()).where(isNotNull(table.whatsappHandoffAt)),
     userIdx: index('orders_user_idx').on(table.userId),
+    userNewestIdx: index('orders_user_newest_idx').on(table.userId, table.createdAt.desc(), table.id.desc()),
+    courierNewestIdx: index('orders_courier_newest_idx').on(table.courierId, table.createdAt.desc(), table.id.desc()).where(isNotNull(table.courierId)),
     statusIdx: index('orders_status_idx').on(table.status),
     orderNumberIdx: uniqueIndex('orders_number_idx').on(table.orderNumber),
     createdAtIdx: index('orders_created_at_idx').on(table.createdAt),
+    pickupDateIdx: index('orders_pickup_date_idx').on(table.pickupDate),
+    pickupStatusIdx: index('orders_pickup_status_idx').on(table.pickupStatus),
+    pickupSlotIdx: index('orders_pickup_slot_idx').on(table.pickupSlotId),
   })
 );
 
@@ -100,7 +124,7 @@ export const deliveries = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     orderId: uuid('order_id').notNull().unique().references(() => orders.id, { onDelete: 'cascade' }),
-    courierId: uuid('courier_id').references(() => users.id),
+    courierId: uuid('courier_id').notNull().references(() => users.id),
     status: deliveryStatusEnum('status').default('PENDING').notNull(),
     pickupLatitude: decimal('pickup_latitude', { precision: 10, scale: 8 }),
     pickupLongitude: decimal('pickup_longitude', { precision: 11, scale: 8 }),
@@ -145,5 +169,5 @@ export const deliveryTracking = pgTable(
   (table) => ({
     deliveryIdx: index('delivery_tracking_delivery_idx').on(table.deliveryId),
     createdAtIdx: index('delivery_tracking_created_at_idx').on(table.createdAt),
-  })
+  }),
 );

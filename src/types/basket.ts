@@ -22,6 +22,8 @@ export interface MediaItem {
 }
 
 export interface Basket {
+  source?: 'catalog' | 'custom';
+  status?: string;
   id: string;
   name: string;
   slug: string;
@@ -101,6 +103,7 @@ export interface BasketExtra {
 }
 
 export interface BasketProductComposition {
+  productName?: string | null;
   id: string;
   basketId: string;
   basketVariantId?: string | null;
@@ -109,6 +112,7 @@ export interface BasketProductComposition {
   quantity: string;           // decimal string
   unit?: string | null;
   displayOrder: number;
+  highlight?: boolean | null; // “Ulduz məhsul” — storefront vitrini
   createdAt: string;
 }
 // ── Filter state for admin page ────────────────────────────────────────────────
@@ -124,6 +128,7 @@ export interface FilterState {
 // ── Internal form variant (edit modal) ────────────────────────────────────────
 // Flat strings — normalised from DB objects on load, serialised back on save
 export interface FormVariant {
+  updatedAt?: string;
   _key: string;         // local-only stable key (not sent to server)
   id?: string;          // present when editing existing
   variant: 'econom' | 'standard' | 'premium';
@@ -148,6 +153,7 @@ export const getExtraString = (e: BasketExtraItem | string): string =>
 export const toFormVariant = (v: BasketVariant): FormVariant => ({
   _key: v.id ?? crypto.randomUUID(),
   id: v.id,
+  updatedAt: v.updatedAt,
   variant: v.variant,
   price: String(v.price ?? '0'),
   originalPrice: String(v.originalPrice ?? ''),
@@ -159,6 +165,7 @@ export const toFormVariant = (v: BasketVariant): FormVariant => ({
 
 export const emptyFormVariant = (): FormVariant => ({
   _key: crypto.randomUUID(),
+  id: crypto.randomUUID(),
   variant: 'standard',
   price: '',
   originalPrice: '',
@@ -208,6 +215,36 @@ export interface BasketAnalytics {
   eventType: 'view' | 'click' | 'add_to_cart' | 'purchase';
   metadata?: Record<string, any>;
   createdAt: string;
+}
+
+// ── Basket Template ─────────────────────────────────────────────────────────
+export interface BasketTemplate {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string | null;
+  type: 'gence' | 'gedebey' | 'sheki' | 'lenkaran' | 'ramazan' | 'custom';
+  basePrice: string;
+  suggestedPrice?: string | null;
+  marginPercent?: number;
+  isPublic?: boolean;
+  categoryId?: string | null;
+  image?: string | null;
+  tags?: string[];
+  config: {
+    products?: Array<{
+      productId: string;
+      productVariantId?: string | null;
+      quantity: string;
+      unit?: string;
+    }>;
+    defaultContents?: string[];
+    defaultExtras?: string[];
+  };
+  displayOrder?: number;
+  isActive?: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 // ── Category (imported from categories) ───────────────────────────────────────

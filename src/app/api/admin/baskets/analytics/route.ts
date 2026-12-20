@@ -1,217 +1,31 @@
-// src/app/api/admin/baskets/analytics/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
-import {
-  baskets,
-  basketVariants,
-  orderItems,
-  orders,
-} from '@/lib/db/schema';
-import { eq, and, gte, sql, desc, inArray } from 'drizzle-orm';
+import { baskets, basketVariants, basketAnalytics, orderItems, orders } from '@/lib/db/schema';
+import { eq, and, gte, lte, sql, desc, asc } from 'drizzle-orm';
+import { analyticsWindow, ANALYTICS_PERIODS, analyticsNumber } from '@/lib/analytics/contracts';
 import { logger } from '@/lib/logger';
-
+const headers = { 'Cache-Control': 'private, no-store' };
 export async function GET(request: NextRequest) {
   try {
     await requireAuth(request, ['ADMIN', 'MANAGER', 'SUPERADMIN']);
-
-    const { searchParams } = new URL(request.url);
-    const period = searchParams.get('period') || '7d';
-
-    // Tarix aralığını hesabla
-    const now = new Date();
-    let startDate: Date;
-
-    switch (period) {
-      case '1d':
-        startDate = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-        break;
-      case '7d':
-        startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-        break;
-      case '30d':
-        startDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-        break;
-      case '90d':
-        startDate = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
-        break;
-      case '1y':
-        startDate = new Date(
-          now.getFullYear() - 1,
-          now.getMonth(),
-          now.getDate()
-        );
-        break;
-      default:
-        startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-    }
-
-    // Paralel sorğular
-    const [
-      totalBasketsResult,
-      totalBasketSalesResult,
-      basketTypeDistributionResult,
-      topBasketsResult,
-      lowStockBasketsResult,
-      basketSalesByTypeResult,
-    ] = await Promise.all([
-      // 1. Ümumi aktiv səbət sayı
-      db
-        .select({ count: sql<number>`COUNT(*)` })
-        .from(baskets)
-        .where(eq(baskets.isActive, true)),
-
-      // 2. Səbət satış gəliri
-      db
-        .select({
-          total: sql<string>`COALESCE(SUM(CAST(${orderItems.subtotal} AS DECIMAL)), '0')`,
-        })
-        .from(orderItems)
-        .innerJoin(
-          orders,
-          and(
-            eq(orderItems.orderId, orders.id),
-            eq(orders.status, 'DELIVERED'),
-            gte(orders.createdAt, startDate)
-          )
-        )
-        .where(sql`${orderItems.basketId} IS NOT NULL`),
-
-      // 3. Səbət növünə görə paylanma
-      db
-        .select({
-          type: baskets.type,
-          count: sql<number>`COUNT(*)`,
-          totalStock: sql<number>`SUM(${baskets.stock})`,
-        })
-        .from(baskets)
-        .where(eq(baskets.isActive, true))
-        .groupBy(baskets.type),
-
-      // 4. Ən çox satılan səbətlər (ilk 10)
-      db
-        .select({
-          basketId: orderItems.basketId,
-          basketName: orderItems.basketName,
-          totalSold: sql<number>`SUM(${orderItems.qty})`,
-          totalRevenue: sql<string>`SUM(CAST(${orderItems.subtotal} AS DECIMAL))`,
-        })
-        .from(orderItems)
-        .innerJoin(
-          orders,
-          and(
-            eq(orderItems.orderId, orders.id),
-            eq(orders.status, 'DELIVERED'),
-            gte(orders.createdAt, startDate)
-          )
-        )
-        .where(sql`${orderItems.basketId} IS NOT NULL`)
-        .groupBy(orderItems.basketId, orderItems.basketName)
-        .orderBy(desc(sql<number>`SUM(${orderItems.qty})`))
-        .limit(10),
-
-      // 5. Az stoklu səbətlər (stok ≤ 10)
-      db
-        .select({
-          id: baskets.id,
-          name: baskets.name,
-          slug: baskets.slug,
-          stock: baskets.stock,
-          type: baskets.type,
-          discount: baskets.discount,
-          bestseller: baskets.bestseller,
-          trending: baskets.trending,
-          new: baskets.new,
-          isActive: baskets.isActive,
-          createdAt: baskets.createdAt,
-        })
-        .from(baskets)
-        .where(
-          and(
-            eq(baskets.isActive, true),
-            sql`${baskets.stock} <= 10`
-          )
-        )
-        .orderBy(baskets.stock)
-        .limit(10),
-
-      // 6. Səbət növünə görə satış
-      db
-        .select({
-          basketType: baskets.type,
-          totalRevenue: sql<string>`COALESCE(SUM(CAST(${orderItems.subtotal} AS DECIMAL)), '0')`,
-          totalSold: sql<number>`SUM(${orderItems.qty})`,
-        })
-        .from(orderItems)
-        .innerJoin(baskets, eq(orderItems.basketId, baskets.id))
-        .innerJoin(
-          orders,
-          and(
-            eq(orderItems.orderId, orders.id),
-            eq(orders.status, 'DELIVERED'),
-            gte(orders.createdAt, startDate)
-          )
-        )
-        .groupBy(baskets.type),
+    const period = request.nextUrl.searchParams.get('period') ?? '7d';
+    if (!ANALYTICS_PERIODS.some(item => item.value === period)) return NextResponse.json({ error: 'Dövr düzgün deyil' }, { status: 400, headers });
+    const { start, end } = analyticsWindow(period);
+    const active = and(eq(baskets.isActive, true), eq(baskets.archived, false));
+    const delivered = and(eq(orders.status, 'DELIVERED'), gte(orders.createdAt, start!), lte(orders.createdAt, end), sql`${orderItems.basketId} is not null`);
+    const [[catalog], [sales], [events], topBaskets, lowStockBaskets, basketSalesByType] = await Promise.all([
+      db.select({ count: sql<number>`count(*)` }).from(baskets).where(active),
+      db.select({ revenue: sql<string>`coalesce(sum(${orderItems.subtotal}::numeric), 0)`, orders: sql<number>`count(distinct ${orders.id})`, units: sql<number>`coalesce(sum(${orderItems.qty}), 0)` }).from(orderItems).innerJoin(orders, eq(orderItems.orderId, orders.id)).where(delivered),
+      db.select({ views: sql<number>`count(*) filter (where ${basketAnalytics.eventType} = 'view')`, addToCart: sql<number>`count(*) filter (where ${basketAnalytics.eventType} = 'add_to_cart')` }).from(basketAnalytics).where(and(gte(basketAnalytics.createdAt, start!), lte(basketAnalytics.createdAt, end))),
+      db.select({ basketId: orderItems.basketId, basketName: orderItems.basketName, totalSold: sql<number>`sum(${orderItems.qty})`, totalRevenue: sql<string>`sum(${orderItems.subtotal}::numeric)` }).from(orderItems).innerJoin(orders, eq(orderItems.orderId, orders.id)).where(delivered).groupBy(orderItems.basketId, orderItems.basketName).orderBy(desc(sql`sum(${orderItems.qty})`)).limit(10),
+      db.select({ id: baskets.id, name: baskets.name, variantId: basketVariants.id, variantName: basketVariants.variant, stock: basketVariants.stock }).from(basketVariants).innerJoin(baskets, eq(basketVariants.basketId, baskets.id)).where(and(active, sql`${basketVariants.stock} <= 10`)).orderBy(asc(basketVariants.stock)).limit(10),
+      db.select({ basketType: baskets.type, totalSold: sql<number>`sum(${orderItems.qty})`, totalRevenue: sql<string>`sum(${orderItems.subtotal}::numeric)` }).from(orderItems).innerJoin(orders, eq(orderItems.orderId, orders.id)).innerJoin(baskets, eq(orderItems.basketId, baskets.id)).where(delivered).groupBy(baskets.type),
     ]);
-
-    // Ən çox satılan səbətlərin detallarını çək
-    const topBasketIds = topBasketsResult
-      .map((b: any) => b.basketId)
-      .filter(Boolean) as string[];
-
-    let topBasketDetails: any[] = [];
-    if (topBasketIds.length > 0) {
-      topBasketDetails = await db
-        .select()
-        .from(baskets)
-        .where(inArray(baskets.id, topBasketIds));
-
-      // Variantları da əlavə et
-      const topVariantData = await db
-        .select()
-        .from(basketVariants)
-        .where(inArray(basketVariants.basketId, topBasketIds));
-
-      // Variantları uyğun basketə bağla
-      topBasketDetails = topBasketDetails.map((b) => ({
-        ...b,
-        variants: topVariantData.filter((v) => v.basketId === b.id),
-      }));
-    }
-
-    // Top basket nəticələrini detallarla zənginləşdir
-    const enrichedTopBaskets = topBasketsResult.map((basket: any) => {
-      const details = topBasketDetails.find((d) => d.id === basket.basketId);
-      return { ...basket, details: details || null };
-    });
-
-    return NextResponse.json({
-      period,
-      dateRange: {
-        start: startDate.toISOString(),
-        end: new Date().toISOString(),
-      },
-      metrics: {
-        totalBaskets: totalBasketsResult[0]?.count || 0,
-        totalBasketRevenue: totalBasketSalesResult[0]?.total || '0',
-      },
-      basketTypeDistribution: basketTypeDistributionResult,
-      topBaskets: enrichedTopBaskets,
-      lowStockBaskets: lowStockBasketsResult,
-      basketSalesByType: basketSalesByTypeResult,
-    });
+    return NextResponse.json({ period, measuredAt: end.toISOString(), dateRange: { start: start!.toISOString(), end: end.toISOString() }, metrics: { totalBaskets: analyticsNumber(catalog?.count), totalBasketRevenue: analyticsNumber(sales?.revenue), deliveredOrders: analyticsNumber(sales?.orders), unitsSold: analyticsNumber(sales?.units), views: analyticsNumber(events?.views), addToCart: analyticsNumber(events?.addToCart) }, topBaskets: topBaskets.map(row => ({ ...row, totalSold: analyticsNumber(row.totalSold), totalRevenue: analyticsNumber(row.totalRevenue) })), lowStockBaskets, basketSalesByType: basketSalesByType.map(row => ({ ...row, totalSold: analyticsNumber(row.totalSold), totalRevenue: analyticsNumber(row.totalRevenue) })) }, { headers });
   } catch (error) {
-    if (error instanceof AuthError) {
-      return NextResponse.json(
-        { error: error.message },
-        { status: error.status }
-      );
-    }
-    logger.error('Baskets analytics error', error);
-    return NextResponse.json(
-      { error: 'Server xətası' },
-      { status: 500 }
-    );
+    if (error instanceof AuthError) return NextResponse.json({ error: error.message }, { status: error.status, headers });
+    logger.error('Basket analytics failed', { error });
+    return NextResponse.json({ error: 'Səbət statistikası yüklənmədi' }, { status: 503, headers });
   }
 }

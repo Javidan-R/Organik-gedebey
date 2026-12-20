@@ -36,6 +36,7 @@ export const users = pgTable(
     isBlocked: boolean('is_blocked').default(false),
     blockedReason: text('blocked_reason'),
     lastLoginAt: timestamp('last_login_at'),
+    tokenVersion: integer('token_version').default(0).notNull(), // For token revocation
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },

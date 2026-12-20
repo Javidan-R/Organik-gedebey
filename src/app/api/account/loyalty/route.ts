@@ -1,51 +1,23 @@
-// src/app/api/account/loyalty/route.ts
-// İstifadəçi sadiqlik proqramı
- 
-import { NextRequest, NextResponse } from 'next/server'
-import { verifyCustomerToken, COOKIE_CUSTOMER } from '@/lib/auth/jwt'
-import { db } from '@/lib/db'
-import { users } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
-
-export async function GET(req: NextRequest) {
+import { NextRequest, NextResponse } from 'next/server';
+import { requireCustomerAuth, AuthError } from '@/lib/auth';
+import { db } from '@/lib/db';
+import { users, orders } from '@/lib/db/schema';
+import { eq, sql } from 'drizzle-orm';
+import { logger } from '@/lib/logger';
+export async function GET(request: NextRequest) {
   try {
-    const cookie = req.cookies.get(COOKIE_CUSTOMER)
-    if (!cookie?.value) {
-      return NextResponse.json({ error: 'Auth required' }, { status: 401 })
-    }
-
-    const payload = await verifyCustomerToken(cookie.value)
-    if (!payload) {
-      return NextResponse.json({ error: 'Invalid token' }, { status: 401 })
-    }
-
-    const [user] = await db
-      .select({
-        loyaltyPoints: users.loyaltyPoints,
-        totalOrders: users.totalOrders,
-      })
-      .from(users)
-      .where(eq(users.id, payload.sub))
-      .limit(1)
-
-    // Sadiqlik səviyyəsini hesabla
-    const points = user?.loyaltyPoints || 0
-    let tier = 'BRONZE'
-    if (points >= 1000) tier = 'SILVER'
-    if (points >= 2500) tier = 'GOLD'
-    if (points >= 5000) tier = 'PLATINUM'
-
-    return NextResponse.json({
-      loyalty: {
-        points,
-        tier,
-        totalOrders: user?.totalOrders || 0,
-        nextTier: tier === 'BRONZE' ? 'SILVER' : tier === 'SILVER' ? 'GOLD' : tier === 'GOLD' ? 'PLATINUM' : null,
-        pointsToNext: tier === 'BRONZE' ? 1000 - points : tier === 'SILVER' ? 2500 - points : tier === 'GOLD' ? 5000 - points : 0,
-      },
-    })
+    const { user } = await requireCustomerAuth(request);
+    const [[profile], [summary]] = await Promise.all([
+      db.select({ loyaltyPoints: users.loyaltyPoints }).from(users).where(eq(users.id, user.id)).limit(1),
+      db.select({ totalOrders: sql<number>`count(*)`, deliveredOrders: sql<number>`count(*) filter (where ${orders.status} = 'DELIVERED')`, totalSpent: sql<string>`coalesce(sum(${orders.total}::numeric) filter (where ${orders.status} = 'DELIVERED'), 0)` }).from(orders).where(eq(orders.userId, user.id)),
+    ]);
+    const points = Number(profile?.loyaltyPoints ?? 0);
+    const tier = points >= 5000 ? 'PLATINUM' : points >= 2500 ? 'GOLD' : points >= 1000 ? 'SILVER' : 'BRONZE';
+    const nextThreshold = points < 1000 ? 1000 : points < 2500 ? 2500 : points < 5000 ? 5000 : null;
+    return NextResponse.json({ loyalty: { points, tier, totalOrders: Number(summary?.totalOrders ?? 0), deliveredOrders: Number(summary?.deliveredOrders ?? 0), totalSpent: Number(summary?.totalSpent ?? 0), nextTier: tier === 'BRONZE' ? 'SILVER' : tier === 'SILVER' ? 'GOLD' : tier === 'GOLD' ? 'PLATINUM' : null, pointsToNext: nextThreshold === null ? 0 : nextThreshold - points, nextThreshold }, measuredAt: new Date().toISOString() }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
-    console.error('[account/loyalty] error:', error)
-    return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
+    if (error instanceof AuthError) return NextResponse.json({ error: error.message }, { status: error.status });
+    logger.error('Loyalty summary failed', { error });
+    return NextResponse.json({ error: 'Xal məlumatları yüklənmədi' }, { status: 503 });
   }
 }

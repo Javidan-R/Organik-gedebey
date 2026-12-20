@@ -1,7 +1,7 @@
 import { DAYS_7_IN_MS, MAX_BADGES, PRODUCT_SCORING_WEIGHTS, BREAKFAST_TAGS } from "@/const";
-import { finalPrice } from "@/lib/calc";
+import { finalPrice, isDiscountActive, avgRating } from "@/lib/calc";
 import { ProductBadge } from "@/types/home";
-import { Product } from "@/types/products";
+import { Product, ProductImage } from "@/types/products";
 import { formatCurrency as formatCurrencyUtil } from "@/utils/formatting";
 
 /* ─────────────────────────────────────────────
@@ -25,7 +25,7 @@ export function getFirstImageUrl(product: Product): string {
     return placeholder;
   }
 
-  const firstImage = product.images[0];
+  const firstImage = product.images[0] as ProductImage | string;
 
   // 1) Sadə string
   if (typeof firstImage === 'string') {
@@ -66,7 +66,8 @@ export function getFirstImageUrl(product: Product): string {
 export function isNewProduct(product: Product): boolean {
   if (!product?.createdAt) return false;
   try {
-    return Date.now() - new Date(product.createdAt).getTime() < DAYS_7_IN_MS;
+    const age = Date.now() - new Date(product.createdAt).getTime();
+    return age >= 0 && age < DAYS_7_IN_MS;
   } catch {
     return false;
   }
@@ -102,8 +103,7 @@ export const formatCurrency = formatCurrencyUtil;
    Orta reytinqi hesablayır
    ───────────────────────────────────────────── */
 export function calculateProductRating(product: Product): number {
-  if (!product.reviews?.length) return 0;
-  return product.reviews.reduce((sum, r) => sum + (r.rating ?? 0), 0) / product.reviews.length;
+  return avgRating(product);
 }
 
 /* ─────────────────────────────────────────────
@@ -111,7 +111,7 @@ export function calculateProductRating(product: Product): number {
    ───────────────────────────────────────────── */
 export function calculateDiscountPercentage(product: Product): number {
   const basePrice = getProductBasePrice(product);
-  if (basePrice <= 0) return 0;
+  if (basePrice <= 0 || !isDiscountActive(product)) return 0;
   const discountedPrice = finalPrice(basePrice, product.discountType, product.discountValue);
   return Math.max(0, ((basePrice - discountedPrice) / basePrice) * 100);
 }

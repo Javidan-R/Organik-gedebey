@@ -1,0 +1,6 @@
+.storefront-topbar{background:#1d3b2a;color:#f4e9d4;text-align:center;font-size:12px;font-weight:600;padding:8px 14px}
+.storefront-topbar a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+.storefront-announcement{display:flex;align-items:center;justify-content:center;gap:10px;background:#d9a441;color:#2c2415;font-size:12px;font-weight:700;padding:9px 40px 9px 16px;text-align:center;position:relative}
+.storefront-announcement button{position:absolute;right:8px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:26px;height:26px;border:0;border-radius:8px;background:transparent;color:inherit;cursor:pointer}
+.storefront-announcement button:hover{background:#00000014}
+@media (max-width:640px){.storefront-announcement{font-size:11px;padding:8px 34px 8px 12px}}

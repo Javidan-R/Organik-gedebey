@@ -13,6 +13,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { users } from './users';
 
+// @ts-expect-error - Self-referencing table requires circular reference
 export const categories = pgTable(
   'categories',
   {
@@ -28,6 +29,7 @@ export const categories = pgTable(
     color: varchar('color', { length: 7 }),
     icon: varchar('icon', { length: 50 }),
     // Təşkilat
+    // @ts-expect-error - Circular reference is standard in Drizzle ORM
     parentId: uuid('parent_id').references(() => categories.id, { onDelete: 'set null' }),
     displayOrder: integer('display_order').default(0),
     // Vəziyyət

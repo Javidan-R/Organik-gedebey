@@ -1,8 +1,9 @@
 // src/app/api/admin/categories/upload/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAuth, AuthError } from '@/lib/auth-helpers';
-import { v2 as cloudinary } from 'cloudinary';
+import { requireAuth, AuthError } from '@/lib/auth';
+import { v2 as cloudinary, type UploadApiResponse } from 'cloudinary';
+import { requireCsrf } from '@/lib/csrf';
 import { logger } from '@/lib/logger';
 
 // Cloudinary konfiqurasiyası
@@ -17,12 +18,13 @@ const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'im
 
 export async function POST(request: NextRequest) {
   try {
-    const { user } = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
+    await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
+    await requireCsrf(request);
 
     const formData = await request.formData();
-    const file = formData.get('file') as File | null;
+    const file = formData.get('file');
 
-    if (!file) {
+    if (!(file instanceof File) || !file.size) {
       return NextResponse.json({ error: 'Fayl göndərilməyib' }, { status: 400 });
     }
 
@@ -46,10 +48,10 @@ export async function POST(request: NextRequest) {
     const buffer = Buffer.from(await file.arrayBuffer());
 
     // Cloudinary-ə yüklə
-    const result = await new Promise((resolve, reject) => {
+    const data = await new Promise<UploadApiResponse>((resolve, reject) => {
       const uploadStream = cloudinary.uploader.upload_stream(
         {
-          folder: 'organik-gedebey/categories',
+          folder: 'yaylaq/categories',
           public_id: `cat-${Date.now()}`,
           transformation: [
             { width: 800, height: 800, crop: 'limit' },
@@ -59,13 +61,12 @@ export async function POST(request: NextRequest) {
         },
         (error, result) => {
           if (error) reject(error);
-          else resolve(result);
+          else if (result) resolve(result);
+          else reject(new Error('Cloudinary upload returned no result'));
         }
       );
       uploadStream.end(buffer);
     });
-
-    const data = result as any;
 
     return NextResponse.json({
       success: true,

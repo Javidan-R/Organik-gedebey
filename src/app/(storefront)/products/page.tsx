@@ -1,94 +1,43 @@
+import { getRuntimeSettings } from '@/lib/storefront/runtime-settings';
+import type { FormattedProduct } from './ProductsPageClient';
+import { storefrontProductsPageSize } from '@/lib/data/catalog-client';
+import { getPublicCatalog } from '@/lib/data/catalog';
 // src/app/(storefront)/products/page.tsx
-import { Suspense } from "react";
-import { Metadata } from "next";
-import { db } from "@/lib/db";
-import { products, categories, productImages } from "@/lib/db/schema";
-import { eq, desc } from "drizzle-orm";
-import { ProductsPageClient } from "./ProductsPageClient";
-import { formatProducts } from "@/lib/utils/productFormatter";
-// ✅ Import only the types (no runtime code)
-import type { FormattedProduct } from "./ProductsPageClient";
-import { Category } from "@/types/products";
+import { Metadata } from 'next';
+import { ProductsPageClient } from './ProductsPageClient';
+
+export const revalidate = 0; // Həmişə canlı məlumat
+
+const catalogTitle = 'Kənd məhsulları · Bal, pendir və qaymaq';
+const catalogDescription = 'Azərbaycanın bölgələrindən bal, pendir, qaymaq və digər kənd məhsullarını kəşf edin. Qiymət, məhsul növü və mənşəyə görə seçim edin.';
 
 export const metadata: Metadata = {
-  title:
-    "Məhsullar – 100% Təbii Kənd Məhsulları | Bal, Pendir, Qaymaq, Bəhməz | Organik Gədəbəy",
-  description:
-    "Gədəbəy dağlarından ən təzə kənd məhsulları: bal, qaymaq, pendir, bəhməz, sirkə, quru meyvələr və s. 100% təbii, əl istehsalı, ekoloji təmiz. Pulsuz çatdırılma.",
-  keywords: [
-    "məhsullar",
-    "kənd məhsulları",
-    "bal",
-    "pendir",
-    "qaymaq",
-    "bəhməz",
-    "sirkə",
-    "quru meyvə",
-    "təbii",
-    "organik",
-    "Gədəbəy",
-    "əl istehsalı",
-    "ekoloji",
-    "online alış-veriş",
-    "kənd məhsulları satışı",
-  ],
+  title: catalogTitle,
+  description: catalogDescription,
+  alternates: { canonical: '/products' },
   openGraph: {
-    title: "Məhsullar – 100% Təbii Kənd Məhsulları | Organik Gədəbəy",
-    description:
-      "Gədəbəy dağlarından ən təzə kənd məhsulları: bal, qaymaq, pendir, bəhməz, sirkə. 100% təbii, əl istehsalı.",
-    images: ["/og-image.jpg"],
-    type: "website",
-    siteName: "Organik Gədəbəy",
-    locale: "az_AZ",
+    title: `${catalogTitle} | Yaylaq`,
+    description: catalogDescription,
+    url: '/products',
+    images: [{ url: '/images/home/yaylaq-sufre.jpg', alt: 'Yaylaq kənd süfrəsi' }],
+    type: 'website',
+    siteName: 'Yaylaq',
+    locale: 'az_AZ',
   },
-  alternates: {
-    canonical: "/products",
+  twitter: {
+    card: 'summary_large_image',
+    title: `${catalogTitle} | Yaylaq`,
+    description: catalogDescription,
+    images: ['/images/home/yaylaq-sufre.jpg'],
   },
 };
 
-// ─── Server-side data fetch ──────────────────────────────────────────────
 async function getInitialData() {
-  const [allProducts, rawCategories] = await Promise.all([
-    db.query.products.findMany({
-      where: eq(products.archived, false),
-      orderBy: [desc(products.createdAt)],
-      limit: 100,
-      with: {
-        images: {
-          orderBy: [productImages.displayOrder],
-        },
-        variants: true,
-        tags: true,
-      },
-    }),
-    db.select().from(categories).where(eq(categories.archived, false)),
-  ]);
-
-  // Format products and filter nulls
-  const formattedProducts = formatProducts(allProducts).filter(
-    (p): p is NonNullable<typeof p> => p != null
-  ) as FormattedProduct[];
-
-  // Map categories to the exact CategoryItem shape
-  const allCategories = rawCategories.map((c) => ({
-    id: c.id,
-    name: c.name,
-    slug: c.slug,
-    archived: c.archived ?? false, // always false because of the query, but safe default
-  }));
-
-  return {
-    products: formattedProducts,
-    categories: allCategories,
-  };
+  const data = await getPublicCatalog({ limit: storefrontProductsPageSize });
+  return { ...data, products: data.products as unknown as FormattedProduct[] };
 }
 
 export default async function ProductsPage() {
-  const initialData = await getInitialData();
-
-  return (
-    <Suspense>
-      <ProductsPageClient initialData={initialData} />
-    </Suspense>
-  );
+  const [initialData, settings] = await Promise.all([getInitialData().catch(() => undefined), getRuntimeSettings()]);
+  return <ProductsPageClient initialData={initialData} regionSettings={settings.productRegions} />;
 }

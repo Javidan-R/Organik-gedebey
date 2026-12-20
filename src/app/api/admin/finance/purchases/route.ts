@@ -1,187 +1,64 @@
-// src/app/api/admin/finance/purchases/route.ts
-// Admin Finance Purchases API
-
-import { NextRequest, NextResponse } from 'next/server'
-import { requireAuth, AuthError } from '@/lib/auth'
-import { db } from '@/lib/db'
-import { inventoryLogs, productVariants } from '@/lib/db/schema'
-import { eq, gte, lte, sql, desc, and, like } from 'drizzle-orm'
-import { z } from 'zod'
-
-const createPurchaseSchema = z.object({
-  productId: z.string().uuid(),
-  variantId: z.string().uuid().optional(),
-  qty: z.number().positive().int(),
-  costPerUnit: z.string().min(1),
-  supplier: z.string().optional(),
-  notes: z.string().optional(),
-  purchaseDate: z.string().optional(),
-})
+import { type NextRequest } from 'next/server';
+import { revalidateTag } from 'next/cache';
+import { replenishedUnitCost } from '@/lib/commerce/replenishment';
+import { and, desc, eq } from 'drizzle-orm';
+import { db } from '@/lib/db';
+import { financeAccounts, financeLedger, financePurchases, financeSuppliers, inventoryLogs, products, productVariants } from '@/lib/db/schema';
+import { requireAuth } from '@/lib/auth';
+import { requireCsrf } from '@/lib/csrf';
+import { financeError, financeResponse, financeRoles, purchaseInput } from '@/lib/services/admin-finance';
 
 export async function GET(request: NextRequest) {
   try {
-    await requireAuth(request, ['ADMIN', 'MANAGER', 'SUPERADMIN'])
-    
-    const { searchParams } = new URL(request.url)
-    const page = parseInt(searchParams.get('page') || '1')
-    const limit = parseInt(searchParams.get('limit') || '50')
-    const type = searchParams.get('type')
-    const dateFrom = searchParams.get('dateFrom')
-    const dateTo = searchParams.get('dateTo')
-    const search = searchParams.get('search')
-
-    const conditions = []
-    if (type) conditions.push(eq(inventoryLogs.type, type as 'PURCHASE' | 'SALE' | 'RETURN' | 'ADJUSTMENT' | 'SPOILAGE' | 'TRANSFER'))
-    if (dateFrom) conditions.push(gte(inventoryLogs.createdAt, new Date(dateFrom)))
-    if (dateTo) {
-      const endDate = new Date(dateTo)
-      endDate.setHours(23, 59, 59, 999)
-      conditions.push(lte(inventoryLogs.createdAt, endDate))
-    }
-    if (search) {
-      conditions.push(like(inventoryLogs.notes, `%${search}%`))
-    }
-
-    const offset = (page - 1) * limit
-
-    const purchasesData = await db.query.inventoryLogs.findMany({
-      where: and(
-        conditions.length > 0 ? and(...conditions) : undefined,
-        eq(inventoryLogs.type, 'PURCHASE')
-      ),
-      with: {
-        product: {
-          columns: {
-            id: true,
-            name: true,
-            slug: true,
-          },
-        },
-        variant: {
-          columns: {
-            id: true,
-            name: true,
-            sku: true,
-          },
-        },
-        createdByUser: {
-          columns: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            email: true,
-          },
-        },
-      },
-      orderBy: [desc(inventoryLogs.createdAt)],
-      limit,
-      offset,
-    })
-
-    const totalResult = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(inventoryLogs)
-      .where(and(
-        conditions.length > 0 ? and(...conditions) : undefined,
-        eq(inventoryLogs.type, 'PURCHASE')
-      ))
-    const count = Number(totalResult[0]?.count ?? 0)
-
-    // Calculate purchase statistics
-    const purchaseStats = await db
-      .select({
-        totalCost: sql<string>`COALESCE(SUM(CAST(${inventoryLogs.totalCost} AS DECIMAL)), '0')`,
-        totalQty: sql<number>`SUM(ABS(${inventoryLogs.qtyChange}))`,
-        count: sql<number>`COUNT(*)`,
-      })
-      .from(inventoryLogs)
-      .where(and(
-        conditions.length > 0 ? and(...conditions) : undefined,
-        eq(inventoryLogs.type, 'PURCHASE')
-      ))
-
-    return NextResponse.json({
-      purchases: purchasesData,
-      pagination: {
-        page,
-        limit,
-        total: count,
-        totalPages: Math.ceil(count / limit),
-      },
-      stats: purchaseStats[0] || { totalCost: '0', totalQty: 0, count: 0 },
-    })
-  } catch (error) {
-    if (error instanceof AuthError) {
-      return NextResponse.json({ error: error.message }, { status: error.status })
-    }
-    console.error('Finance purchases GET error:', error)
-    return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
-  }
+    await requireAuth(request, [...financeRoles]);
+    const purchases = await db.select().from(financePurchases).orderBy(desc(financePurchases.date), desc(financePurchases.id));
+    return financeResponse({ purchases });
+  } catch (error) { return financeError(error); }
 }
 
 export async function POST(request: NextRequest) {
   try {
-    await requireAuth(request, ['ADMIN', 'MANAGER', 'SUPERADMIN'])
-    
-    const session = await requireAuth(request, ['ADMIN', 'MANAGER', 'SUPERADMIN'])
-    const userId = session.user?.id
-
-    const body = await request.json()
-    const validatedData = createPurchaseSchema.parse(body)
-
-    const result = await db.transaction(async (tx) => {
-      // Get current stock
-      const variant = await tx.query.productVariants.findFirst({
-        where: eq(productVariants.id, validatedData.variantId || validatedData.productId),
-      })
-
-      if (!variant) {
-        throw new Error('Variant tapılmadı')
+    const { user } = await requireAuth(request, [...financeRoles]);
+    await requireCsrf(request);
+    const input = purchaseInput.parse(await request.json().catch(() => null));
+    const response = await db.transaction(async tx => {
+      const [supplier] = await tx.select({ id: financeSuppliers.id }).from(financeSuppliers)
+        .where(and(eq(financeSuppliers.id, input.supplierId), eq(financeSuppliers.isActive, true))).for('share');
+      if (!supplier) return financeResponse({ error: 'Aktiv tədarükçü seçin.' }, 409);
+      const [product] = await tx.select({ id: products.id }).from(products)
+        .where(and(eq(products.id, input.productId), eq(products.archived, false))).for('update');
+      if (!product) return financeResponse({ error: 'Aktiv məhsul seçin.' }, 409);
+      const [variant] = await tx.select().from(productVariants)
+        .where(and(eq(productVariants.id, input.variantId), eq(productVariants.productId, input.productId))).for('update');
+      if (!variant) return financeResponse({ error: 'Seçilmiş variant bu məhsula aid deyil.' }, 400);
+      if (variant.stock + input.qty > 2_147_483_647) return financeResponse({ error: 'Stok həddi aşıldı.' }, 409);
+      if (input.accountId) {
+        const [account] = await tx.select({ id: financeAccounts.id }).from(financeAccounts)
+          .where(and(eq(financeAccounts.id, input.accountId), eq(financeAccounts.currency, 'AZN'))).for('share');
+        if (!account) return financeResponse({ error: 'AZN hesabı seçin.' }, 409);
       }
-
-      const qtyBefore = variant.stock
-      const qtyAfter = qtyBefore + validatedData.qty
-      const totalCost = (parseFloat(validatedData.costPerUnit) * validatedData.qty).toFixed(2)
-
-      // Update stock
-      await tx
-        .update(productVariants)
-        .set({ 
-          stock: qtyAfter,
-          updatedAt: new Date(),
-        })
-        .where(eq(productVariants.id, variant.id))
-
-      // Create inventory log
-      const [log] = await tx
-        .insert(inventoryLogs)
-        .values({
-          productId: validatedData.productId,
-          variantId: validatedData.variantId || variant.id,
-          type: 'PURCHASE',
-          qtyChange: validatedData.qty,
-          qtyBefore,
-          qtyAfter,
-          costPerUnit: validatedData.costPerUnit,
-          totalCost,
-          notes: validatedData.notes || `Təchizat: ${validatedData.supplier || 'Bilinməyən'}`,
-          createdBy: userId,
-          createdAt: validatedData.purchaseDate ? new Date(validatedData.purchaseDate) : new Date(),
-        })
-        .returning()
-
-      return log
-    })
-
-    return NextResponse.json({ purchase: result }, { status: 201 })
-  } catch (error) {
-    if (error instanceof AuthError) {
-      return NextResponse.json({ error: error.message }, { status: error.status })
-    }
-    if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: 'Validasiya xətası', details: error.issues }, { status: 400 })
-    }
-    console.error('Finance purchases POST error:', error)
-    return NextResponse.json({ error: (error as any).issues || 'Server xətası' }, { status: 500 })
-  }
+      const date = new Date(input.date);
+      const unitCost = input.unitCost.toFixed(2);
+      const paid = input.paid.toFixed(2);
+      const [purchase] = await tx.insert(financePurchases).values({
+        ...input, date, unitCost, paid, accountId: input.paid > 0 ? input.accountId || null : null,
+      }).returning();
+      const after = variant.stock + input.qty;
+      const updatedCost = replenishedUnitCost(variant.stock, variant.costPrice, input.qty, unitCost);
+      await tx.update(productVariants).set({ stock: after, costPrice: updatedCost, updatedAt: new Date() }).where(eq(productVariants.id, variant.id));
+      if (variant.isDefault) await tx.update(products).set({ costPrice: updatedCost, updatedAt: new Date() }).where(eq(products.id, product.id));
+      await tx.insert(inventoryLogs).values({
+        productId: product.id, variantId: variant.id, type: 'PURCHASE', qtyChange: input.qty,
+        qtyBefore: variant.stock, qtyAfter: after, unit: variant.unit, costPerUnit: unitCost,
+        totalCost: (Math.round(input.unitCost * 100) * input.qty / 100).toFixed(2),
+        refType: 'FINANCE_PURCHASE', refId: purchase.id, notes: input.note, createdBy: user.id,
+      });
+      if (purchase.accountId && input.paid > 0) await tx.insert(financeLedger).values({
+        date, accountId: purchase.accountId, amount: paid, type: 'out', refKind: 'purchase', refId: purchase.id, memo: input.note,
+      });
+      return financeResponse({ purchase }, 201);
+    });
+    if (response.ok) { revalidateTag('home-catalog', { expire: 0 }); revalidateTag('catalog', { expire: 0 }); }
+    return response;
+  } catch (error) { return financeError(error); }
 }

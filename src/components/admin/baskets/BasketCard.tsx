@@ -12,7 +12,7 @@ import {
   TrendingDown,
   Package,
   ShoppingBag,
-  Eye,
+  Eye, 
   Clock,
   Tag,
   MapPin,
@@ -36,49 +36,68 @@ interface BasketCardProps {
 }
 
 // ─── Marja hesablaması (real maya dəyəri ilə) ──────────────────────
+// Biznes məntiqi: gəlir = paket satış qiyməti (vahid başına),
+// maya = tərkibdəki məhsulların REAL maya dəyəri (costPrice + arrivalCost) × miqdar.
+// Marja = (qiymət − maya) / qiymət. Stok = variant stoklarının cəmi.
 function calculateBasketMetrics(basket: Basket, products: any[]) {
-  const primaryVariant = basket.variants?.[0];
-  const price = primaryVariant ? parseFloat(primaryVariant.price) : 0;
+  const variants = basket.variants ?? [];
+  // Təmsilçi variant: standard > stokda olan > ilk
+  const primary =
+    variants.find((v: any) => v.variant === 'standard') ??
+    variants.find((v: any) => Number(v.stock ?? 0) > 0) ??
+    variants[0];
+  const price = primary ? Number(primary.price) || 0 : 0;
+  const scopeId = primary?.id ?? null;
+
+  // Bu paketin tərkibi: yalnız bu variantə aid + ümumi (basketVariantId=null) sətirlər
+  const rows = (basket.products ?? []).filter(
+    (bp: any) => !bp.basketVariantId || bp.basketVariantId === scopeId
+  );
 
   let totalCost = 0;
-  let totalRevenue = 0;
-  let totalStock = 0;
+  let compositionRetail = 0;
+  let costComplete = rows.length > 0;
 
-  // Basketin tərkibindəki məhsulları yoxla
-  if (basket.products && basket.products.length > 0) {
-    for (const bp of basket.products) {
-      const product = products.find((p) => p.id === bp.productId);
-      if (product) {
-        const variant =
-          product.variants?.find((v) => v.id === bp.productVariantId) ||
-          product.variants?.[0];
-        const cost = variant?.costPrice ?? 0;
-        const salePrice = variant?.price ?? 0;
-        const qty = parseFloat(bp.quantity) || 1;
-        totalCost += cost * qty;
-        totalRevenue += salePrice * qty;
-        totalStock += qty;
-      }
+  for (const bp of rows) {
+    const product = products.find((p) => p.id === bp.productId);
+    if (!product) { costComplete = false; continue; }
+    const variant =
+      product.variants?.find((v: { id: string }) => v.id === bp.productVariantId) ??
+      product.variants?.find((v: any) => v.isDefault) ??
+      product.variants?.[0];
+    if (!variant) { costComplete = false; continue; }
+    const qty = Number(bp.quantity) || 0;
+    const rawCost = variant.costPrice ?? product.costPrice;
+    if (rawCost == null || !Number.isFinite(Number(rawCost))) {
+      costComplete = false;
+    } else {
+      totalCost += (Number(rawCost) + Number(variant.arrivalCost ?? 0)) * qty;
     }
-  } else {
-    // Tərkib yoxdursa, təxmini maya dəyəri (qiymətin 60%-i)
-    totalCost = price * 0.6;
-    totalRevenue = price;
-    totalStock = basket.stock || 0;
+    const salePrice = Number(variant.price ?? product.price ?? 0);
+    compositionRetail += salePrice * qty;
   }
 
-  const profit = totalRevenue - totalCost;
-  const margin = totalRevenue > 0 ? (profit / totalRevenue) * 100 : 0;
-  const profitPerUnit = totalStock > 0 ? profit / totalStock : 0;
+  // Tərkib boşdursa köhnə fallback: maya = qiymətin 60%-i (qabaqcıl təxmin)
+  if (rows.length === 0) {
+    totalCost = price * 0.6;
+    compositionRetail = price;
+    costComplete = false;
+  }
+
+  const profit = price - totalCost;
+  const margin = price > 0 ? (profit / price) * 100 : 0;
+  const stock = variants.length
+    ? variants.reduce((s: number, v: any) => s + (Number(v.stock) || 0), 0)
+    : Number(basket.stock ?? 0);
 
   return {
     price,
     totalCost,
-    totalRevenue,
+    compositionRetail,
     profit,
     margin,
-    profitPerUnit,
-    totalStock,
+    stock,
+    costComplete,
     isProfitable: profit >= 0,
   };
 }
@@ -95,10 +114,11 @@ const MetricBadge = memo(
     label: string;
     value: string;
     icon: React.ElementType;
-    color: 'emerald' | 'red' | 'blue' | 'amber' | 'purple';
+    color: 'emerald' | 'red' | 'blue' | 'amber' | 'purple' | 'slate';
     subValue?: string;
   }) => {
     const colorMap = {
+      slate: 'bg-slate-50 text-slate-700 border-slate-200',
       emerald: 'bg-emerald-50 text-emerald-700 border-emerald-200',
       red: 'bg-red-50 text-red-700 border-red-200',
       blue: 'bg-blue-50 text-blue-700 border-blue-200',
@@ -133,9 +153,11 @@ const BasketCard = memo(
       [basket, products]
     );
 
-    const primaryVariant = basket.variants?.[0];
+    const primaryVariant = basket.variants?.find((v: any) => v.variant === 'standard') ?? basket.variants?.[0];
     const imageUrl = basket.media?.[0]?.url || '/placeholder.png';
-    const stock = primaryVariant?.stock ?? basket.stock ?? 0;
+    const stock = basket.variants?.length
+      ? basket.variants.reduce((s: number, v: any) => s + (Number(v.stock) || 0), 0)
+      : Number(basket.stock ?? 0);
     const isLowStock = stock > 0 && stock <= 10;
     const isOutOfStock = stock === 0;
     const variantCount = basket.variants?.length || 0;
@@ -259,20 +281,21 @@ const BasketCard = memo(
             {/* Financial Metrics – Premium Grid */}
             <div className="mt-3 grid grid-cols-3 gap-1.5">
               <MetricBadge
-                label="Gəlir"
-                value={formatCurrency(metrics.totalRevenue)}
+                label="Satış Qiyməti"
+                value={formatCurrency(metrics.price)}
                 icon={DollarSign}
                 color="blue"
+                subValue="vahid başına"
               />
               <MetricBadge
-                label="Maya"
-                value={formatCurrency(metrics.totalCost)}
+                label="Maya Dəyəri"
+                value={metrics.costComplete ? formatCurrency(metrics.totalCost) : 'Natamam'}
                 icon={ShoppingBag}
                 color="slate"
               />
               <MetricBadge
                 label="Mənfəət"
-                value={formatCurrency(metrics.profit)}
+                value={metrics.costComplete ? formatCurrency(metrics.profit) : '—'}
                 icon={metrics.isProfitable ? TrendingUp : TrendingDown}
                 color={metrics.isProfitable ? 'emerald' : 'red'}
               />
@@ -299,8 +322,8 @@ const BasketCard = memo(
                 />
               </div>
               <div className="flex justify-between text-[9px] text-slate-400 mt-0.5">
-                <span>Hər vahid: {formatCurrency(metrics.profitPerUnit)}</span>
-                <span>Stok: {metrics.totalStock}</span>
+                <span>Səbət mənfəəti: {metrics.costComplete ? formatCurrency(metrics.profit) : 'Natamam'}</span>
+                <span>Stok: {metrics.stock}</span>
               </div>
             </div>
 
@@ -407,12 +430,12 @@ const BasketCard = memo(
             </span>
             <span className="text-slate-400">
               Marja:{' '}
-              <span className={metrics.margin >= 0 ? 'text-emerald-600' : 'text-red-600'}>
-                {metrics.margin.toFixed(1)}%
+              <span className={metrics.costComplete && metrics.margin >= 0 ? 'text-emerald-600' : 'text-red-600'}>
+                {metrics.costComplete ? `${metrics.margin.toFixed(1)}%` : 'Natamam'}
               </span>
             </span>
             <span className="text-slate-400">
-              Hər vahid: {formatCurrency(metrics.profitPerUnit)}
+              Səbət mənfəəti: {metrics.costComplete ? formatCurrency(metrics.profit) : '—'}
             </span>
           </div>
         </div>

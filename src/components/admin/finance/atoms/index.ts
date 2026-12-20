@@ -6,7 +6,7 @@
  */
 
 export { default as FinanceInput } from './FinanceInput';
-export { default as FinanceSelect } from './FinanceSelect';
+export { FinanceSelect } from './FinanceSelect';
 export { FinanceChannelCard } from './FinanceChannelCard';
 export { FinanceRangeCard } from './FinanceRangeCard';
 export { KpiCard } from './KpiCard';

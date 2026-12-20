@@ -1,72 +1,99 @@
-"use client";
+import { motion } from '@/lib/motion';
+import { ShoppingBag, MapPin, Truck, Smile, ArrowRight } from 'lucide-react';
 
-import { motion } from "framer-motion";
-import { ShoppingBasket, Truck, CreditCard, CheckCircle2, Zap, Shield, ArrowRight } from "lucide-react";
-import Link from "next/link";
+interface Step {
+  icon: any;
+  title: string;
+  description: string;
+  color: string;
+}
 
-const STEPS = [
-  { icon: ShoppingBasket, emoji: "🛒", title: "Məhsulu seç", short: "Kataloqdan seç" },
-  { icon: Truck, emoji: "🚚", title: "Səbətə at", short: "Miqdarı tənzimlə" },
-  { icon: CreditCard, emoji: "💬", title: "WhatsApp ilə tamamla", short: "Sürətli sifariş" },
-  { icon: CheckCircle2, emoji: "✅", title: "Zövq al!", short: "Təzə məhsullar" },
+const steps: Step[] = [
+  {
+    icon: ShoppingBag,
+    title: 'Seç',
+    description: 'Məhsulları seçin',
+    color: 'bg-emerald-500',
+  },
+  {
+    icon: MapPin,
+    title: 'Ünvanı Qeyd Edin',
+    description: 'Çatdırılma yerini seçin',
+    color: 'bg-blue-500',
+  },
+  {
+    icon: Truck,
+    title: 'Çatdırılma',
+    description: 'Sürətli çatdırılma',
+    color: 'bg-purple-500',
+  },
+  {
+    icon: Smile,
+    title: 'Dadın',
+    description: 'Təbii dadların həzzini alın',
+    color: 'bg-amber-500',
+  },
 ];
- 
-export function HowItWorksStrip({ onLearnMore }: { onLearnMore?: () => void }) {
+
+interface HowItWorksStripProps {
+  onLearnMore?: () => void;
+}
+
+export function HowItWorksStrip({ onLearnMore }: HowItWorksStripProps) {
   return (
-    <section className="rounded-3xl border border-slate-100 bg-white/98 shadow-sm overflow-hidden relative">
-      <div className="absolute inset-0 bg-gradient-to-br from-emerald-50/40 via-transparent to-lime-50/30 pointer-events-none" />
-      <div className="relative p-5 md:p-7">
-        <div className="flex items-center justify-between mb-5">
-          <div className="flex items-center gap-3">
-            <motion.div
-              animate={{ rotate: [0, 360] }}
-              transition={{ repeat: Infinity, duration: 8, ease: "linear" }}
-              className="h-10 w-10 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg"
-            >
-              <Zap className="h-5 w-5 text-white" />
-            </motion.div>
-            <div>
-              <p className="text-sm font-black text-slate-800 uppercase tracking-wide">Necə işləyir?</p>
-              <p className="text-[11px] text-slate-400">4 sadə addımda sifariş ver</p>
-            </div>
-          </div>
-          {onLearnMore && (
-            <button
-              onClick={onLearnMore}
-              className="text-xs font-bold text-emerald-600 hover:text-emerald-800 flex items-center gap-1"
-            >
-              Ətraflı bax <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          )}
+    <section className="py-12 px-4 bg-gradient-to-br from-emerald-50 to-teal-50">
+      <div className="max-w-6xl mx-auto">
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          className="text-center mb-8"
+        >
+          <h2 className="text-2xl font-black text-slate-800 mb-2">Necə İşləyir?</h2>
+          <p className="text-slate-600">Sadə addımlarla təbii məhsullar evinizə</p>
+        </motion.div>
+
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-6 mb-8">
+          {steps.map((step, index) => {
+            const Icon = step.icon;
+            return (
+              <motion.div
+                key={step.title}
+                initial={{ opacity: 0, y: 20 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true }}
+                transition={{ delay: index * 0.1 }}
+                className="relative"
+              >
+                <div className="bg-ui-surface rounded-ui p-6 shadow-lg text-center h-full">
+                  <div className={`w-16 h-16 ${step.color} rounded-2xl flex items-center justify-center mx-auto mb-4`}>
+                    <Icon className="w-8 h-8 text-white" />
+                  </div>
+                  <h3 className="text-lg font-bold text-slate-800 mb-2">{step.title}</h3>
+                  <p className="text-sm text-slate-600">{step.description}</p>
+                </div>
+
+                {/* Arrow Connector */}
+                {index < steps.length - 1 && (
+                  <div className="hidden md:block absolute top-1/2 -right-3 -translate-y-1/2 z-10">
+                    <ArrowRight className="w-6 h-6 text-emerald-400" />
+                  </div>
+                )}
+              </motion.div>
+            );
+          })}
         </div>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          {STEPS.map((s, i) => (
-            <motion.div
-              key={i}
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ delay: i * 0.1 }}
-              className="flex flex-col items-center text-center gap-2 p-4 rounded-2xl bg-gradient-to-br from-emerald-50 to-lime-50 border border-emerald-100"
-            >
-              <span className="text-3xl">{s.emoji}</span>
-              <p className="text-xs font-black text-slate-800">{s.title}</p>
-              <p className="text-[10px] text-slate-400">{s.short}</p>
-            </motion.div>
-          ))}
-        </div>
-        <div className="mt-5 flex flex-col sm:flex-row items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-emerald-50 to-lime-50 border border-emerald-100 px-4 py-3">
-          <div className="flex items-center gap-2 text-xs text-emerald-800">
-            <Shield className="w-4 h-4 text-emerald-600" />
-            <span className="font-semibold">Hər sifarişdə 100% zəmanət – məmnun olmassan, pulunu geri al.</span>
-          </div>
-          <Link
-            href="/products"
-            className="flex items-center gap-2 bg-emerald-600 text-white text-xs font-black px-4 py-2.5 rounded-2xl shadow-lg whitespace-nowrap"
+
+        {onLearnMore && (
+          <motion.button
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
+            onClick={onLearnMore}
+            className="mx-auto block bg-emerald-600 text-white px-8 py-3 rounded-xl font-bold shadow-lg hover:shadow-xl transition-shadow"
           >
-            İndi sifariş ver <ArrowRight className="w-4 h-4" />
-          </Link>
-        </div>
+            Ətraflı Öyrən
+          </motion.button>
+        )}
       </div>
     </section>
   );

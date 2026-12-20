@@ -1,79 +1,57 @@
-import { motion } from "framer-motion";
-import { CheckCircle2, Share2, ChevronRight } from "lucide-react";
-import { useState } from "react";
+'use client';
 
-export function SectionBlock({
-  id, title, subtitle, href, badge, children, accent = "emerald",
-}: {
-  id: string; title: string; subtitle?: string; href?: string
-  badge?: string; children: React.ReactNode; accent?: string
+import Link from 'next/link';
+import { SectionTitle } from '@/components/atoms/section-title';
+import { CheckCircle2, Share2, ChevronRight } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+
+export function SectionBlock({ id, title, subtitle, href, badge, children }: {
+  id: string;
+  title: string;
+  subtitle?: string;
+  href?: string;
+  badge?: string;
+  children: ReactNode;
 }) {
-  const [shared, setShared] = useState(false)
+  const [shared, setShared] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const handleShare = async () => {
-    if (typeof window === "undefined") return
-    const url = `${window.location.origin}${href ?? ""}#${id}`
-    if (navigator.share) {
-      await navigator.share({ title, url }).catch(() => {})
-    } else {
-      await navigator.clipboard?.writeText(url).catch(() => {})
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  async function share() {
+    const url = new URL(window.location.href);
+    url.hash = id;
+    try {
+      if (navigator.share) await navigator.share({ title, url: url.href });
+      else if (navigator.clipboard) await navigator.clipboard.writeText(url.href);
+      else return;
+      setShared(true);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setShared(false), 2000);
+    } catch {
+      // Cancellation leaves the existing share button available.
     }
-    setShared(true)
-    setTimeout(() => setShared(false), 2000)
   }
- 
+
   return (
-    <motion.section
-      id={id}
-      initial={{ opacity: 0, y: 18 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.08 }}
-      transition={{ duration: 0.45 }}
-      className="space-y-4"
-    >
-      <div className="flex items-end justify-between gap-3">
-        <div className="space-y-1.5">
-          {badge && (
-            <motion.span
-              initial={{ scale: 0, opacity: 0 }}
-              whileInView={{ scale: 1, opacity: 1 }}
-              viewport={{ once: true }}
-              transition={{ type: "spring", stiffness: 200 }}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-${accent}-100 text-${accent}-700 text-[10px] font-black uppercase tracking-wide`}
-            >
-              {badge}
-            </motion.span>
-          )}
-          <h2 className="text-lg font-black text-slate-800 leading-tight">{title}</h2>
-          {subtitle && (
-            <p className="text-xs text-slate-500 leading-relaxed max-w-sm">{subtitle}</p>
-          )}
+    <section id={id} aria-labelledby={`${id}-heading`} className="ui-section-stack ui-defer-paint scroll-mt-28">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0 space-y-1.5">
+          {badge && <p className="w-fit rounded-ui-sm bg-ui-tint px-2.5 py-1 text-xs font-semibold text-ui-ink">{badge}</p>}
+          <SectionTitle id={`${id}-heading`}>{title}</SectionTitle>
+          {subtitle && <p className="ui-section-intro">{subtitle}</p>}
         </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          {/* Share section */}
-          <motion.button
-            whileHover={{ scale: 1.08 }}
-            whileTap={{ scale: 0.92 }}
-            onClick={handleShare}
-            className="h-8 w-8 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-400 hover:text-emerald-600 hover:border-emerald-300 transition-colors shadow-sm"
-          >
-            {shared ? <CheckCircle2 className="w-4 h-4 text-emerald-500" /> : <Share2 className="w-3.5 h-3.5" />}
-          </motion.button>
-
-          {href && (
-            <motion.a
-              href={href}
-              whileHover={{ x: 3 }}
-              className="flex items-center gap-1.5 text-xs font-bold text-emerald-600 hover:text-emerald-800 transition-colors whitespace-nowrap"
-            >
-              Hamısı <ChevronRight className="w-4 h-4" />
-            </motion.a>
-          )}
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => void share()} className="ui-icon-button"
+            aria-label={shared ? 'Bölmə paylaşıldı' : 'Bölməni paylaş'}>
+            {shared ? <CheckCircle2 size={17} aria-hidden="true" /> : <Share2 size={17} aria-hidden="true" />}
+          </button>
+          {href && <Link href={href} className="inline-flex min-h-11 items-center gap-1 rounded-ui-sm bg-ui-brand px-3 text-xs font-bold text-ui-on-brand">
+            Hamısına bax <ChevronRight size={16} aria-hidden="true" />
+          </Link>}
         </div>
-      </div>
-
+      </header>
       {children}
-    </motion.section>
-  )
+    </section>
+  );
 }

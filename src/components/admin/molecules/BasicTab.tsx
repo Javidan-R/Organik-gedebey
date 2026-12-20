@@ -1,308 +1,185 @@
-// src/components/admin/molecules/BasicTab.tsx
-'use client';
+// Basic tab
 
-import React, { useMemo, useCallback } from 'react';
-import { motion } from 'framer-motion';
-import {
-  Package,
-  Tag,
-  MapPin,
-  Leaf,
-  Crown,
-  Calendar,
-  AlertCircle,
-  CheckCircle2,
-  Star,
-  Sparkles,
-  FileText,
-  Link2,
-} from 'lucide-react';
-import { Product, Category, ProductStatus } from '@/types/products';
-import {
-  Input,
-  Textarea,
-  Button,
-  Switch,
-  ArrayFieldInput,
-  Select,
-} from '@/components/atoms';
+import { matchesRegion, productRegions, type ProductRegionSetting } from '@/lib/commerce/regions';
+import { useQuery } from '@tanstack/react-query';
+import { requestJson } from '@/lib/api/client';
+import { Category } from "@/lib/types";
+import { Product } from "@/types/products";
+import { Package, Layers, Globe, Info, FileText } from "lucide-react";
+import { getInputClass, INPUT_BASE, TEXTAREA_BASE } from "../products/productEditorFields";
+import FormGroup from "../../shared/FormGroup";
 
-interface BasicTabProps {
+type BasicTabProps = {
   product: Product;
   setProduct: React.Dispatch<React.SetStateAction<Product>>;
   categories: Category[];
   submitted: boolean;
   generateSlug: () => void;
-}
+};
 
-export function BasicTab({
+function BasicTab({
   product,
   setProduct,
   categories,
   submitted,
   generateSlug,
 }: BasicTabProps) {
+  // Dinamik bölgələr — DB-dəki about_us_regions kataloqu + atlas fallback
+  const { data: regionsResponse } = useQuery({
+    queryKey: ['public-regions'],
+    queryFn: ({ signal }) => requestJson<{ regions: Array<{ id: string; name: string; description?: string | null }> }>('/api/regions', { signal }),
+    staleTime: 60_000,
+  });
+  const { data: originSettings } = useQuery({
+    queryKey: ['product-region-settings'],
+    queryFn: ({ signal }) => requestJson<{ productRegions?: ProductRegionSetting[] }>('/api/settings', { signal }),
+    staleTime: 30_000,
+  });
+  const regions = productRegions(originSettings?.productRegions);
+  const dbRegions = regionsResponse?.regions ?? [];
+  const origin = (product.originRegion ?? '').trim();
+  const originLower = origin.toLocaleLowerCase('az');
+  // Birləşmiş seçim siyahısı: DB regionları (aktif) + atlas-da olub DB-də olmayanlar
+  const selectableRegions = (() => {
+    const seen = new Set<string>();
+    const list: Array<{ id: string; name: string; db: boolean }> = [];
+    for (const r of dbRegions) {
+      const key = r.name.trim().toLocaleLowerCase('az');
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      list.push({ id: `db-${r.id}`, name: r.name.trim(), db: true });
+    }
+    for (const r of regions) {
+      if (seen.has(r.name.toLocaleLowerCase('az'))) continue;
+      seen.add(r.name.toLocaleLowerCase('az'));
+      list.push({ id: r.id, name: r.name, db: false });
+    }
+    return list;
+  })();
+  const atlasRegions = regions.filter(region => matchesRegion(origin, region.id, regions));
+  const matchedDb = dbRegions.find(r => r.name.trim().toLocaleLowerCase('az') === originLower);
   const nameValid = product.name.trim().length > 0;
   const categoryValid = !!product.categoryId;
-  const baseValid = nameValid && categoryValid;
-
-  const categoryOptions = useMemo(
-    () => [
-      { value: '', label: 'Kateqoriya seçin' },
-      ...categories.map((c) => ({ value: c.id, label: c.name })),
-    ],
-    [categories]
-  );
-
-  const handleFieldChange = useCallback(
-    <K extends keyof Product>(field: K, value: Product[K]) => {
-      setProduct((prev) => ({ ...prev, [field]: value }));
-      if (field === 'name' && !product.slug) {
-        generateSlug();
-      }
-    },
-    [product.slug, setProduct, generateSlug]
-  );
-
-  const handleStatusTagToggle = useCallback(
-    (tag: ProductStatus) => {
-      const current = product.statusTags || [];
-      const updated = current.includes(tag)
-        ? current.filter((t) => t !== tag)
-        : [...current, tag];
-      setProduct((prev) => ({ ...prev, statusTags: updated }));
-    },
-    [product.statusTags, setProduct]
-  );
 
   return (
-    <div className="space-y-8">
-      {submitted && !baseValid && (
-        <motion.div
-          initial={{ opacity: 0, y: -10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
-        >
-          <AlertCircle className="h-5 w-5" />
-          <span>Ad və kateqoriya mütləq doldurulmalıdır.</span>
-        </motion.div>
-      )}
-
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h3 className="mb-4 text-base font-bold text-slate-800 flex items-center gap-2">
-          <Package className="h-5 w-5 text-emerald-600" />
-          Əsas Məlumatlar
-        </h3>
-
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-          <Input
-            label="Məhsul Adı"
-            name="name"
+    <div className="grid gap-6 rounded-ui bg-ui-surface p-4 shadow-inner md:grid-cols-[1.3fr,1.7fr]">
+      <div className="space-y-4">
+        <FormGroup label="Məhsul adı" icon={<Package />} required>
+          <input
+            type="text"
+            className={getInputClass(nameValid || !submitted)}
+            placeholder="Məs: Gədəbəy balı"
             value={product.name}
-            onChange={(value) => handleFieldChange('name', value)}
-            placeholder="Məs: Gədəbəy Dağ Balı"
-            required
-            error={submitted && !nameValid ? 'Ad mütləqdir' : undefined}
-            icon={<Package className="h-4 w-4" />}
-            className="border-2"
+            onChange={(e) =>
+              setProduct((s) => ({ ...s, name: e.target.value }))
+            }
+            onBlur={generateSlug}
           />
+          {!nameValid && submitted && (
+            <p className="mt-0.5 text-xs text-red-500">
+              Məhsul adı mütləq doldurulmalıdır.
+            </p>
+          )}
+        </FormGroup>
 
-          <div className="space-y-1">
-            <Input
-              label="Slug (URL üçün)"
-              name="slug"
-              value={product.slug}
-              onChange={(value) => handleFieldChange('slug', value)}
-              placeholder="məs: gedebey-dag-bali"
-              icon={<Link2 className="h-4 w-4" />}
-              className="border-2"
-              helper="Məhsulun URL-də istifadə olunacaq unikal identifikator"
-            />
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={generateSlug}
-              className="mt-1"
-            >
-              Ad əsasında avtomatik yarat
-            </Button>
-          </div>
-        </div>
+        <FormGroup
+          label="Kateqoriya"
+          icon={<Layers />}
+          description="Məs: Bal, Süd məhsulları, Tərəvəz və s."
+          required
+        >
+          <select
+            className={`${getInputClass(
+              categoryValid || !submitted,
+            )} appearance-none`}
+            value={product.categoryId}
+            onChange={(e) =>
+              setProduct((s) => ({ ...s, categoryId: e.target.value }))
+            }
+          >
+            <option value="">Kateqoriya seçin...</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          {!categoryValid && submitted && (
+            <p className="mt-0.5 text-xs text-red-500">
+              Kateqoriya seçmək vacibdir.
+            </p>
+          )}
+        </FormGroup>
 
-        <div className="mt-4 max-w-md">
-          <Select
-            label="Kateqoriya"
-            value={product.categoryId || ''}
-            onChange={(value) => handleFieldChange('categoryId', value)}
-            options={categoryOptions}
-            required
-            error={submitted && !categoryValid ? 'Kateqoriya mütləqdir' : undefined}
+        <FormGroup
+          label="Mənşə / Region"
+          icon={<Globe />}
+          description="Rayonun adını yazın və ya xəritədəki bölgələrdən birini seçin."
+        >
+          <a className="mb-2 inline-block text-sm font-semibold text-emerald-700 underline" href="/admin/settings/hero#product-region-catalog" target="_blank" rel="noopener noreferrer">Məhsul bölgələrini idarə et</a>
+          <input
+            type="text"
+            className={INPUT_BASE}
+            list="yaylaq-product-origins"
+            maxLength={100}
+            placeholder="Məs: Gədəbəy"
+            value={product.originRegion ?? ''}
+            onChange={(e) =>
+              setProduct((s) => ({ ...s, originRegion: e.target.value }))
+            }
           />
-        </div>
-      </div>
-
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h3 className="mb-4 text-base font-bold text-slate-800 flex items-center gap-2">
-          <FileText className="h-5 w-5 text-emerald-600" />
-          Təsvir
-        </h3>
-
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-          <Textarea
-            label="Qısa Təsvir (meta)"
-            name="shortDescription"
-            value={product.shortDescription || ''}
-            onChange={(e) => handleFieldChange('shortDescription', e.target.value)}
-            placeholder="Məhsul haqqında qısa məlumat (SEO üçün)"
-            rows={2}
-            className="border-2"
-          />
-          <Textarea
-            label="Tam Təsvir"
-            name="description"
-            value={product.description || ''}
-            onChange={(e) => handleFieldChange('description', e.target.value)}
-            placeholder="Məhsul haqqında ətraflı məlumat"
-            rows={4}
-            className="border-2"
-          />
-        </div>
-      </div>
-
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h3 className="mb-4 text-base font-bold text-slate-800 flex items-center gap-2">
-          <MapPin className="h-5 w-5 text-emerald-600" />
-          Mənşə və Xüsusiyyətlər
-        </h3>
-
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-          <Input
-            label="Mənşə Regionu"
-            name="originRegion"
-            value={product.originRegion || ''}
-            onChange={(value) => handleFieldChange('originRegion', value)}
-            placeholder="Məs: Gədəbəy, Şəki"
-            icon={<MapPin className="h-4 w-4" />}
-            className="border-2"
-          />
-
-          <ArrayFieldInput
-            label="Etiketlər"
-            items={product.tags || []}
-            setItems={(newTags) => handleFieldChange('tags', newTags)}
-            placeholder="Məs: organik, təbii, bal"
-            icon={<Tag className="h-4 w-4" />}
-            limit={10}
-          />
-        </div>
-
-        <div className="mt-5">
-          <label className="text-sm font-semibold text-slate-700 flex items-center gap-2 mb-3">
-            <Star className="h-4 w-4 text-amber-500" />
-            Status Etiketləri
-          </label>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            {([
-              { key: 'newArrival' as ProductStatus, label: 'Yeni gələn', icon: <Leaf className="h-4 w-4" /> },
-              { key: 'featured' as ProductStatus, label: 'Seçilmiş', icon: <Crown className="h-4 w-4" /> },
-              { key: 'seasonal' as ProductStatus, label: 'Mövsümi', icon: <Calendar className="h-4 w-4" /> },
-            ]).map(({ key, label, icon }) => {
-              const active = (product.statusTags || []).includes(key);
-              return (
-                <div
-                  key={key}
-                  className="flex items-center justify-between rounded-xl border border-slate-200 bg-white/80 p-3 shadow-sm transition hover:shadow-md"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="text-emerald-600">{icon}</span>
-                    <span className="text-sm font-medium text-slate-700">{label}</span>
-                  </div>
-                  <Switch
-                    label=""
-                    checked={active}
-                    onChange={() => handleStatusTagToggle(key)}
-                    className="border-0 bg-transparent p-0 shadow-none"
-                  />
-                </div>
-              );
+          <datalist id="yaylaq-product-origins">{selectableRegions.map(region => <option key={region.id} value={region.name} />)}</datalist>
+          <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Mənşə bölgələri">
+            {selectableRegions.map(region => {
+              const active = originLower === region.name.toLocaleLowerCase('az');
+              return <button key={region.id} type="button" aria-pressed={active}
+                title={region.db ? 'DB bölgəsi (/admin/about-us-dən idarə olunur)' : 'Dad xəritəsi bölgəsi'}
+                className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${active ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm' : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-emerald-400 hover:text-emerald-800'}`}
+                onClick={() => setProduct(current => ({ ...current, originRegion: region.name }))}>{region.name}</button>;
             })}
           </div>
-        </div>
+          <p className="mt-2 text-xs text-slate-600" role="status">
+            {atlasRegions.length
+              ? `Dad xəritəsində ${atlasRegions.map(region => region.name).join(', ')} bölməsində görünür.`
+              : matchedDb
+                ? `“${matchedDb.name}” ümumi bölgə siyahısındadır. Məhsul kataloquna qoşmaq üçün məhsul bölgələrində uyğun rayon adını əlavə edin.`
+                : origin
+                  ? 'Mənşə tanınmış bölgələrdən heç birinə uyğun gəlmir — sərbəst rayon adı da olar.'
+                  : 'Bölgə seçin və ya öz rayon adınızı yazın.'}
+          </p>
+        </FormGroup>
+
+        <FormGroup
+          label="Qısa mənşə mətni"
+          icon={<Info />}
+          description="Məs: Azərbaycanda istehsal olunub"
+        >
+          <input
+            type="text"
+            className={INPUT_BASE}
+            placeholder="Məs: Azərbaycanda istehsal olunub"
+            value={product.origin ?? ''}
+            onChange={(e) =>
+              setProduct((s) => ({ ...s, origin: e.target.value }))
+            }
+          />
+        </FormGroup>
       </div>
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h3 className="mb-4 text-base font-bold text-slate-800 flex items-center gap-2">
-          <Sparkles className="h-5 w-5 text-emerald-600" />
-          Xüsusi Xüsusiyyətlər
-        </h3>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Switch
-            label="Organik"
-            checked={product.isOrganic || false}
-            onChange={(checked) => handleFieldChange('isOrganic', checked)}
-            description="100% təbii, kimyəvi gübrəsiz"
-            className="border-slate-200 bg-white"
-          />
-          <Switch
-            label="Qlütensiz"
-            checked={product.isGlutenFree || false}
-            onChange={(checked) => handleFieldChange('isGlutenFree', checked)}
-            className="border-slate-200 bg-white"
-          />
-          <Switch
-            label="Vegan"
-            checked={product.isVegan || false}
-            onChange={(checked) => handleFieldChange('isVegan', checked)}
-            className="border-slate-200 bg-white"
-          />
-        </div>
-      </div>
-
-      <details className="rounded-2xl border border-slate-200 bg-white/50 p-4 shadow-sm transition hover:shadow-md">
-        <summary className="cursor-pointer text-sm font-semibold text-slate-700 flex items-center gap-2">
-          <Tag className="h-4 w-4 text-slate-500" />
-          SEO Parametrləri
-          <span className="ml-auto text-xs text-slate-400">(meta title & description)</span>
-        </summary>
-        <div className="mt-4 space-y-5">
-          <Input
-            label="Meta Title"
-            name="metaTitle"
-            value={product.metaTitle || ''}
-            onChange={(value) => handleFieldChange('metaTitle', value)}
-            placeholder="Səhifə başlığı (70 simvol)"
-            className="border-2"
-          />
-          <Textarea
-            label="Meta Description"
-            name="metaDescription"
-            value={product.metaDescription || ''}
-            onChange={(e) => handleFieldChange('metaDescription', e.target.value)}
-            placeholder="Səhifə təsviri (160 simvol)"
-            rows={2}
-            className="border-2"
-          />
-          <ArrayFieldInput
-            label="Meta Açar Sözlər"
-            items={product.metaKeywords || []}
-            setItems={(newKeywords) => handleFieldChange('metaKeywords', newKeywords)}
-            placeholder="organik, təbii, bal"
-            icon={<Tag className="h-4 w-4" />}
-            limit={10}
-          />
-        </div>
-      </details>
-
-      <div className="rounded-2xl bg-emerald-50/50 p-4 text-xs text-slate-600">
-        <p className="flex items-center gap-2">
-          <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-          Bütün dəyişikliklər avtomatik olaraq yadda saxlanılır.
-          {!baseValid && submitted && (
-            <span className="text-rose-600">Zəhmət olmasa ad və kateqoriyanı doldurun.</span>
-          )}
-        </p>
-      </div>
+      <FormGroup
+        label="Ətraflı təsvir"
+        icon={<FileText />}
+        description="Məhsul haqqında insan oxunaqlı, satış yönümlü təsvir yazın."
+      >
+        <textarea
+          className={`${TEXTAREA_BASE} min-h-[260px]`}
+          placeholder="Məhsulun dadı, tərkibi, istifadə sahələri, saxlanma qaydaları və s..."
+          value={product.description}
+          onChange={(e) =>
+            setProduct((s) => ({ ...s, description: e.target.value }))
+          }
+        />
+      </FormGroup>
     </div>
   );
 }

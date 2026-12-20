@@ -3,7 +3,7 @@
 import { useMemo, useState, useCallback } from "react";
 import { OrderFull, OrderStatusDisplay, SortKey, SortDirection } from "@/types/orders";
  
-type GetProductNameFn = (item: any) => string;
+type GetProductNameFn = (item: OrderFull['items'][number]) => string;
 
 export function useOrderFilters(
   orders: OrderFull[],
@@ -41,8 +41,8 @@ export function useOrderFilters(
     let list = orders;
 
     const q = searchTerm.trim().toLowerCase();
-    const startDate = dateFilterStart ? new Date(dateFilterStart) : null;
-    const endDate = dateFilterEnd ? new Date(dateFilterEnd) : null;
+    const startDate = dateFilterStart ? new Date(`${dateFilterStart}T00:00:00+04:00`) : null;
+    const endDate = dateFilterEnd ? new Date(`${dateFilterEnd}T23:59:59.999+04:00`) : null;
 
     list = list.filter((o) => {
       // Normalize status to lowercase for comparison
@@ -74,8 +74,8 @@ export function useOrderFilters(
       let bVal: number;
 
       if (sortKey === "total") {
-        aVal = a.total;
-        bVal = b.total;
+        aVal = Number(a.total);
+        bVal = Number(b.total);
       } else if (sortKey === "itemCount") {
         aVal = a.itemCount;
         bVal = b.itemCount;

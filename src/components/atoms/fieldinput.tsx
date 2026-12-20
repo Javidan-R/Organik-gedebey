@@ -1,7 +1,7 @@
 // src/components/atoms/array-field-input.tsx
 "use client";
 
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion } from "@/lib/motion";
 import { Plus, X } from "lucide-react";
 import { memo, useState, useCallback } from "react";
 import { Button } from "./button";
@@ -96,7 +96,7 @@ export const ArrayFieldInput = memo(
             <Plus className="h-4 w-4" />
           </Button>
         </div>
-        <div className="flex flex-wrap gap-2 pt-1 min-h-[44px] border border-slate-200 rounded-xl p-3 bg-white shadow-inner">
+        <div className="flex flex-wrap gap-2 pt-1 min-h-[44px] border border-ui-line rounded-ui-sm p-3 bg-ui-surface shadow-inner">
           <AnimatePresence>
             {items.map((item) => (
               <motion.div

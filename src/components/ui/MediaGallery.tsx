@@ -2,7 +2,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from '@/lib/motion';
 import {
   Maximize2,
   Minimize2,
@@ -13,7 +13,7 @@ import {
   ChevronRight,
   Film,
 } from 'lucide-react';
-import Image from 'next/image';
+import Image from '@/components/StorefrontImage';
 
 export type MediaItem = {
   id?: string;
@@ -147,6 +147,8 @@ export function MediaGallery({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [position, setPosition] = useState({ x: 50, y: 50 });
   const containerRef = useRef<HTMLDivElement>(null);
+  const reduced = useReducedMotion();
+  const touchOrigin = useRef<{ x: number; y: number } | null>(null);
   const imageRef = useRef<HTMLDivElement>(null);
 
   // Normalize all items: ensure url and thumbnail are strings
@@ -178,6 +180,7 @@ export function MediaGallery({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (!isFullscreen && !containerRef.current?.contains(document.activeElement)) return;
       if (e.key === 'ArrowRight') next();
       if (e.key === 'ArrowLeft') prev();
       if (e.key === 'Escape') {
@@ -188,13 +191,12 @@ export function MediaGallery({
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [next, prev]);
+  }, [next, prev, isFullscreen]);
 
   const toggleFullscreen = useCallback(() => {
     if (!containerRef.current) return;
     if (!document.fullscreenElement) {
       containerRef.current.requestFullscreen?.().catch(() => {});
-      setIsFullscreen(true);
     } else {
       document.exitFullscreen?.();
       setIsFullscreen(false);
@@ -203,13 +205,13 @@ export function MediaGallery({
 
   useEffect(() => {
     const onFullscreenChange = () => {
-      setIsFullscreen(!!document.fullscreenElement);
+      setIsFullscreen(document.fullscreenElement === containerRef.current);
     };
     document.addEventListener('fullscreenchange', onFullscreenChange);
     return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
   }, []);
 
-  const handleZoomIn = () => setZoomLevel((prev) => Math.min(prev + 0.25, 3));
+  const handleZoomIn = () => { setIsZoomed(true); setZoomLevel(prev => Math.min(prev + 0.25, 3)); };
   const handleZoomOut = () => setZoomLevel((prev) => Math.max(prev - 0.25, 0.5));
   const handleResetZoom = () => {
     setZoomLevel(1);
@@ -430,16 +432,32 @@ export function MediaGallery({
   return (
     <div
       ref={containerRef}
-      className={`relative w-full ${aspectClass} ${className}`}
+      onTouchStart={event => {
+        const touch = event.touches[0];
+        touchOrigin.current = event.touches.length === 1 && !isVideo && !isZoomed && touch ? { x: touch.clientX, y: touch.clientY } : null;
+      }}
+      onTouchCancel={() => { touchOrigin.current = null; }}
+      onTouchEnd={event => {
+        const origin = touchOrigin.current;
+        const touch = event.changedTouches[0];
+        touchOrigin.current = null;
+        if (!origin || !touch) return;
+        const dx = touch.clientX - origin.x;
+        if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(touch.clientY - origin.y) * 1.4) {
+          if (dx < 0) next();
+          else prev();
+        }
+      }}
+      className={`relative w-full ${className}`}
     >
-      <div className={`relative w-full h-full overflow-hidden rounded-2xl sm:rounded-3xl bg-white shadow-xl ${containerClassName}`}>
-        <AnimatePresence mode="wait">
+      <div className={`relative w-full ${isFullscreen ? "h-full" : aspectClass} overflow-hidden rounded-2xl sm:rounded-3xl bg-white shadow-xl ${containerClassName}`}>
+        <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={safeIndex}
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
-            transition={{ duration: 0.3 }}
+            transition={{ duration: reduced ? 0 : 0.38 }}
             className="relative w-full h-full"
           >
             {currentItem && renderMedia(currentItem, safeIndex)}

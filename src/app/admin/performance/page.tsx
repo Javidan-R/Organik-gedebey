@@ -1,182 +1,102 @@
-/**
- * Performance Dashboard - Monitor app metrics in real-time
- * Shows Web Vitals, API performance, and resource usage
- */
+'use client';
 
-'use client'
+import { Activity, AlertCircle, Gauge, RefreshCw } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { adminFetch } from '@/lib/fetch-admin';
+import { formatVitalValue, type VitalSummary } from '@/lib/performance/vitals';
 
-import { useEffect, useState } from 'react'
-import { performanceMonitor } from '@/lib/performance/monitor'
-import { cache } from '@/lib/performance/cache'
-import { Activity, TrendingUp, AlertCircle, Zap } from 'lucide-react'
+const number = new Intl.NumberFormat('az-AZ');
+const time = new Intl.DateTimeFormat('az-AZ', {
+  timeZone: 'Asia/Baku',
+  dateStyle: 'short',
+  timeStyle: 'short',
+});
 
 export default function PerformanceDashboard() {
-  const [metrics, setMetrics] = useState<any>(null)
-  const [alerts, setAlerts] = useState<any[]>([])
-  const [cacheStats, setCacheStats] = useState<any>(null)
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      // Update metrics every 5 seconds
-      const currentMetrics = performanceMonitor.getMetrics()
-      setMetrics(currentMetrics)
-
-      // Get cache stats
-      setCacheStats(cache.getStats())
-
-      // Fetch alerts from API
-      fetch('/api/metrics/vitals/summary', { method: 'GET' })
-        .then((res) => res.json())
-        .then((data) => {
-          setAlerts(data.alerts || [])
-        })
-        .catch(() => {
-          // Silent fail
-        })
-    }, 5000)
-
-    return () => clearInterval(interval)
-  }, [])
-
-  if (!metrics) {
-    return (
-      <div className="p-4 text-center text-gray-500">
-        Loading performance metrics...
-      </div>
-    )
-  }
+  const summary = useQuery({
+    queryKey: ['admin', 'web-vitals', '24h'],
+    queryFn: ({ signal }) => adminFetch<VitalSummary>('/api/metrics/vitals', { signal, cache: 'no-store' }),
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+    retry: false,
+  });
+  const data = summary.data;
 
   return (
-    <div className="space-y-6 p-6">
-      <h1 className="text-2xl font-bold">Performance Dashboard</h1>
-
-      {/* Key Metrics */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Page Load Time */}
-        <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-200">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm text-gray-600">Page Load</p>
-              <p className="text-2xl font-bold">
-                {metrics.pageLoadTime.toFixed(0)}ms
-              </p>
-            </div>
-            <Activity className="w-8 h-8 text-blue-500" />
-          </div>
-        </div>
-
-        {/* FPS */}
-        <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-200">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm text-gray-600">FPS</p>
-              <p className="text-2xl font-bold">{metrics.fps}</p>
-            </div>
-            <Zap className="w-8 h-8 text-green-500" />
-          </div>
-        </div>
-
-        {/* Memory Usage */}
-        <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-200">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm text-gray-600">Memory</p>
-              <p className="text-2xl font-bold">
-                {(
-                  metrics.memoryUsage.usedJSHeapSize / 1024 / 1024
-                ).toFixed(1)}MB
-              </p>
-            </div>
-            <AlertCircle className="w-8 h-8 text-orange-500" />
-          </div>
-        </div>
-
-        {/* Cache Hit Rate */}
-        <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-200">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm text-gray-600">Cache Hit Rate</p>
-              <p className="text-2xl font-bold">
-                {(cacheStats?.hitRate * 100 || 0).toFixed(0)}%
-              </p>
-            </div>
-            <TrendingUp className="w-8 h-8 text-purple-500" />
-          </div>
-        </div>
-      </div>
-
-      {/* Resource Timing */}
-      <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-200">
-        <h2 className="text-lg font-semibold mb-4">Slow Resources (Top 10)</h2>
+    <main className="mx-auto max-w-6xl space-y-6 p-4 sm:p-8">
+      <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-2">
-          {metrics.resourceTiming.slice(0, 10).map((resource: any, idx: number) => (
-            <div
-              key={idx}
-              className="flex items-center justify-between p-2 bg-gray-50 rounded"
-            >
-              <div className="flex-1">
-                <p className="text-sm font-medium truncate">{resource.name}</p>
-                <p className="text-xs text-gray-600">{resource.type}</p>
-              </div>
-              <div className="text-right">
-                <p className="text-sm font-semibold">
-                  {resource.duration.toFixed(0)}ms
-                </p>
-                <p className="text-xs text-gray-600">
-                  {(resource.size / 1024).toFixed(1)}KB
-                </p>
-              </div>
-            </div>
-          ))}
+          <p className="flex items-center gap-2 text-sm font-medium text-ui-muted">
+            <Activity className="size-4" aria-hidden="true" /> Son 24 saat
+          </p>
+          <h1 className="text-3xl font-semibold tracking-tight">Saytın performansı</h1>
+          <p className="text-sm text-ui-muted">Vitrin ziyarətlərindən seçilmiş real Web Vitals ölçümləri.</p>
         </div>
-      </div>
+        <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-ui border border-ui-line bg-ui-surface px-4 text-sm font-semibold disabled:opacity-60"
+          disabled={summary.isFetching} onClick={() => void summary.refetch()}>
+          <RefreshCw className="size-4" aria-hidden="true" />
+          {summary.isFetching ? 'Yenilənir…' : 'Yenilə'}
+        </button>
+      </header>
 
-      {/* Alerts */}
-      {alerts.length > 0 && (
-        <div className="bg-red-50 p-4 rounded-lg border border-red-200">
-          <h2 className="text-lg font-semibold text-red-800 mb-4">
-            Recent Alerts ({alerts.length})
-          </h2>
-          <div className="space-y-2">
-            {alerts.slice(0, 5).map((alert: any, idx: number) => (
-              <div
-                key={idx}
-                className="p-3 bg-white rounded border border-red-100 text-sm"
-              >
-                <p className="font-medium text-red-700">
-                  {alert.type}: {alert.name}
-                </p>
-                <p className="text-gray-600">
-                  Duration: {alert.duration}ms (threshold: {alert.threshold}ms)
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
+      {summary.isPending && (
+        <p role="status" className="rounded-ui border border-ui-line bg-ui-surface p-5">Ölçümlər yüklənir…</p>
       )}
+      {summary.isError && (
+        <p role="alert" className="rounded-ui border border-ui-line bg-ui-surface p-5">
+          {summary.error instanceof Error ? summary.error.message : 'Ölçümləri yükləmək mümkün olmadı.'}
+        </p>
+      )}
+      {data && (
+        <>
+          <section aria-label="Ölçüm xülasəsi" className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-ui border border-ui-line bg-ui-surface p-5 shadow-ui">
+              <Gauge className="mb-3 size-5" aria-hidden="true" />
+              <p className="text-sm text-ui-muted">Ölçüm sayı</p>
+              <p className="text-3xl font-semibold tabular-nums">{number.format(data.totalMetrics)}</p>
+            </div>
+            <div className="rounded-ui border border-ui-line bg-ui-surface p-5 shadow-ui">
+              <AlertCircle className="mb-3 size-5" aria-hidden="true" />
+              <p className="text-sm text-ui-muted">Zəif qiymətləndirilən ölçümlər</p>
+              <p className="text-3xl font-semibold tabular-nums">{number.format(data.poorMetricsCount)}</p>
+            </div>
+          </section>
 
-      {/* Cache Statistics */}
-      <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-200">
-        <h2 className="text-lg font-semibold mb-4">Cache Statistics</h2>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div>
-            <p className="text-sm text-gray-600">Hits</p>
-            <p className="text-xl font-bold">{cacheStats?.hits || 0}</p>
-          </div>
-          <div>
-            <p className="text-sm text-gray-600">Misses</p>
-            <p className="text-xl font-bold">{cacheStats?.misses || 0}</p>
-          </div>
-          <div>
-            <p className="text-sm text-gray-600">Sets</p>
-            <p className="text-xl font-bold">{cacheStats?.sets || 0}</p>
-          </div>
-          <div>
-            <p className="text-sm text-gray-600">Cache Size</p>
-            <p className="text-xl font-bold">{cacheStats?.size || 0}</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
+          {data.metrics.length > 0 ? (
+            <section className="rounded-ui border border-ui-line bg-ui-surface p-5 shadow-ui">
+              <h2 className="mb-4 text-lg font-semibold">Göstəricilər üzrə orta dəyər</h2>
+              <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {data.metrics.map(metric => (
+                  <div key={metric.name} className="rounded-ui border border-ui-line p-4">
+                    <dt className="text-sm font-semibold">{metric.name}</dt>
+                    <dd className="mt-1 text-2xl font-semibold tabular-nums">{formatVitalValue(metric.name, metric.average)}</dd>
+                    <dd className="mt-1 text-sm text-ui-muted">{number.format(metric.samples)} ölçüm · {number.format(metric.poor)} zəif</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          ) : (
+            <p className="rounded-ui border border-ui-line bg-ui-surface p-5 text-ui-muted">Son 24 saat üçün ölçüm qeydə alınmayıb.</p>
+          )}
+
+          {data.alerts.length > 0 && (
+            <section className="rounded-ui border border-ui-line bg-ui-surface p-5 shadow-ui">
+              <h2 className="mb-3 text-lg font-semibold">Son zəif nəticələr</h2>
+              <ul className="divide-y divide-ui-line">
+                {data.alerts.map(alert => (
+                  <li key={alert.id} className="grid gap-1 py-3 sm:grid-cols-[1fr_auto] sm:gap-4">
+                    <div className="min-w-0">
+                      <p className="font-semibold">{alert.name} · {formatVitalValue(alert.name, alert.value)}</p>
+                      <p className="break-all text-sm text-ui-muted">{alert.path}</p>
+                    </div>
+                    <time className="text-sm text-ui-muted" dateTime={alert.timestamp}>{time.format(new Date(alert.timestamp))}</time>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
+      )}
+    </main>
+  );
 }

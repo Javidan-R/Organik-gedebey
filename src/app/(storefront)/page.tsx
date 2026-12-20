@@ -1,76 +1,106 @@
+import { unstable_cache } from 'next/cache';
+import { getPublicCatalog } from '@/lib/data/catalog';
+import { homeCatalogLimit } from '@/lib/data/catalog-client';
+// src/app/(storefront)/page.tsx
 import { Metadata } from 'next';
-import dynamic from 'next/dynamic';
-import { db } from '@/lib/db';
-import { products, categories, productImages } from '@/lib/db/schema';
-import { eq, desc } from 'drizzle-orm';
+import { Suspense } from 'react';
 import { JsonLd } from '@/components/seo/JsonLd';
+import { HomePageClient } from './HomePageClient';
+import { HomePageIntro } from './HomePageIntro';
+import { APP_CONFIG } from '@/lib/config';
+import { HOME_MARKET_FAQ } from '@/data/home-marketing';
+import { resolveHomeSections } from '@/lib/storefront/home-layout';
+import { homeSettingKeys, type HomeSettings } from '@/lib/public-settings';
+import { getRuntimeSettings } from '@/lib/storefront/runtime-settings';
+import './home.css';
+import './home-marketing.css';
+import './home-village.css';
 
-const HomePageClient = dynamic(
-  () => import('./HomePageClient').then(mod => mod.HomePageClient),
-  {
-    loading: () => <div className="min-h-screen flex items-center justify-center">Yüklənir..</div>
-  }
-)
+// ISR: HTML 15 saniyə keşlənir — keçidlər ana səhifəyə demək olar ki, anlıq olur.
+// Məlumatlar da 15s keşdədiri (aşağıda) və admin yazıları 'catalog'/'home-catalog'
+// tag-ləri ilə invalidate edir; səbət/qeydiyyat hər zaman canlı qiymət yoxlayır.
+export const revalidate = 15;
 
-export const revalidate = 60;
-
-export const metadata: Metadata = {
-  title: 'Organik Gədəbəy – 100% Təbii Kənd Məhsulları | Bal, Pendir, Qaymaq, Bəhməz, Sirkə',
-  description: 'Gədəbəy dağlarından birbaşa süfrənizə: ən təbii bal, qaymaq, pendir, bəhməz, sirkə, quru meyvələr. 100% təbii, əl istehsalı, ekoloji təmiz kənd məhsulları. Azərbaycanın ən yaxşı organik məhsul mağazası. Pulsuz çatdırılma.',
-  keywords: ['organik məhsullar', 'kənd məhsulları', 'Gədəbəy bal', 'təbii bal', 'qaymaq', 'pendir', 'bəhməz', 'sirkə', 'quru meyvə', 'dağ məhsulları', 'ekoloji məhsullar', 'əl istehsalı', 'Azərbaycan kənd məhsulları', 'təbii qida', 'organik bazar', 'Gədəbəy rayonu', 'səhər yeməyi', 'süd məhsulları', 'təbii çərəz', 'dağ balı', 'arı məhsulları', 'ev yeməyi', 'sağlam qida', 'online alış-veriş', 'kənd məhsulları satışı'],
-  openGraph: {
-    title: 'Organik Gədəbəy – 100% Təbii Kənd Məhsulları | Bal, Pendir, Qaymaq',
-    description: 'Gədəbəy dağlarından birbaşa süfrənizə: ən təbii bal, qaymaq, pendir, bəhməz, sirkə. 100% təbii, əl istehsalı. Pulsuz çatdırılma.',
-    images: ['/og-image.jpg'],
-    type: 'website',
-    locale: 'az_AZ',
-  },
-  alternates: {
-    canonical: '/',
-  },
+const homeShareImage = {
+  url: '/images/home/yaylaq-shepherd.webp',
+  width: 1672,
+  height: 941,
+  alt: 'Dağ yaylağında çoban və otlayan qoyun sürüsü',
 };
 
-async function getInitialData(): Promise<{
-  products: any[];
-  categories: any[];
-}> {
-  // Optimize: Only fetch active products, reduce relation payloads and keep the homepage fast
-  const allProducts = await (db.query as any).products.findMany({
-    where: eq(products.archived, false),
-    with: {
-      category: {
-        columns: { id: true, name: true, slug: true, image: true },
-      },
-      images: {
-        columns: { id: true, url: true, altText: true, displayOrder: true },
-        orderBy: [desc(productImages.displayOrder)],
-        limit: 4,
-      },
-      tags: true,
-      variants: true,
-    },
-    orderBy: [desc(products.createdAt)],
-    limit: 35,
-  });
-  const allCategories = await db.select().from(categories).where(eq(categories.archived, false));
-  // Orders removed - not needed for storefront and causes performance issues
+export async function generateMetadata(): Promise<Metadata> {
+  const settings = await getRuntimeSettings();
+  const title = settings.metaTitle?.trim().replace(/organik\s+yaylaq/gi, 'Yaylaq') || 'Yaylaq – Təbiətin Ən Saf Dadı';
+  const description = settings.metaDescription?.trim().replace(/organik\s+yaylaq/gi, 'Yaylaq')
+    || 'Yaylaqda bal, pendir, qaymaq və kənd nemətlərini seçin. Səbətinizi qurun, ünvana çatdırılma və ya mağazadan təhvil seçin.';
+  const image = settings.ogImage?.trim() ? { url: settings.ogImage.trim(), alt: 'Yaylaq' } : homeShareImage;
+
   return {
-    products: allProducts,
-    categories: allCategories,
+    title: { absolute: title },
+    description,
+    keywords: settings.metaKeywords?.length ? settings.metaKeywords : [
+      'Azərbaycan kənd məhsulları', 'dağ balı', 'kənd pendiri', 'hədiyyə səbəti', 'Yaylaq',
+    ],
+    openGraph: {
+      title,
+      description,
+      images: [image],
+      type: 'website',
+      url: settings.canonicalUrl?.trim() || '/',
+      siteName: 'Yaylaq',
+      locale: 'az_AZ',
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      images: [image],
+    },
+    alternates: { canonical: settings.canonicalUrl?.trim() || '/' },
   };
 }
+
+// Short preview cache avoids repeating seven database reads on every home visit.
+// Cart availability and checkout always verify live prices and stock.
+const getInitialData = unstable_cache(
+  () => getPublicCatalog({ limit: homeCatalogLimit }),
+  ['home-catalog-v3'],
+  { revalidate: 15, tags: ['home-catalog', 'catalog', 'categories'] },
+);
+
+async function HomeCatalog({ settings }: { settings: HomeSettings }) {
+  const frame = (children: React.ReactNode) => (
+    <div className="restored-home">
+      <div className="home-landscape" aria-hidden="true" />
+      <div className="home-page-content">{children}</div>
+    </div>
+  );
+  const initialData = await getInitialData().catch(() => undefined);
+  return frame(
+    <HomePageClient initialData={initialData ?? { products: [], categories: [] }} settings={settings}
+      initialLoadFailed={!initialData} referenceTime={Date.now()} />
+  );
+}
+
 export default async function HomePage() {
-  const initialData = await getInitialData();
-  
+  const runtime = await getRuntimeSettings();
+  const homeSettings = Object.fromEntries(
+    homeSettingKeys.flatMap(key => runtime[key] === undefined ? [] : [[key, runtime[key]]])
+  ) as HomeSettings;
+
+  const hidden = new Set(resolveHomeSections(homeSettings.homeSectionLayout).filter(section => !section.visible).map(section => section.id));
+
+  const homeUrl = new URL('/', APP_CONFIG.url).href;
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'WebSite',
-    name: 'Organik Gədəbəy',
-    url: 'https://organikgedebey.az',
-    description: 'Gədəbəy dağlarından birbaşa süfrənizə: ən təbii bal, qaymaq, pendir, bəhməz, sirkə, quru meyvələr. 100% təbii, əl istehsalı, ekoloji təmiz kənd məhsulları.',
+    name: 'Yaylaq',
+    url: homeUrl,
+    description:
+      'Yaylaqda kənd nemətlərini və hədiyyə səbətlərini kəşf edin.',
     potentialAction: {
       '@type': 'SearchAction',
-      target: 'https://organikgedebey.az/search?q={search_term_string}',
+      target: `${homeUrl}products?q={search_term_string}`,
       'query-input': 'required name=search_term_string',
     },
   };
@@ -78,10 +108,11 @@ export default async function HomePage() {
   const organizationJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Organization',
-    name: 'Organik Gədəbəy',
-    url: 'https://organikgedebey.az',
-    logo: 'https://organikgedebey.az/organik_gedebey_logo.jpeg',
-    description: 'Gədəbəy dağlarından birbaşa süfrənizə: ən təbii bal, qaymaq, pendir, bəhməz, sirkə, quru meyvələr. 100% təbii, əl istehsalı, ekoloji təmiz kənd məhsulları. Azərbaycanın ən yaxşı organik məhsul mağazası.',
+    name: 'Yaylaq',
+    url: homeUrl,
+    logo: new URL('/yaylaq-mark.jpg', homeUrl).href,
+    description:
+      'Bal, pendir, qaymaq və Azərbaycan kəndlərindən ilhamlanan süfrə seçimləri.',
     address: {
       '@type': 'PostalAddress',
       addressLocality: 'Gədəbəy',
@@ -90,29 +121,30 @@ export default async function HomePage() {
     },
     contactPoint: {
       '@type': 'ContactPoint',
-      telephone: '+994-XX-XXX-XX-XX',
+      telephone: '+994-77-367-60-21',
       contactType: 'customer service',
       availableLanguage: 'Azerbaijani',
     },
     sameAs: [
-      'https://www.facebook.com/organikgedebey',
-      'https://www.instagram.com/organikgedebey',
+      'https://www.facebook.com/yaylaq',
+      'https://www.instagram.com/yaylaq',
     ],
   };
 
   const localBusinessJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'LocalBusiness',
-    name: 'Organik Gədəbəy',
-    image: 'https://organikgedebey.az/organik_gedebey_logo.jpeg',
-    description: 'Gədəbəy dağlarından birbaşa süfrənizə: ən təbii bal, qaymaq, pendir, bəhməz, sirkə, quru meyvələr. 100% təbii, əl istehsalı, ekoloji təmiz kənd məhsulları.',
+    name: 'Yaylaq',
+    image: new URL('/yaylaq-mark.jpg', homeUrl).href,
+    description:
+      'Yaylaqda kənd nemətlərini və hədiyyə səbətlərini kəşf edin.',
     address: {
       '@type': 'PostalAddress',
       addressLocality: 'Gədəbəy',
       addressRegion: 'Gədəbəy Rayonu',
       addressCountry: 'AZ',
     },
-    priceRange: '₺₺',
+    priceRange: '₼₼',
     openingHoursSpecification: {
       '@type': 'OpeningHoursSpecification',
       dayOfWeek: [
@@ -128,46 +160,20 @@ export default async function HomePage() {
       closes: '23:00',
     },
     telephone: '+994-77-367-60-21',
-    url: 'https://organikgedebey.az',
+    url: homeUrl,
   };
 
+  const faqItems = Array.isArray(runtime.faq) && runtime.faq.length
+    ? runtime.faq.filter(item => item && typeof item.question === 'string' && typeof item.answer === 'string')
+    : HOME_MARKET_FAQ.map(([question, answer]) => ({ question, answer }));
   const faqJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
-    mainEntity: [
-      {
-        '@type': 'Question',
-        name: 'Məhsullarınız nə qədər təbii və ekoloji təmizdir?',
-        acceptedAnswer: {
-          '@type': 'Answer',
-          text: 'Bütün məhsullarımız Gədəbəy dağlarından birbaşa gəlir, 100% təbii, əl istehsalı və ekoloji təmizdir. Heç bir kimyəvi əlavə və konservant istifadə olunmur.',
-        },
-      },
-      {
-        '@type': 'Question',
-        name: 'Çatdırılma xidmətiniz varmı?',
-        acceptedAnswer: {
-          '@type': 'Answer',
-          text: 'Bəli, Gədəbəy daxilində pulsuz çatdırılma xidmətimiz var. Başqa bölgələrə 2-3 gündə çatdırılma edilir.',
-        },
-      },
-      {
-        '@type': 'Question',
-        name: 'Hansı məhsulları satırsınız?',
-        acceptedAnswer: {
-          '@type': 'Answer',
-          text: 'Bal, qaymaq, pendir, bəhməz, sirkə, quru meyvələr, süd məhsulları və digər təbii kənd məhsulları satırıq.',
-        },
-      },
-      {
-        '@type': 'Question',
-        name: 'Ödənişi necə edə bilərəm?',
-        acceptedAnswer: {
-          '@type': 'Answer',
-          text: 'Ödənişi karta nağd, online ödəniş və ya WhatsApp vasitəsilə edə bilərsiniz.',
-        },
-      },
-    ],
+    mainEntity: faqItems.map(item => ({
+      '@type': 'Question',
+      name: item.question,
+      acceptedAnswer: { '@type': 'Answer', text: item.answer },
+    })),
   };
 
   return (
@@ -175,9 +181,12 @@ export default async function HomePage() {
       <JsonLd data={jsonLd} />
       <JsonLd data={organizationJsonLd} />
       <JsonLd data={localBusinessJsonLd} />
-      <JsonLd data={faqJsonLd} />
+      {!hidden.has('faq') && <JsonLd data={faqJsonLd} />}
 
-        <HomePageClient initialData={initialData} />
+      <HomePageIntro settings={homeSettings} />
+      <Suspense fallback={<div className="restored-home"><div className="home-landscape" aria-hidden="true" /><div className="home-page-content"><div className="home-catalog-skeleton village-loading" role="status" aria-label="Məhsullar yüklənir">{[1, 2, 3, 4].map(n => <div key={n} />)}</div></div></div>}>
+        <HomeCatalog settings={homeSettings} />
+      </Suspense>
     </>
   );
 }

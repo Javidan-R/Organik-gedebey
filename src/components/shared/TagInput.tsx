@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { INPUT_BASE } from "../admin/products/ProductEditModal";
+import { INPUT_BASE } from "../admin/products/productEditorFields";
 
 import  {  KeyboardEvent,} from 'react'
 type TagInputProps = {

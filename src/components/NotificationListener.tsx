@@ -1,31 +1,31 @@
-// components/NotificationListener.tsx
-'use client'
+'use client';
 
-import { useEffect } from 'react'
-import { useSession } from 'next-auth/react'
-import { subscribeToNotifications } from '@/lib/pusher/client'
-import toast from 'react-hot-toast'
+import { useEffect } from 'react';
+import { useAuthStore } from '@/lib/auth-store';
+import toast from 'react-hot-toast';
 
 export function NotificationListener() {
-  const { data: session } = useSession()
-  
+  const userId = useAuthStore(state => state.user?.id);
+
   useEffect(() => {
-    if (!session?.user?.id) return
-    
-    const unsubscribe = subscribeToNotifications(
-      session.user.id,
-      (notification) => {
-        toast.success(notification.title, {
-          duration: 3000,
-          position: 'top-right',
+    if (!userId) return;
+    let disposed = false;
+    let unsubscribe: (() => void) | undefined;
 
+    void import('@/lib/pusher/client').then(({ subscribeToNotifications }) => {
+      if (disposed) return;
+      unsubscribe = subscribeToNotifications(userId, notification => {
+        toast.success(notification.title, { duration: 3000, position: 'top-right' });
+      });
+    }).catch(() => {
+      // The inbox remains available when the realtime client cannot load.
+    });
 
-        })
-      }
-    ) 
-    
-    return unsubscribe
-  }, [session?.user?.id])
-  
-  return null
+    return () => {
+      disposed = true;
+      unsubscribe?.();
+    };
+  }, [userId]);
+
+  return null;
 }

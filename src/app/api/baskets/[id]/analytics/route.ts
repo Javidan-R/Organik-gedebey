@@ -3,16 +3,19 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { baskets, basketAnalytics, basketReviews, basketFavorites } from '@/lib/db/schema'
-import { eq, and, gte } from 'drizzle-orm'
+import { baskets, basketAnalytics, basketReviews, basketFavorites, orderItems, orders } from '@/lib/db/schema'
+import { eq, and, gte, sql, inArray } from 'drizzle-orm'
 import { requireAuth, AuthError } from '@/lib/auth'
+import { CONFIRMED_ORDER_STATUSES } from '@/lib/activity/contracts';
+import { logger } from '@/lib/logger';
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     await requireAuth(request, ['ADMIN', 'MANAGER', 'SUPERADMIN'])
+    const { id } = await params
 
     const { searchParams } = new URL(request.url)
     const period = searchParams.get('period') || '30d'
@@ -36,7 +39,7 @@ export async function GET(
 
     // Get basket details
     const basket = await db.query.baskets.findFirst({
-      where: eq(baskets.id, params.id),
+      where: eq(baskets.id, (await params).id),
     })
 
     if (!basket) {
@@ -46,7 +49,7 @@ export async function GET(
     // Get analytics events
     const events = await db.query.basketAnalytics.findMany({
       where: and(
-        eq(basketAnalytics.basketId, params.id),
+        eq(basketAnalytics.basketId, (await params).id),
         gte(basketAnalytics.createdAt, startDate)
       ),
     })
@@ -55,13 +58,15 @@ export async function GET(
     const views = events.filter(e => e.eventType === 'view').length
     const clicks = events.filter(e => e.eventType === 'click').length
     const addToCart = events.filter(e => e.eventType === 'add_to_cart').length
-    const purchases = events.filter(e => e.eventType === 'purchase').length
+    const [purchaseRow] = await db.select({ count: sql<number>`count(distinct ${orders.id})` }).from(orderItems)
+      .innerJoin(orders, eq(orderItems.orderId, orders.id)).where(and(eq(orderItems.basketId, id), gte(orders.createdAt, startDate), inArray(orders.status, [...CONFIRMED_ORDER_STATUSES])));
+    const purchases = Number(purchaseRow?.count ?? 0)
 
     const conversionRate = views > 0 ? (purchases / views) * 100 : 0
 
     // Get reviews stats
     const reviews = await db.query.basketReviews.findMany({
-      where: eq(basketReviews.basketId, params.id),
+      where: and(eq(basketReviews.basketId, (await params).id), eq(basketReviews.isApproved, true)),
     })
 
     const avgRating = reviews.length > 0
@@ -70,7 +75,7 @@ export async function GET(
 
     // Get favorites count
     const favorites = await db.query.basketFavorites.findMany({
-      where: eq(basketFavorites.basketId, params.id),
+      where: eq(basketFavorites.basketId, (await params).id),
     })
 
     return NextResponse.json({
@@ -95,6 +100,7 @@ export async function GET(
           addToCart,
           purchases,
           conversionRate: parseFloat(conversionRate.toFixed(2)),
+          purchaseSource: 'confirmed_orders',
         },
         reviews: {
           total: reviews.length,
@@ -109,7 +115,7 @@ export async function GET(
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status })
     }
-    console.error('[baskets/[id]/analytics] error:', error)
+    logger.error('[baskets/[id]/analytics] error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }

@@ -1,12 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import Image from "@/components/StorefrontImage";
 
 export default function BasketModal({ item, onClose }: any) {
-  if (!item) return null;
- 
-  const [selectedVariant, setSelectedVariant] = useState(item.variants?.[0] || null);
+  const [selectedVariant, setSelectedVariant] = useState(item?.variants?.[0] || null);
   const [quantity, setQuantity] = useState(1);
+  if (!item) return null;
 
   const variantData = selectedVariant || item.variants?.[0];
   const price = variantData ? parseFloat(variantData.price) : 0;
@@ -20,9 +20,9 @@ export default function BasketModal({ item, onClose }: any) {
 
   return (
     <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center px-4">
-      <div className="bg-white rounded-3xl max-w-3xl w-full overflow-hidden max-h-[90vh] overflow-y-auto">
+      <div className="bg-ui-surface rounded-ui-lg max-w-3xl w-full overflow-hidden max-h-[90vh] overflow-y-auto">
         <div className="relative h-72">
-          <img src={item.media?.[0]?.url || item.media?.[0]?.src} className="w-full h-full object-cover" />
+          <Image src={item.media?.[0]?.url || item.media?.[0]?.src || ""} alt={item.name} fill sizes="(max-width: 800px) 100vw, 768px" className="object-cover" />
           <button onClick={onClose} className="absolute top-4 right-4 bg-white px-3 py-1 rounded-full">✕</button>
           {discount > 0 && (
             <div className="absolute top-4 left-4 bg-red-500 text-white px-3 py-1 rounded-full text-sm font-bold">

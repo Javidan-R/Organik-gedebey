@@ -5,7 +5,7 @@ export const productJsonLd = (p: any, price: number) => ({
   name: p.name,
   image: p.images?.slice(0,4) || [],
   description: p.description,
-  brand: "Organik Gədəbəy",
+  brand: "Yaylaq",
   sku: p.variants?.[0]?.sku || p.slug,
   offers: {
     "@type": "Offer",
@@ -14,4 +14,3 @@ export const productJsonLd = (p: any, price: number) => ({
     availability: (p.variants?.[0]?.stock ?? 0) > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
   },
 })
-  

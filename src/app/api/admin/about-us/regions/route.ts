@@ -5,6 +5,8 @@ import { aboutUsRegions } from '@/lib/db/schema';
 import { eq, asc } from 'drizzle-orm';
 import { z } from 'zod';
 import { requireAdminAuth, AuthError } from '@/lib/auth';
+import { logger } from '@/lib/logger';
+import { revalidateTag } from 'next/cache';
 
 const regionSchema = z.object({
   name: z.string().min(1),
@@ -14,7 +16,7 @@ const regionSchema = z.object({
   displayOrder: z.number().int().optional(),
   isActive: z.boolean().optional(),
 });
-
+ 
 export async function GET(request: NextRequest) {
   try {
     await requireAdminAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
@@ -22,14 +24,14 @@ export async function GET(request: NextRequest) {
     const regions = await db
       .select()
       .from(aboutUsRegions)
-      .orderBy(asc(aboutUsRegions.displayOrder));
+      .orderBy(asc(aboutUsRegions.displayOrder), asc(aboutUsRegions.id));
 
     return NextResponse.json(regions);
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('GET /admin/about-us/regions error:', error);
+    logger.error('GET /admin/about-us/regions error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }
@@ -50,6 +52,7 @@ export async function POST(request: NextRequest) {
       })
       .returning();
 
+    revalidateTag('regions', { expire: 0 });
     return NextResponse.json(newRegion, { status: 201 });
   } catch (error) {
     if (error instanceof AuthError) {
@@ -58,7 +61,7 @@ export async function POST(request: NextRequest) {
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: 'Validasiya xətası', details: error.issues }, { status: 400 });
     }
-    console.error('POST /admin/about-us/regions error:', error);
+    logger.error('POST /admin/about-us/regions error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }

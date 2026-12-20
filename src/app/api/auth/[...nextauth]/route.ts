@@ -5,9 +5,13 @@ import bcrypt from 'bcryptjs';
 import { db } from '@/lib/db';
 import { users } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
-import { logger } from '@sentry/nextjs';
-
-export const authOptions: AuthOptions = {
+import { checkRateLimit } from '@/lib/rate-limit';
+import { loginSchema } from '@/lib/auth/schemas';
+import { logger } from '@/lib/logger';
+import { STAFF_LOGIN_ROLES } from '@/lib/auth/staff-roles';
+import { isValidUUID } from '@/lib/validation';
+ 
+const authOptions: AuthOptions = {
   providers: [
     CredentialsProvider({
       name: 'credentials',
@@ -15,10 +19,13 @@ export const authOptions: AuthOptions = {
         email: { label: 'Email', type: 'email' },
         password: { label: 'Şifrə', type: 'password' },
       },
-      async authorize(credentials) {
-        if (!credentials?.email || !credentials?.password) return null;
-
-        const normalizedEmail = credentials.email.toLowerCase().trim();
+      async authorize(credentials, request) {
+        const parsed = loginSchema.safeParse(credentials);
+        if (!parsed.success) return null;
+        const forwarded = request.headers?.['x-forwarded-for'];
+        const ip = typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : 'unknown';
+        if (!checkRateLimit('auth:legacy-login', ip, 10, 15 * 60 * 1000).allowed) return null;
+        const normalizedEmail = parsed.data.email;
 
         try {
           const [user] = await db
@@ -28,19 +35,17 @@ export const authOptions: AuthOptions = {
             .limit(1);
 
           if (!user || !user.passwordHash) {
-            // Timing attack qarşısını almaq üçün fake hash yoxlaması
             await bcrypt.compare(
-              credentials.password,
-              '$2a$12$invalidhashtopreventtimingattack00000000000'
+              parsed.data.password,
+              '$2a$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewFkWFfKqjBmr.f'
             );
             return null;
           }
 
-          const isValid = await bcrypt.compare(credentials.password, user.passwordHash);
-          if (!isValid) return null;
+          const isValid = await bcrypt.compare(parsed.data.password, user.passwordHash);
+          if (!isValid || !user.isActive || user.isBlocked) return null;
 
-          // Yalnız admin roluna icazə
-          if (!['ADMIN', 'SUPERADMIN', 'MANAGER', 'WAREHOUSE_STAFF'].includes(user.role)) {
+          if (!STAFF_LOGIN_ROLES.some(role => role === user.role)) {
             return null;
           }
 
@@ -49,14 +54,10 @@ export const authOptions: AuthOptions = {
             email: user.email,
             name: `${user.firstName} ${user.lastName}`,
             role: user.role,
+            tokenVersion: user.tokenVersion,
           };
         } catch (error) {
-          // 'error' dəyişəni unknown tipdədir, birbaşa logger-ə ötürmək olmur.
-          // Ona görə string-ə çeviririk.
-          logger.error(
-            '[nextauth] authorize error:',
-            error instanceof Error ? { message: error.message } : { message: String(error) }
-          );
+          logger.error('Legacy login failed', error);
           return null;
         }
       },
@@ -68,16 +69,25 @@ export const authOptions: AuthOptions = {
   },
   callbacks: {
     async jwt({ token, user }) {
-      if (user) {
-        token.id = user.id;
-        token.role = (user as any).role;
+      if (user) return { ...token, id: user.id, role: user.role, tokenVersion: user.tokenVersion };
+      if (typeof token.id !== 'string' || !isValidUUID(token.id) || !Number.isSafeInteger(token.tokenVersion)) {
+        throw new Error('Invalid staff session');
       }
-      return token;
+      const [dbUser] = await db
+        .select({ tokenVersion: users.tokenVersion, role: users.role, isActive: users.isActive, isBlocked: users.isBlocked })
+        .from(users)
+        .where(eq(users.id, token.id))
+        .limit(1);
+      if (!dbUser?.isActive || dbUser.isBlocked || dbUser.tokenVersion !== token.tokenVersion ||
+          !STAFF_LOGIN_ROLES.some(role => role === dbUser.role)) {
+        throw new Error('Inactive staff session');
+      }
+      return { ...token, role: dbUser.role };
     },
     async session({ session, token }) {
       if (session.user) {
-        (session.user as any).id = token.id;
-        (session.user as any).role = token.role;
+        session.user.id = token.id;
+        session.user.role = token.role;
       }
       return session;
     },
@@ -90,8 +100,6 @@ export const authOptions: AuthOptions = {
   debug: process.env.NODE_ENV === 'development',
   logger: {
     error(code, metadata) {
-      // NextAuth logger-i `metadata` parametrini `Error` və ya `Record<string, unknown>` kimi qəbul edir.
-      // Burada `metadata`-ni təhlükəsiz formata salırıq.
       const safeMeta =
         metadata instanceof Error
           ? { message: metadata.message, stack: metadata.stack }
@@ -105,7 +113,7 @@ export const authOptions: AuthOptions = {
     },
     debug(code, metadata) {
       if (process.env.NODE_ENV === 'development') {
-        console.log(`[nextauth] ${code}`, metadata);
+        logger.debug(`[nextauth] ${code}`, { metadata });
       }
     },
   },

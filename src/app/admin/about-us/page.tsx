@@ -1,7 +1,7 @@
 // src/app/admin/about-us/page.tsx (full refactored)
 'use client'
 
-import React, { useState, useEffect } from 'react'
+import React, { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   BookOpen,
@@ -22,6 +22,9 @@ import {
   Zap,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { adminFetch } from '@/lib/fetch-admin'
+import { aboutUsEndpoints, type AboutUsKind } from '@/lib/services/about-us-order'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 type Section = {
   id: string
@@ -63,116 +66,64 @@ type Stat = {
 }
 
 export default function AboutUsAdminPage() {
-  const [activeTab, setActiveTab] = useState<'sections' | 'regions' | 'stats'>('sections')
-  const [sections, setSections] = useState<Section[]>([])
-  const [regions, setRegions] = useState<Region[]>([])
-  const [stats, setStats] = useState<Stat[]>([])
-  const [loading, setLoading] = useState(true)
+  const [activeTab, setActiveTab] = useState<AboutUsKind>('sections')
+  const client = useQueryClient()
+  const queryKey = ['admin', 'about-us', activeTab] as const
+  const list = useQuery({
+    queryKey,
+    queryFn: ({ signal }) => adminFetch<(Section | Region | Stat)[]>(aboutUsEndpoints[activeTab], { signal }),
+    retry: false,
+  })
+  const sections = activeTab === 'sections' ? list.data as Section[] ?? [] : []
+  const regions = activeTab === 'regions' ? list.data as Region[] ?? [] : []
+  const stats = activeTab === 'stats' ? list.data as Stat[] ?? [] : []
+  const loading = list.isPending
   const [editingItem, setEditingItem] = useState<any>(null)
   const [isModalOpen, setIsModalOpen] = useState(false)
+  const [saving, setSaving] = useState(false)
 
-  useEffect(() => {
-    fetchData()
-  }, [activeTab])
-
-  const fetchData = async () => {
-    setLoading(true)
+  const handleSave = async (item: { id?: string }, type: AboutUsKind) => {
+    if (saving) return
+    setSaving(true)
     try {
-      const urls = {
-        sections: '/api/admin/about-us/sections',
-        regions: '/api/admin/about-us/regions',
-        stats: '/api/admin/about-us/stats',
-      }
-      const res = await fetch(urls[activeTab], { credentials: 'include' })
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const data = await res.json()
-      if (activeTab === 'sections') setSections(data)
-      else if (activeTab === 'regions') setRegions(data)
-      else setStats(data)
-    } catch (error) {
-      toast.error('Məlumatlar yüklənərkən xəta baş verdi')
-      console.error(error)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleSave = async (item: any, type: string) => {
-    try {
-      const base = `/api/admin/about-us/${type}`
-      const url = item.id ? `${base}/${item.id}` : base
-      const method = item.id ? 'PUT' : 'POST'
-
-      const res = await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify(item),
-      })
-
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}))
-        throw new Error(err.error || `Saxlanma xətası (${res.status})`)
-      }
-
+      const base = aboutUsEndpoints[type]
+      await adminFetch(item.id ? `${base}/${item.id}` : base, { method: item.id ? 'PUT' : 'POST', body: item })
       toast.success('Uğurla saxlanıldı')
       setIsModalOpen(false)
       setEditingItem(null)
-      fetchData()
-    } catch (error: any) {
-      toast.error(error.message || 'Saxlanma xətası')
-    }
-  }
-
-  const handleDelete = async (id: string, type: string) => {
-    if (!confirm('Silmək istədiyinizə əminsiniz?')) return
-
-    try {
-      const res = await fetch(`/api/admin/about-us/${type}/${id}`, {
-        method: 'DELETE',
-        credentials: 'include',
-      })
-
-      if (!res.ok) throw new Error(`Silmə xətası (${res.status})`)
-
-      toast.success('Uğurla silindi')
-      fetchData()
-    } catch (error: any) {
-      toast.error(error.message || 'Silmə xətası')
-    }
-  }
-
-  const moveItem = async (array: any[], index: number, direction: 'up' | 'down') => {
-    const newArray = [...array]
-    const swapIndex = index + (direction === 'up' ? -1 : 1)
-    if (swapIndex < 0 || swapIndex >= newArray.length) return
-
-    // Swap items
-    const temp = newArray[index]
-    newArray[index] = newArray[swapIndex]
-    newArray[swapIndex] = temp
-
-    // Update displayOrder for both items
-    newArray[index].displayOrder = index
-    newArray[swapIndex].displayOrder = swapIndex
-
-    // Optimistically update state
-    if (activeTab === 'sections') setSections(newArray as Section[])
-    else if (activeTab === 'regions') setRegions(newArray as Region[])
-    else setStats(newArray as Stat[])
-
-    // Save both items to database
-    try {
-      await Promise.all([
-        handleSave(newArray[index], activeTab),
-        handleSave(newArray[swapIndex], activeTab),
-      ])
-      // Re-fetch to sync from server
-      fetchData()
+      await client.invalidateQueries({ queryKey: ['admin', 'about-us', type] })
     } catch (error) {
-      // Revert on failure
-      fetchData()
-      toast.error('Sıralama yenilənərkən xəta baş verdi')
+      toast.error(error instanceof Error ? error.message : 'Saxlanma xətası')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleDelete = async (id: string, type: AboutUsKind) => {
+    if (!confirm('Silmək istədiyinizə əminsiniz?')) return
+    try {
+      await adminFetch(`${aboutUsEndpoints[type]}/${id}`, { method: 'DELETE' })
+      toast.success('Uğurla silindi')
+      await client.invalidateQueries({ queryKey: ['admin', 'about-us', type] })
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Silmə xətası')
+    }
+  }
+
+  const moveItem = async (items: (Section | Region | Stat)[], index: number, direction: 'up' | 'down') => {
+    const target = index + (direction === 'up' ? -1 : 1)
+    if (saving || target < 0 || target >= items.length) return
+    setSaving(true)
+    try {
+      await adminFetch('/api/admin/about-us/reorder', {
+        method: 'PATCH',
+        body: { kind: activeTab, movingId: items[index].id, adjacentId: items[target].id },
+      })
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Sıralama yenilənərkən xəta baş verdi')
+    } finally {
+      await client.invalidateQueries({ queryKey })
+      setSaving(false)
     }
   }
 
@@ -202,6 +153,7 @@ export default function AboutUsAdminPage() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 via-emerald-50/30 to-amber-50/20 p-6 md:p-8">
+      {list.isError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-red-800">{list.error.message} <button type="button" className="underline" onClick={() => void list.refetch()}>Yenilə</button></p>}
       <div className="max-w-7xl mx-auto space-y-8">
         {/* Header */}
         <motion.div
@@ -531,7 +483,7 @@ export default function AboutUsAdminPage() {
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.9, opacity: 0 }}
-              className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto"
+              className="bg-ui-surface rounded-ui-lg shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="p-6 border-b border-gray-200">

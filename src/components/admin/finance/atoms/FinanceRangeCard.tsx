@@ -1,86 +1,45 @@
-import { RangeStats } from "@/app/admin/finance/page";
-import { currency } from "@/helpers";
+import React from 'react';
+import { CalendarDays, TrendingUp, DollarSign } from 'lucide-react';
 
-export function FinanceRangeCard({
-  title,
-  icon,
-  stats,
-  accent,
-}: {
+interface FinanceRangeCardProps {
   title: string;
   icon: React.ReactNode;
-  stats: RangeStats;
-  accent: 'emerald' | 'sky' | 'amber';
-}) {
+  income: number;
+  expenses: number;
+  profit: number;
+  margin: number;
+  formatCurrency: (value: number) => string;
+}
 
-
-  const colors: Record<
-    typeof accent,
-    { bg: string; chip: string; border: string }
-  > = {
-    emerald: {
-      bg: 'from-emerald-50 to-white',
-      chip: 'bg-emerald-50 text-emerald-700',
-      border: 'border-emerald-100',
-    },
-    sky: {
-      bg: 'from-sky-50 to-white',
-      chip: 'bg-sky-50 text-sky-700',
-      border: 'border-sky-100',
-    },
-    amber: {
-      bg: 'from-amber-50 to-white',
-      chip: 'bg-amber-50 text-amber-700',
-      border: 'border-amber-100',
-    },
-  };
-
-  const cls = colors[accent];
-
+export function FinanceRangeCard({ title, icon, income, expenses, profit, margin, formatCurrency }: FinanceRangeCardProps) {
   return (
-    <div
-      className={`rounded-2xl border ${cls.border} bg-linear-to-br ${cls.bg} p-4 shadow-sm`}
-    >
-      <div className="flex justify-between items-center mb-3">
-        <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white shadow">
-            {icon}
-          </span>
-          {title}
-        </div>
-        <span
-          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${cls.chip}`}
-        >
-          Marja: {stats.margin.toFixed(1)}%
-        </span>
+    <div className="p-5 rounded-ui bg-ui-surface shadow-ui border border-ui-line">
+      <div className="flex items-center gap-2 mb-3">
+        {icon}
+        <h3 className="text-md font-bold text-slate-800">{title}</h3>
       </div>
-
-      <dl className="text-xs text-slate-600 space-y-1">
+      <div className="space-y-2 text-sm">
         <div className="flex justify-between">
-          <dt>Gəlir</dt>
-          <dd className="font-semibold text-emerald-700">
-            {currency(stats.income)}
-          </dd>
+          <span className="text-slate-600">Gəlir</span>
+          <span className="font-semibold text-emerald-600">{formatCurrency(income)}</span>
         </div>
         <div className="flex justify-between">
-          <dt>Xərc</dt>
-          <dd className="font-semibold text-amber-700">
-            {currency(stats.exp)}
-          </dd>
+          <span className="text-slate-600">Xərclər</span>
+          <span className="font-semibold text-rose-600">{formatCurrency(expenses)}</span>
+        </div>
+        <div className="flex justify-between border-t pt-2">
+          <span className="text-slate-600">Mənfəət</span>
+          <span className={`font-semibold ${profit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+            {formatCurrency(profit)}
+          </span>
         </div>
         <div className="flex justify-between">
-          <dt>Mənfəət</dt>
-          <dd
-            className={`font-bold ${
-              stats.profit >= 0
-                ? 'text-emerald-700'
-                : 'text-rose-700'
-            }`}
-          >
-            {currency(stats.profit)}
-          </dd>
+          <span className="text-slate-600">Marja</span>
+          <span className={`font-semibold ${margin >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+            {margin.toFixed(1)}%
+          </span>
         </div>
-      </dl>
+      </div>
     </div>
   );
 }

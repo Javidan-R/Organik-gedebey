@@ -5,6 +5,7 @@ import { aboutUsStats } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { requireAdminAuth, AuthError } from '@/lib/auth';
+import { logger } from '@/lib/logger';
 
 const statUpdateSchema = z.object({
   label: z.string().min(1).optional(),
@@ -17,7 +18,7 @@ const statUpdateSchema = z.object({
 
 export async function PUT(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     await requireAdminAuth(req, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
@@ -30,7 +31,7 @@ export async function PUT(
         ...parsed,
         updatedAt: new Date(),
       })
-      .where(eq(aboutUsStats.id, params.id))
+      .where(eq(aboutUsStats.id, (await params).id))
       .returning();
 
     if (!updated) {
@@ -45,24 +46,24 @@ export async function PUT(
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: 'Validasiya xətası', details: error.issues }, { status: 400 });
     }
-    console.error('PUT /admin/about-us/stats/[id] error:', error);
+    logger.error('PUT /admin/about-us/stats/[id] error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }
 
 export async function DELETE(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     await requireAdminAuth(req, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
-    await db.delete(aboutUsStats).where(eq(aboutUsStats.id, params.id));
+    await db.delete(aboutUsStats).where(eq(aboutUsStats.id, (await params).id));
     return NextResponse.json({ success: true });
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('DELETE /admin/about-us/stats/[id] error:', error);
+    logger.error('DELETE /admin/about-us/stats/[id] error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }

@@ -82,7 +82,7 @@ export function useDashboard(period: string, start?: string, end?: string) {
 
   return useQuery<DashboardData>({
     queryKey: ['dashboard', period, start, end],
-    queryFn: () => adminFetch(`/api/admin/dashboard?${params.toString()}`),
+    queryFn: ({ signal }) => adminFetch(`/api/dashboard?${params.toString()}`, { signal }),
     staleTime: 1000 * 60 * 5, // 5 dəqiqə cache
     refetchOnWindowFocus: true,
     retry: 2,

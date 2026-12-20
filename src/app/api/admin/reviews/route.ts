@@ -8,7 +8,9 @@ import { reviews } from '@/lib/db/schema'
 import { eq, desc, and } from 'drizzle-orm'
 import { z } from 'zod'
 import { sql } from 'drizzle-orm'
-
+import { logger } from '@/lib/logger';
+import { parsePaginationParams } from '@/lib/validation';
+ 
 const updateReviewSchema = z.object({
   isApproved: z.boolean().optional(),
 })
@@ -80,7 +82,7 @@ export async function GET(request: NextRequest) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status })
     }
-    console.error('Reviews GET error:', error)
+    logger.error('Reviews GET error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }
@@ -119,7 +121,7 @@ export async function PATCH(request: NextRequest) {
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: 'Validasiya xətası', details: error.issues }, { status: 400 })
     }
-    console.error('Reviews PATCH error:', error)
+    logger.error('Reviews PATCH error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }

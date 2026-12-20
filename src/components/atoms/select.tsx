@@ -36,22 +36,22 @@ export function Select({
   placeholder,
 }: SelectProps) {
   const selectClasses = `
-    w-full px-4 py-3 border-2 rounded-2xl text-base font-medium
-    transition-all duration-300 shadow-sm bg-white text-slate-900
+    ui-field w-full px-4 py-3 text-base font-medium
+    transition-colors shadow-ui
     placeholder:text-slate-500
-    focus:outline-none focus:ring-4 focus:ring-emerald-200/70 focus:border-emerald-500
-    hover:border-emerald-300 hover:shadow-md
+    focus:outline-none focus:ring-4 focus:ring-ui-brand/20 focus:border-ui-brand
+    hover:border-ui-brand/50 hover:shadow-ui-raised
     disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed disabled:opacity-70
     appearance-none
     bg-[url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2224%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%236B7280%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpolyline points=%226 9 12 15 18 9%22/%3E%3C/svg%3E")] bg-[length:20px] bg-[right:14px_center] bg-no-repeat pr-12
-    ${error ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-200/70' : 'border-slate-300'}
+    ${error ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-200/70' : 'border-ui-line'}
     ${className}
   `;
 
   return (
     <div className="space-y-1.5">
       {label && (
-        <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+        <label className="flex items-center gap-2 text-sm font-semibold text-ui-ink">
           {icon && <span className="text-emerald-500">{icon}</span>}
           {label}
           {required && <span className="text-rose-500 text-xs font-bold">*</span>}

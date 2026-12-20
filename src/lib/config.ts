@@ -45,9 +45,9 @@ export const APP_CONFIG = {
   // ─── Images ────────────────────────────────────────────────────────────
   image: {
     defaultQuality: Number(process.env.NEXT_PUBLIC_IMAGE_QUALITY) || 80,
-    placeholderBlur: '/images/placeholder-blur.jpg',
-    defaultCategory: '/images/category-default.jpg',
-    defaultProduct: '/images/product-placeholder.jpg',
+    placeholderBlur: '/images/home/yaylaq-sufre.jpg',
+    defaultCategory: '/images/home/yaylaq-sufre.jpg',
+    defaultProduct: '/images/home/yaylaq-sufre.jpg',
   },
 
   // ─── Cache ─────────────────────────────────────────────────────────────
@@ -99,11 +99,11 @@ export const APP_CONFIG = {
     defaultTitle: process.env.NEXT_PUBLIC_DEFAULT_TITLE || 'Yaylaq – Təbii Məhsullar',
     defaultDescription:
       process.env.NEXT_PUBLIC_DEFAULT_DESCRIPTION ||
-      'Gədəbəyin ən təzə və keyfiyyətli organik məhsulları – birbaşa təbiətdən süfrənizə.',
+      'Yaylaqda kənd balı, pendir, qaymaq və süfrəlik ərzaq seçimləri.',
     defaultKeywords:
       process.env.NEXT_PUBLIC_DEFAULT_KEYWORDS ||
       'organik məhsullar, təbii qidalar, sağlam qidalanma, Gədəbəy, Azərbaycan',
-    ogImage: process.env.NEXT_PUBLIC_OG_IMAGE || '/images/og-image.jpg',
+    ogImage: process.env.NEXT_PUBLIC_OG_IMAGE || '/og-image.jpg',
     twitterCard: process.env.NEXT_PUBLIC_TWITTER_CARD || 'summary_large_image',
   },
 

@@ -1,38 +1,26 @@
-// src/hooks/useNavigationCounts.ts
-import { useState, useEffect, useCallback } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { adminFetch } from '@/lib/fetch-admin';
 
 export interface NavigationCounts {
   pendingOrders: number;
   lowStockProducts: number;
   unreadMessages: number;
+  activeChatSessions: number;
   activeUsers: number;
 }
 
+const EMPTY_COUNTS: NavigationCounts = {
+  pendingOrders: 0, lowStockProducts: 0, unreadMessages: 0,
+  activeChatSessions: 0, activeUsers: 0,
+};
+
 export function useNavigationCounts(): NavigationCounts {
-  const [counts, setCounts] = useState<NavigationCounts>({
-    pendingOrders: 0,
-    lowStockProducts: 0,
-    unreadMessages: 0,
-    activeUsers: 0,
+  const { data } = useQuery({
+    queryKey: ['admin', 'navigation-counts'],
+    queryFn: ({ signal }) => adminFetch<NavigationCounts>('/api/admin/navigation-counts', { signal }),
+    staleTime: 30_000,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
   });
-
-  const fetchCounts = useCallback(async () => {
-    try {
-      const res = await fetch('/api/admin/navigation-counts', { credentials: 'include' });
-      if (res.ok) {
-        const data = await res.json();
-        setCounts(data);
-      }
-    } catch {
-      // counts remain 0 on failure
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchCounts();
-    const id = setInterval(fetchCounts, 30_000);
-    return () => clearInterval(id);
-  }, [fetchCounts]);
-
-  return counts;
+  return data ?? EMPTY_COUNTS;
 }

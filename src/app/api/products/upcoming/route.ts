@@ -3,12 +3,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { products, productImages, productTags, productVariants } from '@/lib/db/schema';
 import { eq, and, desc, exists, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { formatPublicProducts } from '@/lib/utils/productFormatter';
+import { logger } from '@/lib/logger';
 
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const limit = Math.min(Number(searchParams.get('limit')) || 20, 50);
-    const offset = Math.max(Number(searchParams.get('offset')) || 0, 0);
+    const parsed = z.object({ limit: z.coerce.number().int().min(1).max(50).default(20), offset: z.coerce.number().int().min(0).max(10000).default(0), days: z.coerce.number().int().min(1).max(90).default(7) }).safeParse(Object.fromEntries(searchParams));
+    if (!parsed.success) return NextResponse.json({ error: 'Sorğu parametrləri düzgün deyil' }, { status: 400 });
+    const { limit, offset } = parsed.data;
 
     const whereCondition = and(
       eq(products.archived, false),
@@ -29,7 +33,7 @@ export async function GET(req: NextRequest) {
           category: { columns: { id: true, name: true, slug: true } },
           images: { orderBy: [productImages.displayOrder], limit: 1 },
           tags: { columns: { tag: true }, limit: 10 },
-          variants: { where: eq(productVariants.isDefault, true), limit: 1 },
+          variants: { orderBy: [desc(productVariants.isDefault)] },
         },
         orderBy: [desc(products.createdAt)],
         limit,
@@ -40,31 +44,14 @@ export async function GET(req: NextRequest) {
 
     const total = totalRow[0]?.count ?? 0;
 
-    const normalizedProducts = upcomingProducts.map(product => ({
-      ...product,
-      basePrice: typeof product.basePrice === 'string'
-        ? parseFloat(product.basePrice)
-        : (product.basePrice ?? 0),
-      images: product.images?.map(img => ({
-        id: img.id,
-        url: img.url,
-        alt: img.altText || product.name,
-        displayOrder: img.displayOrder,
-      })) || [],
-      tags: product.tags?.map(t => t.tag) || [],
-      variants: product.variants?.map(v => ({
-        ...v,
-        basePrice: typeof v.basePrice === 'string' ? parseFloat(v.basePrice) : (v.basePrice ?? 0),
-        costPrice: typeof v.costPrice === 'string' ? parseFloat(v.costPrice) : (v.costPrice ?? 0),
-      })) || [],
-    }));
+    const normalizedProducts = formatPublicProducts(upcomingProducts);
 
     return NextResponse.json({
       products: normalizedProducts,
-      pagination: { total, limit, offset, hasMore: offset + limit < total },
-    });
+      pagination: { total: Number(total), limit, offset, nextOffset: offset + limit, hasMore: offset + limit < Number(total) },
+    }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
-    console.error('[API] GET /api/products/upcoming error:', error instanceof Error ? error.message : error);
+    logger.error('[API] GET /api/products/upcoming error:', error instanceof Error ? error.message : error);
     return NextResponse.json(
       { error: 'Server xətası', message: 'Gələcək məhsulları yükləmək mümkün olmadı' },
       { status: 500 }

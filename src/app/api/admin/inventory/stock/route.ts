@@ -1,88 +1,77 @@
 // src/app/api/admin/inventory/stock/route.ts
 import { NextRequest, NextResponse } from 'next/server';
+import { receiptDetails } from '@/lib/commerce/replenishment';
 import { db } from '@/lib/db';
 import { productVariants, inventoryLogs, products } from '@/lib/db/schema';
-import { eq, and, sql } from 'drizzle-orm';
+import { eq, and, asc, desc, gte, lt, sql } from 'drizzle-orm';
 import { requireAuth, AuthError } from '@/lib/auth';
+import { handleStockAdjustment } from '@/lib/services/inventoryAdjustment';
 import { z } from 'zod';
+import { businessDayRange, isBusinessDate } from '@/lib/commerce/reporting';
+import { logger } from '@/lib/logger';
 
-const adjustStockSchema = z.object({
-  productId: z.string().uuid(),
-  variantId: z.string().uuid(),
-  delta: z.number().int().refine(v => v !== 0, 'Delta sıfır ola bilməz'),
-  notes: z.string().optional(),
-});
+export async function GET(request: NextRequest) {
+  try {
+    await requireAuth(request, ['ADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'SUPERADMIN']);
+    if (request.nextUrl.searchParams.get('view') === 'catalog') {
+      const rows = await db.query.products.findMany({
+        where: eq(products.archived, false),
+        columns: { id: true, name: true },
+        with: { variants: { columns: { id: true, name: true, stock: true, basePrice: true, costPrice: true, unit: true, sku: true }, orderBy: [desc(productVariants.isDefault), asc(productVariants.createdAt), asc(productVariants.id)] } },
+        orderBy: [asc(products.name), asc(products.id)],
+      });
+      return NextResponse.json(rows.filter(row => row.variants.length).map(row => ({
+        productId: row.id, productName: row.name, variants: row.variants,
+      })), { headers: { 'Cache-Control': 'private, no-store' } });
+    }
+    const type = z.enum(['PURCHASE', 'SPOILAGE']).safeParse(request.nextUrl.searchParams.get('type'));
+    if (!type.success) return NextResponse.json({ error: 'Əməliyyat növü yanlışdır.' }, { status: 400 });
+    const date = request.nextUrl.searchParams.get('date');
+    if (date !== null && !isBusinessDate(date)) return NextResponse.json({ error: 'Tarix yanlışdır.' }, { status: 400 });
+    const range = date ? businessDayRange(date) : null;
+    const paginated = request.nextUrl.searchParams.get('view') === 'history';
+    const page = z.coerce.number().int().min(1).max(1000).safeParse(request.nextUrl.searchParams.get('page') ?? '1');
+    if (!page.success) return NextResponse.json({ error: 'Səhifə nömrəsi düzgün deyil.' }, { status: 400 });
+    const limit = paginated ? 30 : 100;
+    const conditions = and(eq(inventoryLogs.type, type.data), range ? gte(inventoryLogs.createdAt, range.start) : undefined,
+      range ? lt(inventoryLogs.createdAt, range.end) : undefined);
+    const list = db.select({
+      id: inventoryLogs.id, productId: inventoryLogs.productId, variantId: inventoryLogs.variantId,
+      productName: products.name, variantName: productVariants.name, unit: inventoryLogs.unit,
+      quantity: inventoryLogs.qtyChange, before: inventoryLogs.qtyBefore, after: inventoryLogs.qtyAfter,
+      notes: inventoryLogs.notes, createdAt: inventoryLogs.createdAt,
+      unitCost: inventoryLogs.costPerUnit, totalCost: inventoryLogs.totalCost,
+      refType: inventoryLogs.refType,
+    }).from(inventoryLogs)
+      .leftJoin(products, eq(products.id, inventoryLogs.productId))
+      .leftJoin(productVariants, eq(productVariants.id, inventoryLogs.variantId))
+      .where(conditions)
+      .orderBy(desc(inventoryLogs.createdAt), desc(inventoryLogs.id)).limit(limit).offset((page.data - 1) * limit);
+    const [rows, aggregate] = await Promise.all([
+      list,
+      paginated ? db.select({
+        count: sql<number>`count(*)`.mapWith(Number),
+        totalIn: sql<number>`coalesce(sum(${inventoryLogs.qtyChange}) filter (where ${inventoryLogs.qtyChange} > 0), 0)`.mapWith(Number),
+        totalOut: sql<number>`0 - coalesce(sum(${inventoryLogs.qtyChange}) filter (where ${inventoryLogs.qtyChange} < 0), 0)`.mapWith(Number),
+        costSum: sql<string>`coalesce(sum(${inventoryLogs.totalCost}), 0)`.mapWith(String),
+      }).from(inventoryLogs).where(conditions) : [],
+    ]);
+    const items = rows.map(({ refType, notes, ...row }) => {
+      const receipt = receiptDetails(refType, notes);
+      return { ...row, notes: receipt?.note ?? notes, previousPrice: receipt?.previousPrice ?? null, salePrice: receipt?.salePrice ?? null };
+    });
+    const summary = aggregate[0] ?? { count: 0, totalIn: 0, totalOut: 0, costSum: '0' };
+    return NextResponse.json(paginated ? {
+      items, summary,
+      pagination: { page: page.data, totalPages: Math.ceil(summary.count / limit) },
+    } : items, { headers: { 'Cache-Control': 'private, no-store' } });
+  } catch (error) {
+    if (error instanceof AuthError) return NextResponse.json({ error: error.message }, { status: error.status });
+    logger.error('[inventory/stock] GET error:', error);
+    return NextResponse.json({ error: 'Stok tarixçəsi yüklənmədi.' }, { status: 500 });
+  }
+}
 
 export async function POST(request: NextRequest) {
-  try {
-    const { user } = await requireAuth(request, ['ADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'SUPERADMIN']);
-
-    const body = await request.json();
-    const { productId, variantId, delta, notes } = adjustStockSchema.parse(body);
-
-    const result = await db.transaction(async (tx) => {
-      // 1. Cari stoku oxu (lock)
-      const [variant] = await tx
-        .select({ stock: productVariants.stock, productId: productVariants.productId, name: productVariants.name })
-        .from(productVariants)
-        .where(eq(productVariants.id, variantId))
-        .limit(1);
-
-      if (!variant) {
-        throw new Error('Variant tapılmadı');
-      }
-
-      const oldStock = variant.stock;
-      const newStock = oldStock + delta;
-
-      if (newStock < 0) {
-        throw new Error('Stok mənfi ola bilməz');
-      }
-
-      // 2. Stoku yenilə
-      await tx
-        .update(productVariants)
-        .set({ stock: newStock, updatedAt: new Date() })
-        .where(eq(productVariants.id, variantId));
-
-      // 3. Inventory log yaz
-      const [log] = await tx
-        .insert(inventoryLogs)
-        .values({
-          productId: variant.productId,
-          variantId,
-          type: delta > 0 ? 'ADJUSTMENT' : 'SALE',
-          qtyChange: delta,
-          qtyBefore: oldStock,
-          qtyAfter: newStock,
-          unit: 'ədəd',
-          refType: 'MANUAL',
-          refId: null,
-          notes: notes || `Manual stok dəyişikliyi (${delta > 0 ? '+' : ''}${delta})`,
-          createdBy: user.id,
-          createdAt: new Date(),
-        })
-        .returning();
-
-      return { newStock, log };
-    });
-
-    return NextResponse.json({
-      success: true,
-      newStock: result.newStock,
-      logId: result.log.id,
-    });
-  } catch (error) {
-    if (error instanceof AuthError) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
-    }
-    if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: 'Validasiya xətası', details: error.issues }, { status: 400 });
-    }
-    if (error instanceof Error && error.message.includes('Stok mənfi ola bilməz')) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
-    }
-    console.error('[inventory/stock] POST error:', error);
-    return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
-  }
+  return handleStockAdjustment(request);
 }

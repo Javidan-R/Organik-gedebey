@@ -1,3 +1,6 @@
+import { writeBasketVariants, writeBasketComposition } from '@/lib/services/basketVariantService';
+import { CommerceError } from '@/lib/commerce/errors';
+import { basketVariantsWriteSchema, basketCompositionWriteSchema } from '@/lib/validations/variantSchemas';
 // src/app/api/admin/baskets/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, AuthError } from '@/lib/auth';
@@ -13,7 +16,8 @@ import {
 import { eq, and, desc, like, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-
+import { parsePaginationParams } from '@/lib/validation';
+ 
 // ═══════════════════════════════════════════════════════════════
 // Zod Validation Schema
 // ═══════════════════════════════════════════════════════════════
@@ -32,51 +36,15 @@ const createBasketSchema = z.object({
   trending: z.boolean().default(false),
   new: z.boolean().default(false),
   lowStock: z.boolean().default(false),
-  stock: z.number().default(0),
+  stock: z.number().int().min(0).default(0),
   discount: z.number().min(0).max(100).default(0),
   highlights: z.array(z.string()).optional(),
   displayOrder: z.number().default(0),
   isActive: z.boolean().default(true),
   metaTitle: z.string().optional(),
   metaDescription: z.string().optional(),
-  variants: z
-    .array(
-      z.object({
-        variant: z.enum(['econom', 'standard', 'premium']),
-        price: z.string().min(1),
-        originalPrice: z.string().optional(),
-        stock: z.number().min(0).default(0),
-        gift: z.string().optional(),
-        contents: z
-          .array(
-            z.object({
-              content: z.string(),
-              displayOrder: z.number().optional(),
-            })
-          )
-          .optional(),
-        extras: z
-          .array(
-            z.object({
-              extra: z.string(),
-              displayOrder: z.number().optional(),
-            })
-          )
-          .optional(),
-      })
-    )
-    .optional(),
-  products: z
-    .array(
-      z.object({
-        productId: z.string().uuid(),
-        productVariantId: z.string().uuid().nullable().optional(),
-        quantity: z.string().default('1'),
-        unit: z.string().default('əd'),
-        displayOrder: z.number().optional(),
-      })
-    )
-    .optional(),
+  variants: basketVariantsWriteSchema,
+  products: basketCompositionWriteSchema.optional(),
   media: z
     .array(
       z.object({
@@ -98,8 +66,8 @@ export async function GET(request: NextRequest) {
     await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
 
     const { searchParams } = new URL(request.url);
-    const page = parseInt(searchParams.get('page') || '1');
-    const limit = parseInt(searchParams.get('limit') || '50');
+    
+    const { limit, offset, page } = parsePaginationParams(searchParams);
     const type = searchParams.get('type');
     const status = searchParams.get('status');
     const search = searchParams.get('search');
@@ -109,8 +77,6 @@ export async function GET(request: NextRequest) {
     if (status === 'active') conditions.push(eq(baskets.isActive, true));
     else if (status === 'archived') conditions.push(eq(baskets.archived, true));
     if (search) conditions.push(like(baskets.name, `%${search}%`));
-
-    const offset = (page - 1) * limit;
 
     const basketsData = await db
       .select()
@@ -188,13 +154,14 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (error) {
+    if (error instanceof CommerceError) return NextResponse.json({ error: error.message }, { status: error.status });
     if (error instanceof AuthError) {
       return NextResponse.json(
         { error: error.message },
         { status: error.status }
       );
     }
-    logger.error('[Admin Baskets GET]', error);
+    logger.error('[Admin Baskets GET]', error as any);
     return NextResponse.json(
       { error: 'Server xətası baş verdi' },
       { status: 500 }
@@ -292,69 +259,22 @@ export async function POST(request: NextRequest) {
 
       const basketId = newBasket.id;
 
-      // 2. Variantları əlavə et
-      if (validatedData.variants?.length) {
-        for (const v of validatedData.variants) {
-          const [variant] = await tx
-            .insert(basketVariants)
-            .values({
-              basketId,
-              variant: v.variant,
-              price: v.price,
-              originalPrice: v.originalPrice || null,
-              stock: v.stock || 0,
-              gift: v.gift || null,
-              createdAt: new Date(),
-              updatedAt: new Date(),
-            })
-            .returning();
+      const packages = await writeBasketVariants(tx, basketId, validatedData.variants);
+      if (validatedData.products !== undefined) await writeBasketComposition(tx, basketId, validatedData.products, packages.aliases);
 
-          if (variant && v.contents?.length) {
-            await tx.insert(basketContents).values(
-              v.contents.map((c: any, i: number) => ({
-                basketVariantId: variant.id,
-                content: c.content,
-                displayOrder: c.displayOrder ?? i,
-              }))
-            );
-          }
-          if (variant && v.extras?.length) {
-            await tx.insert(basketExtras).values(
-              v.extras.map((e: any, i: number) => ({
-                basketVariantId: variant.id,
-                extra: e.extra,
-                displayOrder: e.displayOrder ?? i,
-              }))
-            );
-          }
-        }
-      }
-
-      // 3. Məhsul tərkibini əlavə et
-      if (validatedData.products?.length) {
-        await tx.insert(basketProducts).values(
-          validatedData.products.map((p: any) => ({
+      // 4. Media əlavə et
+      if (validatedData.media?.length) {
+        await tx.insert(basketMedia).values(
+          validatedData.media.map((m, index) => ({
             basketId,
-            productId: p.productId,
-            productVariantId: p.productVariantId || null,
-            quantity: p.quantity || '1',
-            unit: p.unit || 'əd',
-            displayOrder: p.displayOrder || 0,
+            type: m.type,
+            url: m.url,
+            altText: m.altText || null,
+            displayOrder: m.displayOrder ?? index,
           }))
         );
       }
-// ✅ MEDIA əlavə et
-  if (validatedData.media?.length) {
-    await db.insert(basketMedia).values(
-      validatedData.media.map((m, index) => ({
-        basketId,
-        type: m.type,
-        url: m.url,
-        altText: m.altText || null,
-        displayOrder: m.displayOrder ?? index,
-      }))
-    );
-  }
+
       return newBasket;
     });
 
@@ -409,13 +329,14 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ basket: fullBasket }, { status: 201 });
   } catch (error) {
+    if (error instanceof CommerceError) return NextResponse.json({ error: error.message }, { status: error.status });
     if (error instanceof AuthError) {
       return NextResponse.json(
         { error: error.message },
         { status: error.status }
       );
     }
-    logger.error('[Admin Baskets POST]', error);
+    logger.error('[Admin Baskets POST]', error as any);
     return NextResponse.json(
       { error: 'Server xətası baş verdi' },
       { status: 500 }

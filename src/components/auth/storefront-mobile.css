@@ -1,0 +1,48 @@
+.storefront-dock{display:none}
+.storefront-shell{background:var(--sf-canvas);min-inline-size:0}
+.storefront-main{min-inline-size:0}
+.storefront-main :is(input,select,textarea){max-inline-size:100%}
+@media(width < 1024px){
+  .storefront-shell[data-dock=true]{--storefront-dock-space:calc(66px + env(safe-area-inset-bottom,0px));padding-block-end:var(--storefront-dock-space)}
+  .storefront-dock{position:fixed;z-index:45;inset:auto 0 0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;padding:5px max(5px,env(safe-area-inset-right,0px)) calc(5px + env(safe-area-inset-bottom,0px)) max(5px,env(safe-area-inset-left,0px));background:var(--sf-dark);color:var(--sf-light-ink);border-top:1px solid var(--sf-line);box-shadow:0 -5px 24px #10291b30}
+  .storefront-dock a{position:relative;display:grid;justify-items:center;align-content:center;gap:3px;padding:4px 1px;min-height:54px;border-radius:var(--sf-radius);color:inherit;font-size:clamp(.61rem,2.5vw,.78rem);font-weight:650;line-height:1.2}
+  .storefront-dock a[aria-current=page]{background:var(--sf-accent);color:var(--sf-on-accent)}
+  .storefront-dock-icon{position:relative;display:grid;place-items:center}
+  .storefront-dock-icon b{position:absolute;top:-6px;left:calc(100% - 4px);padding:2px 4px;border-radius:10px;background:var(--sf-accent);color:var(--sf-on-accent);font-size:.56rem}
+  .storefront-shell[data-dock=true] .yaylaq-chat-launcher{bottom:calc(var(--storefront-dock-space) + 10px)}
+  .storefront-shell .home-scroll-top{bottom:calc(var(--storefront-dock-space,0px) + 72px)}
+  .storefront-shell .yaylaq-header-mobile .yaylaq-header-brand{min-width:0}
+  .storefront-shell .yaylaq-header-mobile .yaylaq-header-brand span:last-child{letter-spacing:.07em}
+}
+@media(max-width:375px){
+  .storefront-shell .yaylaq-header-mobile .yaylaq-header-brand span:last-child{font-size:8px}
+  .storefront-shell .yaylaq-header-mobile .yaylaq-header-brand img{width:30px;height:30px}
+  .storefront-shell .yaylaq-header-mobile [aria-label=Telefon]{display:none}
+}
+@media(prefers-reduced-motion:reduce){.storefront-shell :is(a,button){scroll-behavior:auto}}
+@media(width < 1024px){
+  .storefront-shell[data-dock=true]{--storefront-dock-space:calc(66px + env(safe-area-inset-bottom,0px))}
+  .storefront-dock a{min-width:0;overflow:hidden;transition:background-color var(--sf-duration),color var(--sf-duration)}
+  .storefront-dock a:active .storefront-dock-icon{transform:scale(.9)}
+  .storefront-dock a:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
+  .storefront-dock a>span:last-child{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  body:has(.storefront-dock) .sf-cookie{bottom:calc(74px + env(safe-area-inset-bottom,0px));width:calc(100% - 20px);padding:.78rem;gap:.55rem;backdrop-filter:none}
+  body:has(.storefront-dock) .sf-cookie-accept{min-height:44px}
+  body:has(.storefront-dock) .sf-back-to-top{left:12px;right:auto;bottom:calc(74px + env(safe-area-inset-bottom,0px));backdrop-filter:none}
+  body:has(.storefront-dock) .sf-whatsapp{bottom:calc(74px + env(safe-area-inset-bottom,0px))}
+  body:has(.yaylaq-chat-launcher,.yaylaq-chat-panel) .sf-whatsapp,
+  body:has(.sf-cookie,.yaylaq-chat-panel) .sf-back-to-top{display:none}
+}
+@media(prefers-reduced-motion:reduce){.storefront-dock a:active .storefront-dock-icon{transform:none}}
+
+@media(width < 1024px){
+  .storefront-dock{gap:3px;background:var(--sf-dark);border-color:var(--sf-line);box-shadow:var(--sf-card-shadow)}
+  .storefront-dock a[aria-current=page]{background:var(--sf-accent)}
+  .storefront-dock a::after{content:"";position:absolute;bottom:4px;width:.84rem;height:2px;border-radius:4px;background:currentColor;opacity:0;scale:.3 1}
+  .storefront-dock a[aria-current=page]::after{opacity:1;scale:1}
+}
+@media(width < 1024px) and (prefers-reduced-motion:no-preference){
+  .storefront-dock a::after,.storefront-dock-icon{transition:scale .2s ease-out,opacity .2s ease-out,transform .2s ease-out}
+  .storefront-dock a[aria-current=page] .storefront-dock-icon{animation:storefront-dock-selected var(--sf-duration) cubic-bezier(.2,.72,.28,1)}
+  @keyframes storefront-dock-selected{from{transform:translateY(3px);opacity:.64}to{transform:translateY(0);opacity:1}}
+}

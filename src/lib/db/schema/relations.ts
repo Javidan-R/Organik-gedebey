@@ -1,4 +1,5 @@
 // src/lib/db/schema/relations.ts
+
 import { relations } from 'drizzle-orm';
 import {
   users,
@@ -17,7 +18,8 @@ import {
   basketMedia,
   basketVariants,
   basketContents,
-  basketExtras,
+  adminLogs,
+  basketTemplates,basketExtras,
   basketFavorites,
   basketReviews,
   basketProducts,
@@ -39,13 +41,18 @@ import {
   aboutUsStats,
   settings,
   wishlist,
+  pickupSlots, // ✅ əlavə olunmalıdır
+  carts,
+  cartItems,
+  auditLogs,
+  dailySummaries,
 } from '../schema';
 
-// ═══════════════════════════════════════════════════════════════
+// ─────────────────────────────────────────────────────────────
 // 1. USERS & ADDRESSES
-// ═══════════════════════════════════════════════════════════════
+// ─────────────────────────────────────────────────────────────
 export const usersRelations = relations(users, ({ many, one }) => ({
-  addresses: many(addresses),
+  addresses: many(addresses, { relationName: 'userAddresses' }),
   orders: many(orders),
   reviews: many(reviews),
   basketFavorites: many(basketFavorites),
@@ -53,6 +60,7 @@ export const usersRelations = relations(users, ({ many, one }) => ({
   notifications: many(notifications),
   wishlist: many(wishlist),
   defaultAddress: one(addresses, {
+    relationName: 'defaultAddress',
     fields: [users.defaultAddressId],
     references: [addresses.id],
   }),
@@ -60,34 +68,36 @@ export const usersRelations = relations(users, ({ many, one }) => ({
 
 export const addressesRelations = relations(addresses, ({ one }) => ({
   user: one(users, {
+    relationName: 'userAddresses',
     fields: [addresses.userId],
     references: [users.id],
   }),
 }));
 
-// ═══════════════════════════════════════════════════════════════
+// ─────────────────────────────────────────────────────────────
 // 2. CATEGORIES
-// ═══════════════════════════════════════════════════════════════
+// ─────────────────────────────────────────────────────────────
 export const categoriesRelations = relations(categories, ({ many, one }) => ({
   products: many(products),
   baskets: many(baskets),
   parent: one(categories, {
+    relationName: 'categoryHierarchy',
     fields: [categories.parentId],
     references: [categories.id],
   }),
-  children: many(categories),
+  children: many(categories, { relationName: 'categoryHierarchy' }),
 }));
 
-// ═══════════════════════════════════════════════════════════════
-// 3. PRODUCTS & RELATED (🛑 ƏN VACİB HİSSƏ)
-// ═══════════════════════════════════════════════════════════════
+// ─────────────────────────────────────────────────────────────
+// 3. PRODUCTS & RELATED
+// ─────────────────────────────────────────────────────────────
 export const productsRelations = relations(products, ({ many, one }) => ({
   category: one(categories, {
     fields: [products.categoryId],
     references: [categories.id],
   }),
   images: many(productImages),
-  variants: many(productVariants), // ✅ Bu relation store-da variants-ı doldurur
+  variants: many(productVariants),
   tags: many(productTags),
   reviews: many(reviews),
   wishlist: many(wishlist),
@@ -114,9 +124,9 @@ export const productTagsRelations = relations(productTags, ({ one }) => ({
   }),
 }));
 
-// ═══════════════════════════════════════════════════════════════
+// ─────────────────────────────────────────────────────────────
 // 4. REVIEWS
-// ═══════════════════════════════════════════════════════════════
+// ─────────────────────────────────────────────────────────────
 export const reviewsRelations = relations(reviews, ({ one }) => ({
   product: one(products, {
     fields: [reviews.productId],
@@ -132,16 +142,19 @@ export const reviewsRelations = relations(reviews, ({ one }) => ({
   }),
 }));
 
-// ═══════════════════════════════════════════════════════════════
-// 5. ORDERS & ORDER ITEMS
-// ═══════════════════════════════════════════════════════════════
+// ─────────────────────────────────────────────────────────────
+// 5. ORDERS & ORDER ITEMS (PICKUP SLOT ƏLAVƏ EDİLDİ)
+// ─────────────────────────────────────────────────────────────
 export const ordersRelations = relations(orders, ({ many, one }) => ({
   user: one(users, {
     fields: [orders.userId],
     references: [users.id],
   }),
   items: many(orderItems),
-  delivery: one(deliveries),
+  pickupSlot: one(pickupSlots, {
+    fields: [orders.pickupSlotId],
+    references: [pickupSlots.id],
+  }),
 }));
 
 export const orderItemsRelations = relations(orderItems, ({ one }) => ({
@@ -167,9 +180,9 @@ export const orderItemsRelations = relations(orderItems, ({ one }) => ({
   }),
 }));
 
-// ═══════════════════════════════════════════════════════════════
+// ─────────────────────────────────────────────────────────────
 // 6. DELIVERIES & TRACKING
-// ═══════════════════════════════════════════════════════════════
+// ─────────────────────────────────────────────────────────────
 export const deliveriesRelations = relations(deliveries, ({ one, many }) => ({
   order: one(orders, {
     fields: [deliveries.orderId],
@@ -187,11 +200,15 @@ export const deliveryTrackingRelations = relations(deliveryTracking, ({ one }) =
     fields: [deliveryTracking.deliveryId],
     references: [deliveries.id],
   }),
+  createdBy: one(users, {
+    fields: [deliveryTracking.createdBy],
+    references: [users.id],
+  }),
 }));
 
-// ═══════════════════════════════════════════════════════════════
+// ─────────────────────────────────────────────────────────────
 // 7. BASKETS & RELATED
-// ═══════════════════════════════════════════════════════════════
+// ─────────────────────────────────────────────────────────────
 export const basketsRelations = relations(baskets, ({ one, many }) => ({
   category: one(categories, {
     fields: [baskets.categoryId],
@@ -287,9 +304,9 @@ export const basketAnalyticsRelations = relations(basketAnalytics, ({ one }) => 
   }),
 }));
 
-// ═══════════════════════════════════════════════════════════════
+// ─────────────────────────────────────────────────────────────
 // 8. COUPONS & USAGE
-// ═══════════════════════════════════════════════════════════════
+// ─────────────────────────────────────────────────────────────
 export const couponsRelations = relations(coupons, ({ many }) => ({
   usage: many(couponUsage),
 }));
@@ -309,9 +326,9 @@ export const couponUsageRelations = relations(couponUsage, ({ one }) => ({
   }),
 }));
 
-// ═══════════════════════════════════════════════════════════════
+// ─────────────────────────────────────────────────────────────
 // 9. NOTIFICATIONS & WHATSAPP
-// ═══════════════════════════════════════════════════════════════
+// ─────────────────────────────────────────────────────────────
 export const notificationsRelations = relations(notifications, ({ one }) => ({
   user: one(users, {
     fields: [notifications.userId],
@@ -330,10 +347,9 @@ export const whatsappMessagesRelations = relations(whatsappMessages, ({ one }) =
   }),
 }));
 
-// ═══════════════════════════════════════════════════════════════
+// ─────────────────────────────────────────────────────────────
 // 10. INVENTORY & EXPENSES
-// ═══════════════════════════════════════════════════════════════
-// src/lib/db/schema/relations.ts (mövcud fayla bu relation əlavə olunsun)
+// ─────────────────────────────────────────────────────────────
 export const inventoryLogsRelations = relations(inventoryLogs, ({ one }) => ({
   product: one(products, {
     fields: [inventoryLogs.productId],
@@ -343,7 +359,7 @@ export const inventoryLogsRelations = relations(inventoryLogs, ({ one }) => ({
     fields: [inventoryLogs.variantId],
     references: [productVariants.id],
   }),
-  createdBy: one(users, {             // ✅ bu relation əlavə olunmalıdır
+  createdBy: one(users, {
     fields: [inventoryLogs.createdBy],
     references: [users.id],
   }),
@@ -356,9 +372,9 @@ export const expensesRelations = relations(expenses, ({ one }) => ({
   }),
 }));
 
-// ═══════════════════════════════════════════════════════════════
+// ─────────────────────────────────────────────────────────────
 // 11. FINANCE
-// ═══════════════════════════════════════════════════════════════
+// ─────────────────────────────────────────────────────────────
 export const financeSuppliersRelations = relations(financeSuppliers, ({ many }) => ({
   purchases: many(financePurchases),
   payments: many(financePayments),
@@ -418,16 +434,9 @@ export const financeBatchesRelations = relations(financeBatches, ({ one }) => ({
   }),
 }));
 
-// ═══════════════════════════════════════════════════════════════
-// 12. ABOUT US (single tables, no relations)
-// ═══════════════════════════════════════════════════════════════
-export const aboutUsSectionsRelations = relations(aboutUsSections, () => ({}));
-export const aboutUsRegionsRelations = relations(aboutUsRegions, () => ({}));
-export const aboutUsStatsRelations = relations(aboutUsStats, () => ({}));
-
-// ═══════════════════════════════════════════════════════════════
-// 13. WISHLIST
-// ═══════════════════════════════════════════════════════════════
+// ─────────────────────────────────────────────────────────────
+// 12. WISHLIST
+// ─────────────────────────────────────────────────────────────
 export const wishlistRelations = relations(wishlist, ({ one }) => ({
   user: one(users, {
     fields: [wishlist.userId],
@@ -443,4 +452,75 @@ export const wishlistRelations = relations(wishlist, ({ one }) => ({
   }),
 }));
 
+// ─────────────────────────────────────────────────────────────
+// 13. ADMIN LOGS
+// ─────────────────────────────────────────────────────────────
+export const adminLogsRelations = relations(adminLogs, ({ one }) => ({
+  user: one(users, {
+    fields: [adminLogs.userId],
+    references: [users.id],
+  }),
+}));
 
+// ─────────────────────────────────────────────────────────────
+// 14. PICKUP SLOTS (ƏGƏR AYRICA RELATION LAZIMDIRSA)
+// ─────────────────────────────────────────────────────────────
+export const pickupSlotsRelations = relations(pickupSlots, ({ many }) => ({
+  orders: many(orders),
+}));
+
+// ─────────────────────────────────────────────────────────────
+// 15. ABOUT US (BOŞ RELATIONS – SİLİNDİ)
+// ─────────────────────────────────────────────────────────────
+// aboutUsSections, aboutUsRegions, aboutUsStats – heç bir relation tələb etmir.
+// settings – eyni şəkildə.
+
+// ─────────────────────────────────────────────────────────────
+// 16. CARTS & CART ITEMS
+// ─────────────────────────────────────────────────────────────
+export const cartsRelations = relations(carts, ({ one, many }) => ({
+  user: one(users, {
+    fields: [carts.userId],
+    references: [users.id],
+  }),
+  order: one(orders, {
+    fields: [carts.orderId],
+    references: [orders.id],
+  }),
+  items: many(cartItems),
+}));
+
+export const cartItemsRelations = relations(cartItems, ({ one }) => ({
+  cart: one(carts, {
+    fields: [cartItems.cartId],
+    references: [carts.id],
+  }),
+  product: one(products, {
+    fields: [cartItems.productId],
+    references: [products.id],
+  }),
+  variant: one(productVariants, {
+    fields: [cartItems.variantId],
+    references: [productVariants.id],
+  }),
+}));
+
+// ─────────────────────────────────────────────────────────────
+// 17. AUDIT LOGS
+// ─────────────────────────────────────────────────────────────
+export const auditLogsRelations = relations(auditLogs, ({ one }) => ({
+  user: one(users, {
+    fields: [auditLogs.userId],
+    references: [users.id],
+  }),
+}));
+
+// ─────────────────────────────────────────────────────────────
+// 18. DAILY SUMMARIES
+// ─────────────────────────────────────────────────────────────
+export const dailySummariesRelations = relations(dailySummaries, ({ one }) => ({
+  user: one(users, {
+    fields: [dailySummaries.userId],
+    references: [users.id],
+  }),
+}));

@@ -3,34 +3,36 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth, AuthError } from '@/lib/auth'
+import { requireCsrf } from '@/lib/csrf'
 import { db } from '@/lib/db'
 import { expenses } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
+import { logger } from '@/lib/logger';
  
 const updateExpenseSchema = z.object({
   category: z.enum(['SUPPLIES', 'DELIVERY', 'RENT', 'UTILITIES', 'SALARIES', 'MARKETING', 'OTHER']).optional(),
-  description: z.string().min(5).optional(),
-  amount: z.string().min(1).optional(),
-  date: z.string().optional(),
+  description: z.string().trim().min(5).max(1000).optional(),
+  amount: z.string().regex(/^\d{1,8}(?:\.\d{1,2})?$/).refine(value => Number(value) > 0).optional(),
+  date: z.iso.date().optional(),
   paymentMethod: z.string().optional(),
   receiptUrl: z.string().url().optional().or(z.literal('')),
-  notes: z.string().optional(),
 })
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     await requireAuth(request, ['ADMIN', 'MANAGER', 'SUPERADMIN'])
     
-    const { id } = params
+    const { id } = await params
+    if (!z.uuid().safeParse(id).success) return NextResponse.json({ error: "Xərc ID-si yanlışdır." }, { status: 400 })
 
-    const expense = await (db.query as any).expenses.findFirst({
+    const expense = await db.query.expenses.findFirst({
       where: eq(expenses.id, id),
       with: {
-        createdByUser: {
+        createdBy: {
           columns: {
             id: true,
             firstName: true,
@@ -50,30 +52,31 @@ export async function GET(
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status })
     }
-    console.error('Finance expense GET error:', error)
+    logger.error('Finance expense GET error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }
 
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    await requireCsrf(request)
     await requireAuth(request, ['ADMIN', 'SUPERADMIN'])
     
-    const { id } = params
+    const { id } = await params
+    if (!z.uuid().safeParse(id).success) return NextResponse.json({ error: "Xərc ID-si yanlışdır." }, { status: 400 })
     const body = await request.json()
     const validatedData = updateExpenseSchema.parse(body)
 
-    const updateData: any = {
-      ...validatedData,
+    const { date, ...values } = validatedData
+    const updateData = {
+      ...values,
+      ...(date ? { date: new Date(date) } : {}),
       updatedAt: new Date(),
     }
 
-    if (validatedData.date) {
-      updateData.date = new Date(validatedData.date)
-    }
 
     const [updatedExpense] = await db
       .update(expenses)
@@ -93,19 +96,21 @@ export async function PATCH(
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: 'Validasiya xətası', details: error.issues }, { status: 400 })
     }
-    console.error('Finance expense PATCH error:', error)
+    logger.error('Finance expense PATCH error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    await requireCsrf(request)
     await requireAuth(request, ['ADMIN', 'SUPERADMIN'])
     
-    const { id } = params
+    const { id } = await params
+    if (!z.uuid().safeParse(id).success) return NextResponse.json({ error: "Xərc ID-si yanlışdır." }, { status: 400 })
 
     const [deletedExpense] = await db
       .delete(expenses)
@@ -121,7 +126,7 @@ export async function DELETE(
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status })
     }
-    console.error('Finance expense DELETE error:', error)
+    logger.error('Finance expense DELETE error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }

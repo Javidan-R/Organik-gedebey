@@ -7,6 +7,7 @@ import React, {
   useContext,
   useCallback,
   useEffect,
+  useMemo,
   useState,
 } from 'react';
 import {
@@ -15,7 +16,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import type { Notification } from '@/types/notification';
-import { subscribeToNotifications, cleanupPusherClient } from '@/lib/pusher/client';
+import { subscribeToNotifications } from '@/lib/pusher/client';
 
 interface NotificationContextValue {
   notifications: Notification[];
@@ -27,17 +28,16 @@ interface NotificationContextValue {
   dismiss: (id: string) => Promise<void>;
   markAsRead: (id: string) => Promise<void>;
   refetch: () => void;
+  observeList: () => () => void;
 }
 
 const NotificationContext = createContext<NotificationContextValue | null>(null);
 
-const NOTIFICATIONS_KEY = ['notifications'] as const;
-const UNREAD_COUNT_KEY = ['notifications', 'unread-count'] as const;
-
-async function fetchNotifications(limit: number = 50): Promise<Notification[]> {
+async function fetchNotifications(limit: number, signal: AbortSignal): Promise<Notification[]> {
   const res = await fetch(`/api/notifications?limit=${limit}`, {
     credentials: 'include',
-    headers: { 'Cache-Control': 'no-cache' },
+    signal,
+    cache: 'no-store',
   });
   if (!res.ok) {
     throw new Error(`Failed to fetch notifications: ${res.status}`);
@@ -93,200 +93,166 @@ async function markAsReadApi(id: string): Promise<{ success: boolean }> {
   return res.json();
 }
 
-async function fetchUserId(): Promise<string | null> {
-  try {
-    const res = await fetch('/api/auth/me', { credentials: 'include' });
-    if (res.ok) {
-      const data = await res.json();
-      return data?.user?.id || null;
-    }
-    return null;
-  } catch (error) {
-    console.error('[NotificationContext] Failed to fetch user ID:', error);
-    return null;
-  }
-}
-
-export function NotificationProvider({ children }: { children: React.ReactNode }) {
+export function NotificationProvider({ children, userId }: { children: React.ReactNode; userId: string }) {
   const queryClient = useQueryClient();
-  const [userId, setUserId] = useState<string | null>(null);
-
-  useEffect(() => {
-    let mounted = true;
-    
-    fetchUserId().then((id) => {
-      if (mounted) {
-        setUserId(id);
-      }
-    });
-
-    return () => {
-      mounted = false;
-    };
+  const [listObservers, setListObservers] = useState(0);
+  const observeList = useCallback(() => {
+    setListObservers(count => count + 1);
+    return () => setListObservers(count => Math.max(0, count - 1));
   }, []);
+  const notificationsKey = useMemo(() => ['admin', 'notifications', userId, 'list'] as const, [userId]);
+  const unreadCountKey = useMemo(() => ['admin', 'notifications', userId, 'unread'] as const, [userId]);
 
   const {
     data: notifications = [],
-    isLoading,
+    isPending,
     isError,
     error,
     refetch,
   } = useQuery({
-    queryKey: NOTIFICATIONS_KEY,
-    queryFn: () => fetchNotifications(50),
-    staleTime: 1000 * 30,
+    queryKey: notificationsKey,
+    queryFn: ({ signal }) => fetchNotifications(50, signal),
+    enabled: listObservers > 0,
+    staleTime: 60_000,
     gcTime: 1000 * 60 * 5,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
+    refetchInterval: 90_000,
+    refetchIntervalInBackground: false,
     refetchOnMount: true,
-    retry: 3,
-    enabled: !!userId,
+    retry: false,
   });
 
   const { data: unreadCount = 0 } = useQuery({
-    queryKey: UNREAD_COUNT_KEY,
+    queryKey: unreadCountKey,
     queryFn: fetchUnreadCount,
     staleTime: 1000 * 15,
     gcTime: 1000 * 60 * 2,
     refetchOnWindowFocus: true,
+    refetchInterval: 45_000,
+    refetchIntervalInBackground: false,
     refetchOnMount: true,
-    enabled: !!userId,
+    retry: false,
   });
 
-  useEffect(() => {
-    if (!userId) return;
-
-    const unsubscribe = subscribeToNotifications(userId, (notification: Notification) => {
-      queryClient.setQueryData<Notification[]>(NOTIFICATIONS_KEY, (old = []) => {
-        if (old.some((n) => n.id === notification.id)) return old;
-        return [notification, ...old].slice(0, 100);
-      });
-      queryClient.setQueryData<number>(UNREAD_COUNT_KEY, (old = 0) => old + 1);
-    });
-
-    return () => {
-      unsubscribe();
-    };
-  }, [userId, queryClient]);
-
-  useEffect(() => {
-    return () => {
-      if (!userId) {
-        cleanupPusherClient();
-      }
-    };
-  }, [userId]);
+  useEffect(() => subscribeToNotifications(userId, (notification: Notification) => {
+    const current = queryClient.getQueryData<Notification[]>(notificationsKey);
+    if (current?.some(entry => entry.id === notification.id)) return;
+    if (current) queryClient.setQueryData(notificationsKey, [notification, ...current].slice(0, 50));
+    if (!notification.isRead) queryClient.setQueryData<number>(unreadCountKey, (value = 0) => value + 1);
+  }), [userId, queryClient, notificationsKey, unreadCountKey]);
 
   const markAllMutation = useMutation({
     mutationFn: markAllAsReadApi,
     onMutate: async () => {
-      await queryClient.cancelQueries({ queryKey: NOTIFICATIONS_KEY });
-      await queryClient.cancelQueries({ queryKey: UNREAD_COUNT_KEY });
+      await queryClient.cancelQueries({ queryKey: notificationsKey });
+      await queryClient.cancelQueries({ queryKey: unreadCountKey });
 
-      const previousNotifications = queryClient.getQueryData<Notification[]>(NOTIFICATIONS_KEY);
-      const previousCount = queryClient.getQueryData<number>(UNREAD_COUNT_KEY);
+      const previousNotifications = queryClient.getQueryData<Notification[]>(notificationsKey);
+      const previousCount = queryClient.getQueryData<number>(unreadCountKey);
 
       if (previousNotifications) {
         queryClient.setQueryData(
-          NOTIFICATIONS_KEY,
+          notificationsKey,
           previousNotifications.map((n) => ({ ...n, isRead: true, readAt: new Date().toISOString() }))
         );
       }
-      queryClient.setQueryData(UNREAD_COUNT_KEY, 0);
+      queryClient.setQueryData(unreadCountKey, 0);
 
       return { previousNotifications, previousCount };
     },
-    onError: (err, variables, context) => {
+    onError: (err, _variables, context) => {
       if (context?.previousNotifications) {
-        queryClient.setQueryData(NOTIFICATIONS_KEY, context.previousNotifications);
+        queryClient.setQueryData(notificationsKey, context.previousNotifications);
       }
       if (context?.previousCount !== undefined) {
-        queryClient.setQueryData(UNREAD_COUNT_KEY, context.previousCount);
+        queryClient.setQueryData(unreadCountKey, context.previousCount);
       }
       console.error('[NotificationContext] Mark all read error:', err);
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_KEY });
-      queryClient.invalidateQueries({ queryKey: UNREAD_COUNT_KEY });
+      queryClient.invalidateQueries({ queryKey: notificationsKey });
+      queryClient.invalidateQueries({ queryKey: unreadCountKey });
     },
   });
 
   const dismissMutation = useMutation({
     mutationFn: (id: string) => dismissApi(id),
     onMutate: async (id) => {
-      await queryClient.cancelQueries({ queryKey: NOTIFICATIONS_KEY });
-      await queryClient.cancelQueries({ queryKey: UNREAD_COUNT_KEY });
+      await queryClient.cancelQueries({ queryKey: notificationsKey });
+      await queryClient.cancelQueries({ queryKey: unreadCountKey });
 
-      const previousNotifications = queryClient.getQueryData<Notification[]>(NOTIFICATIONS_KEY);
-      const previousCount = queryClient.getQueryData<number>(UNREAD_COUNT_KEY);
+      const previousNotifications = queryClient.getQueryData<Notification[]>(notificationsKey);
+      const previousCount = queryClient.getQueryData<number>(unreadCountKey);
 
       if (previousNotifications) {
         const removed = previousNotifications.find((n) => n.id === id);
         queryClient.setQueryData(
-          NOTIFICATIONS_KEY,
+          notificationsKey,
           previousNotifications.filter((n) => n.id !== id)
         );
         if (removed && !removed.isRead) {
-          queryClient.setQueryData(UNREAD_COUNT_KEY, Math.max(0, (previousCount || 0) - 1));
+          queryClient.setQueryData(unreadCountKey, Math.max(0, (previousCount || 0) - 1));
         }
       }
 
       return { previousNotifications, previousCount };
     },
-    onError: (err, id, context) => {
+    onError: (err, _id, context) => {
       if (context?.previousNotifications) {
-        queryClient.setQueryData(NOTIFICATIONS_KEY, context.previousNotifications);
+        queryClient.setQueryData(notificationsKey, context.previousNotifications);
       }
       if (context?.previousCount !== undefined) {
-        queryClient.setQueryData(UNREAD_COUNT_KEY, context.previousCount);
+        queryClient.setQueryData(unreadCountKey, context.previousCount);
       }
       console.error('[NotificationContext] Dismiss error:', err);
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_KEY });
-      queryClient.invalidateQueries({ queryKey: UNREAD_COUNT_KEY });
+      queryClient.invalidateQueries({ queryKey: notificationsKey });
+      queryClient.invalidateQueries({ queryKey: unreadCountKey });
     },
   });
 
   const markReadMutation = useMutation({
     mutationFn: (id: string) => markAsReadApi(id),
     onMutate: async (id) => {
-      await queryClient.cancelQueries({ queryKey: NOTIFICATIONS_KEY });
-      await queryClient.cancelQueries({ queryKey: UNREAD_COUNT_KEY });
+      await queryClient.cancelQueries({ queryKey: notificationsKey });
+      await queryClient.cancelQueries({ queryKey: unreadCountKey });
 
-      const previousNotifications = queryClient.getQueryData<Notification[]>(NOTIFICATIONS_KEY);
-      const previousCount = queryClient.getQueryData<number>(UNREAD_COUNT_KEY);
+      const previousNotifications = queryClient.getQueryData<Notification[]>(notificationsKey);
+      const previousCount = queryClient.getQueryData<number>(unreadCountKey);
 
       if (previousNotifications) {
         const updated = previousNotifications.map((n) =>
           n.id === id ? { ...n, isRead: true, readAt: new Date().toISOString() } : n
         );
-        queryClient.setQueryData(NOTIFICATIONS_KEY, updated);
+        queryClient.setQueryData(notificationsKey, updated);
 
         const newCount = updated.filter((n) => !n.isRead).length;
-        queryClient.setQueryData(UNREAD_COUNT_KEY, newCount);
+        queryClient.setQueryData(unreadCountKey, newCount);
       }
 
       return { previousNotifications, previousCount };
     },
-    onError: (err, id, context) => {
+    onError: (err, _id, context) => {
       if (context?.previousNotifications) {
-        queryClient.setQueryData(NOTIFICATIONS_KEY, context.previousNotifications);
+        queryClient.setQueryData(notificationsKey, context.previousNotifications);
       }
       if (context?.previousCount !== undefined) {
-        queryClient.setQueryData(UNREAD_COUNT_KEY, context.previousCount);
+        queryClient.setQueryData(unreadCountKey, context.previousCount);
       }
       console.error('[NotificationContext] Mark read error:', err);
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_KEY });
-      queryClient.invalidateQueries({ queryKey: UNREAD_COUNT_KEY });
+      queryClient.invalidateQueries({ queryKey: notificationsKey });
+      queryClient.invalidateQueries({ queryKey: unreadCountKey });
     },
   });
 
   const value: NotificationContextValue = {
     notifications,
     unreadCount,
-    isLoading,
+    isLoading: isPending,
+    observeList,
     isError: isError || !!error,
     error: error || null,
     markAllAsRead: useCallback(async () => {
@@ -300,8 +266,8 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     }, [markReadMutation]),
     refetch: useCallback(() => {
       refetch();
-      queryClient.invalidateQueries({ queryKey: UNREAD_COUNT_KEY });
-    }, [refetch, queryClient]),
+      queryClient.invalidateQueries({ queryKey: unreadCountKey });
+    }, [refetch, queryClient, unreadCountKey]),
   };
 
   return (
@@ -311,8 +277,10 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   );
 }
 
-export function useNotifications() {
+export function useNotifications(loadList = false) {
   const context = useContext(NotificationContext);
+  const observeList = context?.observeList;
+  useEffect(() => loadList ? observeList?.() : undefined, [loadList, observeList]);
   if (!context) {
     throw new Error('useNotifications must be used within NotificationProvider');
   }

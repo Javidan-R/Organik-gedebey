@@ -1,167 +1,117 @@
 // src/components/ui/organisms/RusticProductCard.tsx
 "use client";
 
-import { finalPrice } from "@/lib/calc";
+import { productOffer, remainingPackQuantity } from '@/lib/commerce/product-offer';
+import { variantLabels } from "@/lib/commerce/variant-labels";
 import { Product } from "@/types/products";
 import {
   motion,
   useMotionValue,
+  useMotionTemplate,
   useTransform,
   useSpring,
-} from "framer-motion";
-import Image from "next/image";
+} from "@/lib/motion";
+import Image from "@/components/StorefrontImage";
+import { categoryPhoto } from '@/lib/storefront/category-photo';
 import Link from "next/link";
-import { useState, useCallback, useMemo, memo } from "react";
+import { useVariantSelection } from '@/hooks/useVariantSelection';
+import { useState, useCallback, useMemo, useEffect, memo, useRef } from "react";
 import {
   Eye,
   ShoppingCart,
   Leaf,
-  BookmarkPlus,
   CheckCircle2,
   MapPin,
+  Star,
 } from "lucide-react";
 import { StockBadge } from "@/components/ui/molecules/StockBadge";
+import { useApp } from "@/lib/store";
+import { avgRating } from "@/lib/calc";
 import {
-  getProductBasePrice,
   getFirstImageUrl,
   formatCurrency,
 } from "@/utils/product";
-import { QuickViewModal } from "./QuickViewModal";
+import dynamic from "next/dynamic";
+import "./rustic-product-card.css";
+
+// Modal yalnız quick-view açıldıqda yüklənir — initial bundle-dan kənar
+const QuickViewModal = dynamic(() => import("./QuickViewModal").then(m => m.QuickViewModal), { ssr: false });
 
 // ─── Types ────────────────────────────────────────────────────────
 interface ProductCardProps {
   product: Product;
   currency?: string;
-  addToCart?: (id: string, variantId?: string, qty?: number) => void;
+  addToCart?: (id: string, variantId?: string, qty?: number) => number | void;
   layout?: "grid" | "list";
+  priority?: boolean;
+  /** Grid-dəki sırası — mobil giriş animasiyasını stagger etmək üçün (0-based) */
+  index?: number;
+  /** Şəkil üzərində əlavə UI (məs. wishlist ürəyi, status nişanı) — sağ-alt küncə yerləşir */
+  imageOverlay?: React.ReactNode;
 }
 
-// ─── Safe image URL ───────────────────────────────────────────────
-function safeImageUrl(url: string | undefined | null): string {
-  if (!url) return "/placeholder.jpg";
-  if (url.startsWith("/")) return url;
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol === "http:") parsed.protocol = "https:";
-    return parsed.toString();
-  } catch {
-    return "/placeholder.jpg";
-  }
-}
-
-// ─── Sub-komponentlər ────────────────────────────────────────────
-const DiscountBadge = memo(function DiscountBadge({ discount }: { discount: number }) {
-  if (discount <= 0) return null;
-  return (
-    <motion.div
-      initial={{ scale: 0, rotate: -20 }}
-      animate={{ scale: 1, rotate: 0 }}
-      transition={{ type: "spring", delay: 0.1 }}
-      className="absolute top-3 left-3 z-20"
-    >
-      <div className="relative flex items-center justify-center w-12 h-12">
-        <div className="absolute inset-0 bg-red-500 rounded-full" />
-        <motion.div
-          animate={{ rotate: 360 }}
-          transition={{ repeat: Infinity, duration: 10, ease: "linear" }}
-          className="absolute inset-0 border-2 border-dashed border-red-300/60 rounded-full"
-        />
-        <span className="relative text-white text-xs font-black">-{discount}%</span>
-      </div>
-    </motion.div>
-  );
-});
-
-const StatusBadges = memo(function StatusBadges({
-  isOrganic,
-  statusTags,
-}: {
-  isOrganic?: boolean;
-  statusTags?: string[];
-}) {
-  return (
-    <div className="absolute top-3 right-3 z-20 flex flex-col gap-1.5 items-end">
-      {isOrganic && (
-        <span className="flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-600/90 backdrop-blur-sm text-white text-[10px] font-bold shadow-lg">
-          <Leaf className="w-2.5 h-2.5" /> Organik
-        </span>
-      )}
-      {statusTags?.includes("newArrival") && (
-        <span className="px-2 py-1 rounded-full bg-amber-500/90 backdrop-blur-sm text-white text-[10px] font-bold shadow-lg">
-          ✨ Yeni
-        </span>
-      )}
-      {statusTags?.includes("bestValue") && (
-        <span className="px-2 py-1 rounded-full bg-purple-600/90 backdrop-blur-sm text-white text-[10px] font-bold shadow-lg">
-          🔥 Trending
-        </span>
-      )}
-    </div>
-  );
-});
-
-const VariantStrip = memo(function VariantStrip({
-  variants,
-  selectedIdx,
-  onSelect,
-  discountType,
-  discountValue,
-  currency,
-}: {
-  variants: NonNullable<Product["variants"]>;
+const VariantStrip = memo(function VariantStrip({ product, selectedIdx, onSelect, currency, showStockQuantity }: {
+  product: Product;
   selectedIdx: number;
-  onSelect: (i: number) => void;
-  discountType?: string | null;
-  discountValue?: number | null;
+  showStockQuantity: boolean;
+  onSelect: (index: number) => void;
   currency: string;
 }) {
+  const variants = product.variants ?? [];
+  const names = variantLabels(variants);
+  const computedVariants = variants.map((variant, index) => {
+    const offer = productOffer(product, variant.id);
+    return { id: variant.id, label: names[index], price: offer.price, discount: offer.discountPercent, stock: offer.stock };
+  });
+
   if (variants.length <= 1) return null;
+
   return (
     <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-hide">
-      {variants.map((v, i) => {
-        const varBase = v.price ?? getProductBasePrice({ variants } as any);
-        const varPrice = finalPrice(
-          varBase,
-          discountType as any,
-          discountValue ?? undefined
-        );
-        const varDiscount =
-          varBase > varPrice
-            ? Math.round(((varBase - varPrice) / varBase) * 100)
-            : 0;
-        const varStock = v.stock ?? 0;
+      {computedVariants.map((v, i) => {
         const isSelected = i === selectedIdx;
-
         return (
           <button
-            key={v.id}
+            key={v.id || i}
+            type="button"
+            aria-pressed={isSelected}
+            data-selected={isSelected}
+            aria-label={`${v.label}, ${v.price.toFixed(2)} ₼${showStockQuantity ? `, stok ${v.stock}` : ""}`}
             onClick={() => onSelect(i)}
-            className={`shrink-0 flex items-center gap-1.5 px-2 py-1.5 rounded-xl border-2 transition-colors ${
+            className={`rpc-variant shrink-0 flex items-center gap-1.5 px-2.5 py-2 rounded-xl border-2 transition-all min-w-0 min-h-11 ${
               isSelected
-                ? "border-emerald-500 bg-emerald-50 shadow-sm"
+                ? "border-emerald-600 bg-emerald-50 shadow-sm"
                 : "border-slate-200 bg-white hover:border-emerald-300"
             }`}
           >
-            <div className="text-left">
+            <span
+              className={`rpc-check grid place-items-center w-4 h-4 rounded-full border-2 shrink-0 transition-colors ${
+                isSelected ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-300 text-transparent"
+              }`}
+              aria-hidden="true"
+            >
+              <CheckCircle2 className="w-3 h-3" />
+            </span>
+            <div className="text-left min-w-0">
               <p
-                className={`text-[11px] font-bold leading-tight ${
-                  isSelected ? "text-emerald-700" : "text-slate-800"
+                className={`text-[11px] font-bold leading-tight truncate max-w-[90px] ${
+                  isSelected ? "text-emerald-800" : "text-slate-800"
                 }`}
               >
-                {v.name || v.unit || "Variant"}
+                {v.label}
               </p>
-              <p className="text-[10px] text-slate-500">
-                {formatCurrency(varPrice, currency)}
-                {varDiscount > 0 && (
+              <p className="text-[10px] text-slate-500 whitespace-nowrap">
+                {formatCurrency(v.price, currency)}
+                {v.discount > 0 && (
                   <span className="ml-1 text-red-500 font-bold">
-                    -{varDiscount}%
+                    -{v.discount}%
                   </span>
                 )}
               </p>
             </div>
-            {varStock <= 0 ? (
+            {v.stock <= 0 ? (
               <span className="w-2 h-2 rounded-full bg-slate-300 shrink-0" />
-            ) : varStock <= 5 ? (
+            ) : v.stock <= 5 ? (
               <span className="relative flex h-2 w-2 shrink-0">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500" />
@@ -176,81 +126,183 @@ const VariantStrip = memo(function VariantStrip({
   );
 });
 
-// ─── Ana komponent ───────────────────────────────────────────────
+// ─── DiscountBadge ────────────────────────────────────────────────
+const DiscountBadge = memo(function DiscountBadge({ discount }: { discount: number }) {
+  if (discount <= 0) return null;
+  return (
+    <div className="rpc-pop rpc-badge absolute top-2 left-2 sm:top-3 sm:left-3 z-20">
+      <div className="relative flex items-center justify-center w-9 h-9 sm:w-12 sm:h-12">
+        <div className="absolute inset-0 bg-red-500 rounded-full" />
+        <motion.div
+          animate={{ rotate: 360 }}
+          transition={{ repeat: Infinity, duration: 10, ease: "linear" }}
+          className="rpc-badge-ring absolute inset-0 border-2 border-dashed border-red-300/60 rounded-full"
+        />
+        <span className="relative text-white text-[10px] sm:text-xs font-black">
+          -{discount}%
+        </span>
+      </div>
+    </div>
+  );
+});
+
+// ─── StatusBadges ────────────────────────────────────────────────
+const StatusBadges = memo(function StatusBadges({
+  isOrganic,
+  statusTags,
+}: {
+  isOrganic?: boolean;
+  statusTags?: string[];
+}) {
+  const items = [
+    isOrganic && {
+      icon: <Leaf className="w-2.5 h-2.5" />,
+      text: "Organik",
+      cls: "bg-emerald-600/90",
+    },
+    statusTags?.includes("newArrival") && {
+      text: "✨ Yeni",
+      cls: "bg-amber-500/90",
+    },
+    statusTags?.includes("bestValue") && {
+      text: "🔥 Trending",
+      cls: "bg-purple-600/90",
+    },
+  ].filter(Boolean) as Array<{ icon?: React.JSX.Element; text: string; cls: string }>;
+
+  if (items.length === 0) return null;
+
+  return (
+    <div className="rpc-badge absolute top-2 right-2 sm:top-3 sm:right-3 z-20 flex flex-col gap-1 items-end">
+      {items.map((it, i) => (
+        <span
+          key={i}
+          className={`flex items-center gap-1 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-full ${it.cls} backdrop-blur-sm text-white text-[9px] sm:text-[10px] font-bold shadow-lg`}
+        >
+          {it.icon}
+          {it.text}
+        </span>
+      ))}
+    </div>
+  );
+});
+
+// ═══════════════════════════════════════════════════════════════════
+// 🔥 ƏSAS KART
+// ═══════════════════════════════════════════════════════════════════
 export const RusticProductCard = memo(function RusticProductCard({
   product,
   currency = "AZN",
   addToCart,
   layout = "grid",
+  priority = false,
+  index = 0,
+  imageOverlay,
 }: ProductCardProps) {
-  if (!product) return null;
-
-  // State-lar
-  const [hovered, setHovered] = useState(false);
+  // ═══════════════════════════════════════════════════════════════
+  // 🔧 FIX #3: selectedVariantIdx KART-SCOPED state (bug həlli)
+  // ═══════════════════════════════════════════════════════════════
+  const selection = useVariantSelection(product);
+  const offer = selection.offer;
+  const selectedVariantIdx = selection.selectedIndex;
+  const setSelectedVariantIdx = selection.selectIndex;
+  const [qty, setQty] = useState(1);
+  const maxQuantity = Math.max(1, remainingPackQuantity(offer.stock));
+  const quantity = Math.min(qty, maxQuantity);
+  const selectVariant = useCallback((index: number) => {
+    if (index !== selectedVariantIdx) setQty(1);
+    setSelectedVariantIdx(index);
+  }, [selectedVariantIdx, setSelectedVariantIdx]);
+  const changeQuantity = (delta: number) =>
+    setQty(value => Math.max(1, Math.min(maxQuantity, Math.min(value, maxQuantity) + delta)));
   const [addingToCart, setAddingToCart] = useState(false);
   const [addedToCart, setAddedToCart] = useState(false);
-  const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
-  const [qty] = useState(1);
   const [imageLoaded, setImageLoaded] = useState(false);
   const [quickViewOpen, setQuickViewOpen] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const hoverTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const confirmationTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (hoverTimeout.current) clearTimeout(hoverTimeout.current);
+    if (confirmationTimeout.current) clearTimeout(confirmationTimeout.current);
+  }, []);
 
-  // 3D tilt üçün
+  // ─── Admin storefront ayarları (Məhsul kartı + funksiyalar) ───
+  const cardCfg = useApp(state => state.storefrontConfig.productCardConfig);
+  const stockIndicatorCfg = useApp(state => state.storefrontConfig.stockIndicator);
+  const vatOnPrices = useApp(state => state.storefrontConfig.enableVatOnPrices === true);
+  const vatRate = useApp(state => state.storefrontConfig.vatRate ?? 0);
+  const lowStockWarnings = useApp(state => state.storefrontConfig.enableLowStockBadge !== false);
+  const allowHoverEffects = useApp(state => state.storefrontConfig.enableHoverEffects !== false && state.storefrontConfig.animationSpeed !== 'instant');
+  const showProductDescription = useApp(state => state.storefrontConfig.showProductDescription !== false);
+  const showStockQuantity = useApp(state => state.storefrontConfig.showStockQuantity !== false);
+  const showRating = cardCfg?.showRating !== false;
+  const productRating = useMemo(() => avgRating(product as Parameters<typeof avgRating>[0]), [product]);
+  const showDiscountBadge = cardCfg?.showDiscountBadge !== false;
+  const showStockIndicator = cardCfg?.showStockIndicator !== false && stockIndicatorCfg?.enabled !== false;
+  const showAddToCart = cardCfg?.showAddToCartButton !== false;
+  const cardStyle = cardCfg?.cardStyle ?? 'default';
+  const contentPadding = cardStyle === 'compact' ? 'p-2 sm:p-2.5' : cardStyle === 'premium' ? 'p-3.5 sm:p-4' : 'p-2.5 sm:p-3.5';
+
+  // 3D tilt (mobil üçün deaktiv ediləcək)
   const mouseX = useMotionValue(0);
   const mouseY = useMotionValue(0);
   const rotateX = useSpring(
-    useTransform(mouseY, [-120, 120], [8, -8]),
-    { stiffness: 120, damping: 18 }
+    useTransform(mouseY, [-120, 120], [6, -6]),
+    { stiffness: 150, damping: 20 }
   );
   const rotateY = useSpring(
-    useTransform(mouseX, [-120, 120], [-8, 8]),
-    { stiffness: 120, damping: 18 }
+    useTransform(mouseX, [-120, 120], [-6, 6]),
+    { stiffness: 150, damping: 20 }
   );
   const glareX = useTransform(mouseX, [-120, 120], [0, 100]);
   const glareY = useTransform(mouseY, [-120, 120], [0, 100]);
   const glareOpacity = useSpring(0, { stiffness: 200, damping: 30 });
+  const glare = useMotionTemplate`radial-gradient(circle at ${glareX}% ${glareY}%, rgba(255,255,255,0.35), transparent 60%)`;
 
-  // Dəyərlər
-  const selectedVariant = product.variants?.[selectedVariantIdx];
-  const basePrice = useMemo(
-    () => selectedVariant?.price ?? getProductBasePrice(product),
-    [selectedVariant, product]
-  );
-  const displayPrice = useMemo(
-    () =>
-      finalPrice(basePrice, product.discountType as any, product.discountValue ?? undefined),
-    [basePrice, product]
-  );
+  // ═══════════════════════════════════════════════════════════════
+  // 🔧 FIX #4: BÜTÜN HESABLAMALAR MEMOIZED (sürət)
+  // ═══════════════════════════════════════════════════════════════
+  const selectedVariant = offer.variant;
+  const basePrice = offer.basePrice;
+  const displayPrice = offer.price;
+
   const discount = useMemo(() => {
-    if (basePrice <= displayPrice) return 0;
+    if (basePrice <= 0 || displayPrice >= basePrice) return 0;
     return Math.round(((basePrice - displayPrice) / basePrice) * 100);
   }, [basePrice, displayPrice]);
 
-  const rawImg = useMemo(() => getFirstImageUrl(product), [product]);
-  const imgUrl = useMemo(() => safeImageUrl(rawImg), [rawImg]);
+  const imgUrl = getFirstImageUrl(product);
 
   const slug = product.slug || product.id;
-  const totalStock = useMemo(
-    () =>
-      product.variants?.reduce((s, v) => s + (v.stock ?? 0), 0) ??
-      product.stock ??
-      0,
-    [product]
-  );
-  const isOut = totalStock <= 0;
+  const detailsHref = `/products/${slug}${selectedVariant ? `?variant=${encodeURIComponent(selectedVariant.id)}` : ""}`;
+
+  const isOut = !offer.available;
   const unit = selectedVariant?.unit ?? product.unit ?? "ədəd";
 
-  // Handler-lər
+
+  // ═══════════════════════════════════════════════════════════════
+  // Handlers
+  // ═══════════════════════════════════════════════════════════════
   const handleMouseMove = useCallback(
-    (e: React.MouseEvent<HTMLElement>) => {
+    (e: React.PointerEvent<HTMLElement>) => {
+      if (!allowHoverEffects || e.pointerType !== "mouse" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       const rect = e.currentTarget.getBoundingClientRect();
       mouseX.set(e.clientX - rect.left - rect.width / 2);
       mouseY.set(e.clientY - rect.top - rect.height / 2);
-      glareOpacity.set(0.12);
+      glareOpacity.set(0.1);
     },
-    [mouseX, mouseY, glareOpacity]
+    [allowHoverEffects, mouseX, mouseY, glareOpacity]
   );
 
+  const handleMouseEnter = useCallback((event: React.PointerEvent<HTMLElement>) => {
+    if (!allowHoverEffects || event.pointerType !== "mouse") return;
+    if (hoverTimeout.current) clearTimeout(hoverTimeout.current);
+    hoverTimeout.current = setTimeout(() => setHovered(true), 80);
+  }, [allowHoverEffects]);
+
   const handleMouseLeave = useCallback(() => {
+    if (hoverTimeout.current) clearTimeout(hoverTimeout.current);
     mouseX.set(0);
     mouseY.set(0);
     glareOpacity.set(0);
@@ -260,297 +312,322 @@ export const RusticProductCard = memo(function RusticProductCard({
   const handleAddToCart = useCallback(async () => {
     if (isOut || addingToCart) return;
     setAddingToCart(true);
-    await new Promise((r) => setTimeout(r, 600));
-    addToCart?.(product.id, selectedVariant?.id, qty);
-    setAddingToCart(false);
-    setAddedToCart(true);
-    setTimeout(() => setAddedToCart(false), 2000);
-  }, [isOut, addingToCart, addToCart, product.id, selectedVariant?.id, qty]);
+    try {
+      if (!addToCart || addToCart(product.id, selectedVariant?.id, Math.min(quantity, offer.stock)) === 0) return;
+      setAddedToCart(true);
+      if (confirmationTimeout.current) clearTimeout(confirmationTimeout.current);
+      confirmationTimeout.current = setTimeout(() => setAddedToCart(false), 1800);
+    } finally { setAddingToCart(false); }
+  }, [isOut, addingToCart, addToCart, product.id, selectedVariant?.id, quantity, offer.stock]);
 
-  const handleOpenQuick = useCallback(() => setQuickViewOpen(true), []);
+  const handleOpenQuick = useCallback((e?: React.MouseEvent) => {
+    e?.preventDefault();
+    e?.stopPropagation();
+    setQuickViewOpen(true);
+  }, []);
+
   const handleCloseQuick = useCallback(() => setQuickViewOpen(false), []);
-
   const handleImageLoad = useCallback(() => setImageLoaded(true), []);
 
-  // ─── Ortaq şəkil bloku ──────────────────────────────────────
+  // ═══════════════════════════════════════════════════════════════
+  // Şəkil bloku
+  // ═══════════════════════════════════════════════════════════════
   const imageBlock = (
-    <div className="relative aspect-[4/3] overflow-hidden bg-gradient-to-b from-slate-50 to-slate-100">
+    <div className="relative aspect-square sm:aspect-[4/3] overflow-hidden bg-gradient-to-b from-slate-50 to-slate-100">
       {!imageLoaded && (
-        <div className="absolute inset-0 bg-gradient-to-r from-slate-200 via-slate-100 to-slate-200 animate-pulse" />
+        <div className="rpc-skeleton absolute inset-0" />
       )}
       <motion.div
-        animate={hovered ? { scale: 1.06 } : { scale: 1 }}
-        transition={{ type: "spring", stiffness: 200, damping: 20 }}
+        animate={allowHoverEffects && hovered ? { scale: 1.1 } : { scale: 1 }}
+        transition={{ type: "spring", stiffness: 200, damping: 22 }}
         className="absolute inset-0"
       >
         <Image
           src={imgUrl}
+          fallback={categoryPhoto(product.category ?? {})}
           alt={product.name}
           fill
-          className="object-cover"
-          sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+          className="object-cover rpc-kenburns"
+          sizes={layout === "list" ? "(max-width: 639px) 112px, 25vw" : "(max-width: 639px) calc(50vw - 22px), (max-width: 1023px) 33vw, 25vw"}
           onLoad={handleImageLoad}
+          loading={priority ? 'eager' : 'lazy'}
+          priority={priority}
         />
       </motion.div>
 
-      <DiscountBadge discount={discount} />
-      <StatusBadges isOrganic={product.isOrganic} statusTags={product.statusTags} />
+      {/* dalğa — hover-da shapesin altından yüksəlir */}
+      <div className="rpc-wave" aria-hidden="true">
+        <svg viewBox="0 0 1200 60" preserveAspectRatio="none">
+          <path d="M0,60 C150,10 300,10 450,35 C600,60 750,60 900,30 C1050,5 1150,15 1200,40 L1200,60 Z" />
+          <path d="M0,60 C200,25 350,45 550,50 C750,55 950,20 1200,45 L1200,60 Z" opacity="0.55" />
+        </svg>
+      </div>
 
-      {/* Origin region hover-da */}
+      {showDiscountBadge && <DiscountBadge discount={discount} />}
+      {imageOverlay && (
+        <div className="absolute bottom-2 right-2 z-30 flex flex-col items-end gap-1.5">
+          {imageOverlay}
+        </div>
+      )}
+      <StatusBadges
+        isOrganic={product.isOrganic}
+        statusTags={product.statusTags}
+      />
+
       {product.originRegion && (
         <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={hovered ? { opacity: 1, y: 0 } : { opacity: 0, y: 10 }}
-          className="absolute bottom-3 left-3 z-20 flex items-center gap-1 bg-black/40 backdrop-blur-md px-2 py-1 rounded-full"
+          initial={false}
+          animate={hovered ? { opacity: 1, y: 0 } : { opacity: 0, y: 6 }}
+          className="absolute bottom-2 left-2 z-20 flex items-center gap-1 bg-black/40 backdrop-blur-md px-2 py-1 rounded-full pointer-events-none"
         >
-          <MapPin className="w-3 h-3 text-white" />
-          <span className="text-[10px] text-white font-semibold">
+          <MapPin className="w-2.5 h-2.5 text-white" />
+          <span className="text-[9px] text-white font-semibold">
             {product.originRegion}
           </span>
         </motion.div>
       )}
 
-      {/* Sürətli baxış düyməsi – hoverda şəkilin tam ortasında */}
-      {hovered && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center">
-          <button
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              handleOpenQuick();
-            }}
-            className="flex items-center gap-2 bg-white/90 backdrop-blur-sm px-5 py-3 rounded-full shadow-lg text-sm font-bold text-slate-700 hover:bg-white transition-colors"
-          >
-            <Eye className="w-5 h-5" />
-            Sürətli bax
-          </button>
-        </div>
-      )}
-
-      {/* Stok bitdikdə overlay */}
       {isOut && (
         <div className="absolute inset-0 z-20 bg-white/70 backdrop-blur-sm flex items-center justify-center">
-          <div className="bg-white rounded-2xl px-4 py-2 shadow-lg">
-            <p className="text-sm font-bold text-slate-700">Stok yoxdur</p>
+          <div className="bg-ui-surface rounded-ui px-4 py-2 shadow-lg">
+            <p className="text-xs sm:text-sm font-bold text-slate-700">
+              Stok yoxdur
+            </p>
           </div>
         </div>
       )}
     </div>
   );
 
-  // ─── Ortaq məhsul məlumatları ───────────────────────────────
+  // ═══════════════════════════════════════════════════════════════
+  // Ortaq detallar
+  // ═══════════════════════════════════════════════════════════════
   const productDetails = (
     <>
-      <Link href={`/products/${slug}`}>
-        <h3 className="text-sm font-bold text-slate-800 line-clamp-2 leading-snug hover:text-emerald-700 transition-colors">
+      <Link prefetch={false} href={detailsHref} className="block">
+        <h3 className="text-xs sm:text-sm font-bold text-slate-800 line-clamp-2 leading-snug hover:text-emerald-700 transition-colors">
           {product.name}
         </h3>
       </Link>
 
-      {product.benefits?.[0] && (
-        <p className="text-[11px] text-slate-500 line-clamp-1">
+      {showProductDescription && product.benefits?.[0] && (
+        <p className="text-[10px] sm:text-[11px] text-slate-500 line-clamp-1">
           {product.benefits[0]}
         </p>
       )}
 
+      {selection.missing && <p role="status" className="text-xs text-amber-800">Əvvəl seçilmiş variant mövcud deyil. Yenidən seçim edin.</p>}
       <VariantStrip
-        variants={product.variants ?? []}
+        product={product}
         selectedIdx={selectedVariantIdx}
-        onSelect={setSelectedVariantIdx}
-        discountType={product.discountType}
-        discountValue={product.discountValue}
+        showStockQuantity={showStockQuantity}
+        onSelect={selectVariant}
         currency={currency}
       />
 
-      <StockBadge stock={totalStock} unit={unit} />
+      {showStockIndicator && <StockBadge stock={offer.stock} unit={unit} warnings={lowStockWarnings} showQuantity={showStockQuantity} />}
+      {showRating && productRating > 0 && (
+        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-500">
+          <Star className="w-3 h-3 fill-current" /> {productRating.toFixed(1)}
+        </span>
+      )}
+      {vatOnPrices && vatRate > 0 && (
+        <span className="text-[9px] text-slate-400">ƏDV {Math.round(vatRate * 100)}% daxildir</span>
+      )}
     </>
   );
 
-  // ─── Qiymət + səbət düyməsi ─────────────────────────────────
+  // ═══════════════════════════════════════════════════════════════
+  // Qiymət + səbət
+  // ═══════════════════════════════════════════════════════════════
   const priceAndCartRow = (
-    <div className="flex items-end justify-between mt-1">
-      <div>
-        <div className="flex items-baseline gap-1.5">
-          <span className="text-base font-black text-slate-900 tracking-tight">
+    <div className="flex items-end justify-between mt-1 gap-2">
+      <div className="min-w-0">
+        <div className="flex items-baseline gap-1 flex-wrap">
+          <span className="text-sm sm:text-base font-black text-slate-900 tracking-tight whitespace-nowrap">
             {formatCurrency(displayPrice, currency)}
           </span>
           {discount > 0 && (
-            <span className="text-xs line-through text-slate-400">
+            <span className="text-[10px] sm:text-xs line-through text-slate-400 whitespace-nowrap">
               {formatCurrency(basePrice, currency)}
             </span>
           )}
         </div>
-        <span className="text-[10px] text-slate-400 uppercase tracking-wider">
-          {unit} üçün qiymət
+        <span className="text-[9px] sm:text-[10px] text-slate-400 uppercase tracking-wider block">
+          {unit} üçün
         </span>
       </div>
 
-      {!isOut ? (
+      {!showAddToCart ? null : !isOut ? (
         <button
+          type="button"
           onClick={handleAddToCart}
           disabled={addingToCart}
-          className={`flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-bold shadow-md transition-all disabled:opacity-60 active:scale-95 ${
+          className={`flex items-center justify-center gap-1 px-2.5 sm:px-3 py-2 rounded-xl sm:rounded-2xl text-[10px] sm:text-xs font-bold shadow-md transition-all disabled:opacity-60 motion-safe:active:scale-95 min-w-[44px] min-h-11 shrink-0 ${
             addedToCart
               ? "bg-emerald-100 text-emerald-700"
-              : "bg-emerald-600 text-white hover:bg-emerald-700 shadow-emerald-600/30"
+              : "storefront-buy-button bg-emerald-600 text-white hover:bg-emerald-700 shadow-emerald-600/30"
           }`}
+          aria-label={addedToCart ? "Səbətə əlavə olundu" : "Səbətə əlavə et"}
         >
           {addingToCart ? (
-            <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+            <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
           ) : addedToCart ? (
             <>
-              <CheckCircle2 className="w-4 h-4" /> Əlavə!
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Əlavə!</span>
             </>
           ) : (
             <>
-              <ShoppingCart className="w-4 h-4" /> Səbətə
+              <ShoppingCart className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Səbətə</span>
             </>
           )}
         </button>
       ) : (
-        <button className="flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-semibold bg-slate-100 text-slate-500 cursor-default">
-          <BookmarkPlus className="w-4 h-4" /> Xatırlat
-        </button>
+        <span className="shrink-0 text-[10px] font-semibold text-slate-600">Satılıb</span>
       )}
     </div>
   );
 
-  // ─── List rejimi ─────────────────────────────────────────────
+  // ═══════════════════════════════════════════════════════════════
+  // QuickView modal
+  // ═══════════════════════════════════════════════════════════════
+  const quickViewModal = quickViewOpen ? (
+    <QuickViewModal
+      onClose={handleCloseQuick}
+      product={product}
+      imgUrl={imgUrl}
+      discount={discount}
+      displayPrice={displayPrice}
+      basePrice={basePrice}
+      currency={currency}
+      qty={quantity}
+      maxQuantity={maxQuantity}
+      isOut={isOut}
+      addingToCart={addingToCart}
+      addedToCart={addedToCart}
+      selectedVariantIdx={selectedVariantIdx}
+      setSelectedVariantIdx={selectVariant}
+      handleQtyChange={changeQuantity}
+      handleAddToCart={handleAddToCart}
+    />
+  ) : null;
+
+  const quickViewButton = (
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      aria-label={`Sürətli bax · ${product.name}`}
+      className="mt-1 flex min-h-11 w-full items-center justify-center gap-1.5 border-t border-slate-100 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-50 active:bg-emerald-100"
+      onClick={handleOpenQuick}
+    >
+      <Eye className="size-4" aria-hidden="true" /> Sürətli bax
+    </button>
+  );
+
+  // ═══════════════════════════════════════════════════════════════
+  // LIST REJİMİ
+  // ═══════════════════════════════════════════════════════════════
   if (layout === "list") {
     return (
       <>
-        {quickViewOpen && (
-          <QuickViewModal
-            open={quickViewOpen}
-            onClose={handleCloseQuick}
-            product={product}
-            imgUrl={imgUrl}
-            discount={discount}
-            displayPrice={displayPrice}
-            basePrice={basePrice}
-            currency={currency}
-            qty={qty}
-            isOut={isOut}
-            addingToCart={addingToCart}
-            addedToCart={addedToCart}
-            selectedVariantIdx={selectedVariantIdx}
-            setSelectedVariantIdx={setSelectedVariantIdx}
-            handleQtyChange={() => {}}
-            handleAddToCart={handleAddToCart as any}
-          />
-        )}
-
+        {quickViewModal}
         <motion.article
-          onMouseMove={handleMouseMove}
-          onMouseEnter={() => setHovered(true)}
-          onMouseLeave={handleMouseLeave}
+          onPointerMove={handleMouseMove}
+          onPointerEnter={handleMouseEnter}
+          onPointerLeave={handleMouseLeave}
           style={{
             rotateX,
             rotateY,
             transformStyle: "preserve-3d",
-            transformPerspective: 1000,
-          }}
-          className="group relative flex flex-row items-stretch rounded-3xl bg-white border border-slate-100 shadow-sm hover:shadow-2xl transition-shadow duration-500 overflow-hidden"
+            transformPerspective: 1200,
+            "--rpc-i": index,
+          } as React.CSSProperties}
+          className="rpc-card group relative flex flex-row items-stretch rounded-ui sm:rounded-3xl bg-ui-surface border border-ui-line shadow-ui hover:shadow-xl transition-shadow duration-500 overflow-hidden"
         >
+          <div className="rpc-sheen" aria-hidden="true" />
+          <div className="rpc-glow" aria-hidden="true" />
           <motion.div
             style={{
-              background: `radial-gradient(circle at ${glareX}% ${glareY}%, rgba(255,255,255,0.4), transparent 60%)`,
+              background: glare,
               opacity: glareOpacity,
             }}
-            className="absolute inset-0 z-10 pointer-events-none rounded-3xl"
+            className="absolute inset-0 z-10 pointer-events-none rounded-2xl sm:rounded-3xl"
+            aria-hidden="true"
           />
 
           <Link
-            href={`/products/${slug}`}
-            className="w-1/3 sm:w-1/4 relative overflow-hidden rounded-l-3xl shrink-0"
+            prefetch={false}
+            href={detailsHref}
+            className="w-28 sm:w-1/4 relative overflow-hidden rounded-l-2xl sm:rounded-l-3xl shrink-0"
           >
             {imageBlock}
           </Link>
 
-          <div className="flex flex-1 flex-col justify-between p-4">
-            <div>{productDetails}</div>
+          <div className="flex flex-1 flex-col justify-between p-3 sm:p-4 min-w-0">
+            <div className="space-y-1.5">{productDetails}</div>
             {priceAndCartRow}
-            <button
-              className="flex md:hidden items-center justify-center gap-1 text-[10px] text-slate-400 py-1 border-t border-slate-100 mt-2"
-              onClick={handleOpenQuick}
-            >
-              <Eye className="w-3 h-3" /> Sürətli bax
-            </button>
+            {quickViewButton}
           </div>
 
           <motion.div
             animate={hovered ? { opacity: 1 } : { opacity: 0 }}
             transition={{ duration: 0.3 }}
-            className="absolute bottom-0 inset-x-0 h-1 bg-gradient-to-r from-emerald-400 via-lime-400 to-amber-400 rounded-b-3xl"
+            className="rpc-accent-bar absolute bottom-0 inset-x-0 h-0.5 bg-gradient-to-r from-emerald-400 via-lime-400 to-amber-400"
           />
         </motion.article>
       </>
     );
   }
 
-  // ─── Grid rejimi ─────────────────────────────────────────────
+  // ═══════════════════════════════════════════════════════════════
+  // GRID REJİMİ
+  // ═══════════════════════════════════════════════════════════════
   return (
     <>
-      {quickViewOpen && (
-        <QuickViewModal
-          open={quickViewOpen}
-          onClose={handleCloseQuick}
-          product={product}
-          imgUrl={imgUrl}
-          discount={discount}
-          displayPrice={displayPrice}
-          basePrice={basePrice}
-          currency={currency}
-          qty={qty}
-          isOut={isOut}
-          addingToCart={addingToCart}
-          addedToCart={addedToCart}
-          selectedVariantIdx={selectedVariantIdx}
-          setSelectedVariantIdx={setSelectedVariantIdx}
-          handleQtyChange={() => {}}
-          handleAddToCart={handleAddToCart as any}
-        />
-      )}
-
+      {quickViewModal}
       <motion.article
-        onMouseMove={handleMouseMove}
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={handleMouseLeave}
+        onPointerMove={handleMouseMove}
+        onPointerEnter={handleMouseEnter}
+        onPointerLeave={handleMouseLeave}
         style={{
           rotateX,
           rotateY,
           transformStyle: "preserve-3d",
-          transformPerspective: 1000,
-        }}
-        className="group relative rounded-3xl bg-white border border-slate-100 shadow-sm hover:shadow-2xl transition-shadow duration-500 overflow-hidden cursor-pointer"
+          transformPerspective: 1200,
+          "--rpc-i": index,
+        } as React.CSSProperties}
+        className="rpc-card group relative rounded-ui sm:rounded-3xl bg-ui-surface border border-ui-line shadow-ui hover:shadow-xl transition-shadow duration-500 overflow-hidden flex flex-col h-full"
       >
+        <div className="rpc-sheen" aria-hidden="true" />
+        <div className="rpc-glow" aria-hidden="true" />
         <motion.div
           style={{
-            background: `radial-gradient(circle at ${glareX}% ${glareY}%, rgba(255,255,255,0.4), transparent 60%)`,
+            background: glare,
             opacity: glareOpacity,
           }}
-          className="absolute inset-0 z-10 pointer-events-none rounded-3xl"
+          className="absolute inset-0 z-10 pointer-events-none rounded-2xl sm:rounded-3xl"
+          aria-hidden="true"
         />
 
-        <Link href={`/products/${slug}`} className="block">
+        <Link prefetch={false} href={detailsHref} className="block shrink-0">
           {imageBlock}
         </Link>
 
-        <div className="p-4 flex flex-col gap-2" style={{ transform: "translateZ(16px)" }}>
+        <div
+          className={`${contentPadding} flex flex-col gap-1.5 flex-1`}
+          style={{ transform: "translateZ(12px)" }}
+        >
           {productDetails}
-          {priceAndCartRow}
-          <button
-            className="flex md:hidden items-center justify-center gap-1 text-[10px] text-slate-400 py-1 border-t border-slate-100 mt-1"
-            onClick={handleOpenQuick}
-          >
-            <Eye className="w-3 h-3" /> Sürətli bax
-          </button>
+          <div className="mt-auto">{priceAndCartRow}</div>
+          {quickViewButton}
         </div>
 
         <motion.div
           animate={hovered ? { opacity: 1 } : { opacity: 0 }}
           transition={{ duration: 0.3 }}
-          className="absolute bottom-0 inset-x-0 h-1 bg-gradient-to-r from-emerald-400 via-lime-400 to-amber-400 rounded-b-3xl"
+          className="rpc-accent-bar absolute bottom-0 inset-x-0 h-0.5 bg-gradient-to-r from-emerald-400 via-lime-400 to-amber-400"
         />
       </motion.article>
     </>

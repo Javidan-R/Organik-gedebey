@@ -50,7 +50,7 @@ export const couponUsage = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     couponId: uuid('coupon_id').notNull().references(() => coupons.id, { onDelete: 'cascade' }),
-    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'set null' }),
     orderId: uuid('order_id').notNull().references(() => orders.id, { onDelete: 'cascade' }),
     discountApplied: decimal('discount_applied', { precision: 10, scale: 2 }).notNull(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -58,5 +58,7 @@ export const couponUsage = pgTable(
   (table) => ({
     couponIdx: index('coupon_usage_coupon_idx').on(table.couponId),
     userIdx: index('coupon_usage_user_idx').on(table.userId),
+    orderIdIdx: index('coupon_usage_order_idx').on(table.orderId),
+    uniqueCouponOrder: uniqueIndex('coupon_usage_unique_coupon_order').on(table.couponId, table.orderId),
   })
 );

@@ -18,11 +18,11 @@ describe('Rate Limiting', () => {
       expect(ip).toBe('192.168.1.1')
     })
 
-    it('should fallback to other headers', () => {
+    it('should fallback to x-real-ip', () => {
       const req = {
         headers: {
           get: (name: string) => {
-            if (name === 'cf-connecting-ip') return '10.0.0.1'
+            if (name === 'x-real-ip') return '10.0.0.1'
             return null
           },
         },
@@ -40,7 +40,7 @@ describe('Rate Limiting', () => {
       } as unknown as NextRequest
 
       const ip = getClientIp(req)
-      expect(ip).toBe('127.0.0.1')
+      expect(ip).toBe('unknown')
     })
   })
 

@@ -15,7 +15,10 @@ export type DailyMetrics = {
 export function useDailyMetrics(date: string) {
   return useQuery<DailyMetrics>({
     queryKey: ['daily-stats', date],
-    queryFn: () => adminFetch(`/api/daily/stats?date=${encodeURIComponent(date)}`),
+    queryFn: async ({ signal }) => {
+      const data = await adminFetch<{ date: string; summary: { totalSales: number; totalExpenses: number; profit: number; orderCount: number } }>(`/api/daily/stats?date=${encodeURIComponent(date)}`, { signal });
+      return { date: data.date, revenue: data.summary.totalSales, expenses: data.summary.totalExpenses, profit: data.summary.profit, orderCount: data.summary.orderCount };
+    },
     staleTime: 1000 * 60 * 5, // 5 minutes cache
     enabled: !!date,
     retry: 1,

@@ -1,3 +1,4 @@
+import { adminRequest, HttpError } from '@/lib/fetch-admin';
 // src/hooks/useCategories.ts
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
@@ -6,28 +7,40 @@ import type { Category, ID } from '@/lib/types';
 
 const CATEGORIES_QUERY_KEY = ['categories'];
 
+function categoryList(data: unknown): Category[] {
+  if (Array.isArray(data)) return data;
+  if (data && typeof data === 'object') {
+    for (const key of ['items', 'categories'] as const) {
+      const rows = (data as Record<string, unknown>)[key];
+      if (Array.isArray(rows)) return rows;
+    }
+  }
+  throw new Error('Kateqoriya siyahısının formatı yanlışdır.');
+}
+
 // ─── FETCH ALL (PUBLIC - storefront üçün) ─────────────────────────
-async function fetchCategories(): Promise<Category[]> {
-  const res = await fetch('/api/categories');
+async function fetchCategories(signal?: AbortSignal): Promise<Category[]> {
+  const res = await fetch('/api/categories', { signal });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || 'Kateqoriyalar yüklənərkən xəta');
+    throw new HttpError(err.error || 'Kateqoriyalar yüklənərkən xəta', res.status);
   }
   const data = await res.json();
-  return data.categories || data;
+  return categoryList(data);
 }
 
 // ─── FETCH ALL (ADMIN - bütün kateqoriyalar üçün) ─────────────────
-async function fetchAdminCategories(): Promise<Category[]> {
-  const res = await fetch('/api/admin/categories', {
-    credentials: 'include',
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || 'Kateqoriyalar yüklənərkən xəta');
+async function fetchAdminCategories(signal?: AbortSignal): Promise<Category[]> {
+  const categories: Category[] = [];
+  const limit = 100;
+  for (let offset = 0; ; offset += limit) {
+    const res = await adminRequest(`/api/admin/categories?limit=${limit}&offset=${offset}`, { signal });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new HttpError(data?.error || 'Kateqoriyalar yüklənmədi.', res.status);
+    const rows = categoryList(data);
+    categories.push(...rows);
+    if (!data?.pagination?.hasMore || rows.length === 0) return categories;
   }
-  const data = await res.json();
-  return data.categories || data;
 }
 
 export function useAdminCategories() {
@@ -35,10 +48,9 @@ export function useAdminCategories() {
 
   const query = useQuery({
     queryKey: ['admin-categories'],
-    queryFn: fetchAdminCategories,
+    queryFn: ({ signal }) => fetchAdminCategories(signal),
     staleTime: 5 * 60 * 1000,
     gcTime: 10 * 60 * 1000,
-    refetchOnWindowFocus: true,
   });
 
   useEffect(() => {
@@ -55,10 +67,9 @@ export function useCategories() {
 
   const query = useQuery({
     queryKey: CATEGORIES_QUERY_KEY,
-    queryFn: fetchCategories,
+    queryFn: ({ signal }) => fetchCategories(signal),
     staleTime: 5 * 60 * 1000,
     gcTime: 10 * 60 * 1000,
-    refetchOnWindowFocus: true,
     // ❌ SİLİNDİ: onSuccess — TanStack Query v5-də useQuery-nin
     // onSuccess callback-i tamamilə silinib, sükutla ignore olunurdu.
     // Bu, kateqoriyaların store-a HEÇ VAXT yazılmamasının səbəbi idi.
@@ -78,7 +89,7 @@ export function useCategories() {
 // ─── FETCH SINGLE ──────────────────────────────────────────────
 async function fetchCategory(id: ID): Promise<Category> {
   const res = await fetch(`/api/categories/${id}`);
-  if (!res.ok) throw new Error('Kateqoriya tapılmadı');
+  if (!res.ok) throw new HttpError('Kateqoriya tapılmadı', res.status);
   return res.json();
 }
 
@@ -92,17 +103,17 @@ export function useCategory(id: ID) {
 
 // ─── CREATE ────────────────────────────────────────────────────
 async function createCategory(data: Omit<Category, 'id' | 'createdAt' | 'updatedAt'>): Promise<Category> {
-  const res = await fetch('/api/admin/categories', {
+  const res = await adminRequest('/api/admin/categories', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || 'Kateqoriya yaradılmadı');
+    throw new HttpError(err.error || 'Kateqoriya yaradılmadı', res.status);
   }
   const result = await res.json();
-  return result.category;
+  return result.category ?? result;
 }
 
 export function useCreateCategory() {
@@ -113,6 +124,7 @@ export function useCreateCategory() {
     mutationFn: createCategory,
     onSuccess: (newCategory) => {
       addCategory(newCategory);
+      void queryClient.invalidateQueries({ queryKey: ['admin-categories'] });
       queryClient.invalidateQueries({ queryKey: CATEGORIES_QUERY_KEY });
     },
   });
@@ -120,17 +132,16 @@ export function useCreateCategory() {
 
 // ─── UPDATE ────────────────────────────────────────────────────
 async function updateCategory({ id, data }: { id: ID; data: Partial<Category> }): Promise<Category> {
-  const res = await fetch(`/api/admin/categories/${id}`, {
-    method: 'PATCH',
+  const res = await adminRequest(`/api/admin/categories/${id}`, {
+    method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || 'Kateqoriya yenilənmədi');
+    throw new HttpError(err.error || 'Kateqoriya yenilənmədi', res.status);
   }
-  const result = await res.json();
-  return result.category;
+  return res.json();
 }
 
 export function useUpdateCategory() {
@@ -141,6 +152,7 @@ export function useUpdateCategory() {
     mutationFn: updateCategory,
     onSuccess: (updated) => {
       updateCategoryStore(updated);
+      void queryClient.invalidateQueries({ queryKey: ['admin-categories'] });
       queryClient.invalidateQueries({ queryKey: CATEGORIES_QUERY_KEY });
       queryClient.invalidateQueries({ queryKey: [...CATEGORIES_QUERY_KEY, updated.id] });
     },
@@ -149,8 +161,8 @@ export function useUpdateCategory() {
 
 // ─── ARCHIVE ────────────────────────────────────────────────────
 async function archiveCategory(id: ID): Promise<void> {
-  const res = await fetch(`/api/admin/categories/${id}/archive`, { method: 'PATCH' });
-  if (!res.ok) throw new Error('Arxivləşdirmə alınmadı');
+  const res = await adminRequest('/api/admin/categories/batch', { method: 'POST', body: { ids: [id], action: 'archive' } });
+  if (!res.ok) throw new HttpError('Arxivləşdirmə alınmadı', res.status);
 }
 
 export function useArchiveCategory() {
@@ -161,6 +173,7 @@ export function useArchiveCategory() {
     mutationFn: archiveCategory,
     onSuccess: (_, id) => {
       archiveCategoryStore(id);
+      void queryClient.invalidateQueries({ queryKey: ['admin-categories'] });
       queryClient.invalidateQueries({ queryKey: CATEGORIES_QUERY_KEY });
     },
   });
@@ -168,8 +181,8 @@ export function useArchiveCategory() {
 
 // ─── UNARCHIVE ──────────────────────────────────────────────────
 async function unarchiveCategory(id: ID): Promise<void> {
-  const res = await fetch(`/api/admin/categories/${id}/unarchive`, { method: 'PATCH' });
-  if (!res.ok) throw new Error('Arxivdən çıxarma alınmadı');
+  const res = await adminRequest('/api/admin/categories/batch', { method: 'POST', body: { ids: [id], action: 'unarchive' } });
+  if (!res.ok) throw new HttpError('Arxivdən çıxarma alınmadı', res.status);
 }
 
 export function useUnarchiveCategory() {
@@ -180,6 +193,7 @@ export function useUnarchiveCategory() {
     mutationFn: unarchiveCategory,
     onSuccess: (_, id) => {
       unarchiveCategoryStore(id);
+      void queryClient.invalidateQueries({ queryKey: ['admin-categories'] });
       queryClient.invalidateQueries({ queryKey: CATEGORIES_QUERY_KEY });
     },
   });
@@ -187,8 +201,8 @@ export function useUnarchiveCategory() {
 
 // ─── DELETE (HARD DELETE) ──────────────────────────────────────
 async function deleteCategory(id: ID): Promise<void> {
-  const res = await fetch(`/api/admin/categories/${id}`, { method: 'DELETE' });
-  if (!res.ok) throw new Error('Silinmə alınmadı');
+  const res = await adminRequest(`/api/admin/categories/${id}`, { method: 'DELETE' });
+  if (!res.ok) throw new HttpError('Silinmə alınmadı', res.status);
 }
 
 export function useDeleteCategory() {
@@ -199,6 +213,7 @@ export function useDeleteCategory() {
     mutationFn: deleteCategory,
     onSuccess: (_, id) => {
       deleteCategoryStore(id);
+      void queryClient.invalidateQueries({ queryKey: ['admin-categories'] });
       queryClient.invalidateQueries({ queryKey: CATEGORIES_QUERY_KEY });
     },
   });
@@ -206,12 +221,12 @@ export function useDeleteCategory() {
 
 // ─── BULK OPERATIONS ──────────────────────────────────────────
 async function bulkArchiveCategories(ids: ID[]): Promise<void> {
-  const res = await fetch('/api/admin/categories/bulk/archive', {
+  const res = await adminRequest('/api/admin/categories/batch', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ids }),
+    body: JSON.stringify({ ids, action: 'archive' }),
   });
-  if (!res.ok) throw new Error('Toplu arxivləşdirmə alınmadı');
+  if (!res.ok) throw new HttpError('Toplu arxivləşdirmə alınmadı', res.status);
 }
 
 export function useBulkArchiveCategories() {
@@ -222,18 +237,19 @@ export function useBulkArchiveCategories() {
     mutationFn: bulkArchiveCategories,
     onSuccess: (_, ids) => {
       ids.forEach((id) => archiveCategoryStore(id));
+      void queryClient.invalidateQueries({ queryKey: ['admin-categories'] });
       queryClient.invalidateQueries({ queryKey: CATEGORIES_QUERY_KEY });
     },
   });
 }
 
 async function bulkDeleteCategories(ids: ID[]): Promise<void> {
-  const res = await fetch('/api/admin/categories/bulk/delete', {
+  const res = await adminRequest('/api/admin/categories/batch', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ids }),
+    body: JSON.stringify({ ids, action: 'delete' }),
   });
-  if (!res.ok) throw new Error('Toplu silinmə alınmadı');
+  if (!res.ok) throw new HttpError('Toplu silinmə alınmadı', res.status);
 }
 
 export function useBulkDeleteCategories() {
@@ -244,6 +260,7 @@ export function useBulkDeleteCategories() {
     mutationFn: bulkDeleteCategories,
     onSuccess: (_, ids) => {
       ids.forEach((id) => deleteCategoryStore(id));
+      void queryClient.invalidateQueries({ queryKey: ['admin-categories'] });
       queryClient.invalidateQueries({ queryKey: CATEGORIES_QUERY_KEY });
     },
   });
@@ -252,7 +269,10 @@ export function useBulkDeleteCategories() {
 // ─── CACHE HELPERS (Dİqqət: bunlar hook deyil, komponent daxilində çağırılmalıdır) ──
 export function useInvalidateCategoriesCache() {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: CATEGORIES_QUERY_KEY });
+  return () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['admin-categories'] }),
+    queryClient.invalidateQueries({ queryKey: CATEGORIES_QUERY_KEY }),
+  ]);
 }
 
 export function useCategoriesCache() {

@@ -1,9 +1,22 @@
+import { customerOrder } from '@/lib/commerce/customer-order';
 // src/app/api/orders/[id]/route.ts
+
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { db } from '@/lib/db';
-import { orders, orderItems, inventoryLogs, notifications, financeLedger } from '@/lib/db/schema';
-import { eq } from 'drizzle-orm';
+import {
+  orders,
+  orderItems,
+  inventoryLogs,
+  notifications,
+  financeLedger,
+  pickupSlots,
+} from '@/lib/db/schema';
+import { eq, and, sql } from 'drizzle-orm'; // ✅ sql import edildi
 import { requireAuth, optionalAuth, AuthError } from '@/lib/auth';
+import { logger } from '@/lib/logger';
+import { requireCsrf } from '@/lib/csrf';
+import { CommerceError } from '@/lib/commerce/errors';
 
 // ─── GET: Sifarişi gətir ───────────────────────────────────────────────────
 export async function GET(
@@ -13,21 +26,23 @@ export async function GET(
   try {
     const { id } = await params;
 
-    const auth = await optionalAuth(req);
-    const user = auth.user;
-    const isAdmin = user?.role && ['ADMIN', 'SUPERADMIN', 'MANAGER', 'COURIER'].includes(user.role);
-    const userId = user?.id ?? null;
-
+    const { user } = await optionalAuth(req);
+    if (!user) return NextResponse.json({ error: 'Giriş tələb olunur' }, { status: 401 });
+    if (!z.uuid().safeParse(id).success) return NextResponse.json({ error: 'Sifariş nömrəsi düzgün deyil' }, { status: 400 });
+    const isAdmin = ['ADMIN', 'SUPERADMIN', 'MANAGER'].includes(user.role);
+    const isCourier = user.role === 'COURIER';
+    const scope = isAdmin ? undefined : isCourier ? eq(orders.courierId, user.id) : eq(orders.userId, user.id);
     const order = await db.query.orders.findFirst({
-      where: eq(orders.id, id),
+      where: and(eq(orders.id, id), scope),
       with: {
-        user: true,
+        user: { columns: { id: true, firstName: true, lastName: true, email: true } },
         items: {
           with: {
             product: true,
             variant: true,
           },
         },
+        pickupSlot: true, // ✅ İndi işləyir, çünki relations təyin olunub
       },
     });
 
@@ -35,21 +50,12 @@ export async function GET(
       return NextResponse.json({ error: 'Sifariş tapılmadı' }, { status: 404 });
     }
 
-    // Müştəri yalnız öz sifarişini görə bilər
-    if (!isAdmin && userId && order.userId && order.userId !== userId) {
-      return NextResponse.json({ error: 'Bu sifarişi görmək üçün icazəniz yoxdur' }, { status: 403 });
-    }
-
-    if (!isAdmin && !userId) {
-      return NextResponse.json({ error: 'Giriş tələb olunur' }, { status: 401 });
-    }
-
-    return NextResponse.json({ order });
+    return NextResponse.json({ order: isAdmin ? order : customerOrder(order) }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('[orders/[id]] GET error:', error);
+    logger.error('[orders/[id]] GET error:', { error });
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }
@@ -63,44 +69,53 @@ export async function DELETE(
     const { id } = await params;
 
     // Yalnız ADMIN sifarişi silə bilər
-    await requireAuth(req, ['ADMIN']);
+    await requireAuth(req, ['ADMIN', 'SUPERADMIN']);
+    await requireCsrf(req);
+    if (!z.uuid().safeParse(id).success) return NextResponse.json({ error: 'Sifariş nömrəsi düzgün deyil' }, { status: 400 });
 
     // Transaction ilə asılı cədvəlləri də sil
     await db.transaction(async (tx) => {
-      // 1. Sifariş maddələrini sil (cascade olmadıqda manual)
+      const existing = await tx.select({ status: orders.status, pickupSlotId: orders.pickupSlotId, pickupStatus: orders.pickupStatus }).from(orders).where(eq(orders.id, id)).for('update');
+      if (!existing.length) throw new CommerceError('Sifariş tapılmadı', 404);
+      if (!['PENDING', 'CANCELLED'].includes(existing[0].status)) {
+        throw new CommerceError('Aktiv və tamamlanmış sifarişi silmək olmaz; status axınından istifadə edin', 409);
+      }
+      const ledger = await tx.select({ id: financeLedger.id }).from(financeLedger)
+        .where(and(eq(financeLedger.refId, id), eq(financeLedger.refKind, 'order'))).limit(1);
+      const inventory = await tx.select({ id: inventoryLogs.id }).from(inventoryLogs)
+        .where(and(eq(inventoryLogs.refId, id), eq(inventoryLogs.refType, 'ORDER'))).limit(1);
+      if (ledger.length || inventory.length) {
+        throw new CommerceError('Maliyyə və ya stok tarixçəsi olan sifariş silinə bilməz', 409);
+      }
+      // 1. Sifariş maddələrini sil
       await tx.delete(orderItems).where(eq(orderItems.orderId, id));
 
-      // 2. İnventar loglarını sil (əgər varsa)
-      try {
-        await tx.delete(inventoryLogs).where(eq(inventoryLogs.refId, id));
-      } catch {
-        // inventoryLogs cədvəli olmaya bilər, skip
+      await tx.delete(notifications).where(and(eq(notifications.refId, id), eq(notifications.refType, 'ORDER')));
+
+      // 5. Sifarişə bağlı pickup slotunu yenilə (booked azalt)
+      const [order] = existing;
+
+      if (order?.pickupSlotId && !['COLLECTED', 'EXPIRED', 'CANCELLED'].includes(order.pickupStatus ?? '')) {
+        await tx
+          .update(pickupSlots)
+          .set({
+            booked: sql`GREATEST(booked - 1, 0)`, // ✅ sql artıq import edilib
+            updatedAt: new Date(),
+          })
+          .where(eq(pickupSlots.id, order.pickupSlotId));
       }
 
-      // 3. Bildirişləri sil
-      try {
-        await tx.delete(notifications).where(eq(notifications.refId, id));
-      } catch {
-        // notifications olmaya bilər
-      }
-
-      // 4. Maliyyə qeydlərini sil
-      try {
-        await tx.delete(financeLedger).where(eq(financeLedger.refId, id));
-      } catch {
-        // financeLedger olmaya bilər
-      }
-
-      // 5. Sifarişi sil
+      // 6. Sifarişi sil
       await tx.delete(orders).where(eq(orders.id, id));
     });
 
     return NextResponse.json({ success: true });
   } catch (error) {
+    if (error instanceof CommerceError) return NextResponse.json({ error: error.message }, { status: error.status });
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('[orders/[id]] DELETE error:', error);
+    logger.error('[orders/[id]] DELETE error:', { error });
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }

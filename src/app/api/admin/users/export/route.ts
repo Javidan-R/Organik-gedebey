@@ -5,23 +5,25 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth, AuthError } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { users, orders } from '@/lib/db/schema'
-import { eq, desc } from 'drizzle-orm'
- 
+import { asc, desc } from 'drizzle-orm'
+import { logger } from '@/lib/logger';
+import { csvCell } from '@/lib/utils/download';
+import { parseAdminUserFilters } from '@/lib/admin/user-filters';
+  
 export async function GET(request: NextRequest) {
   try {
     await requireAuth(request, ['ADMIN', 'MANAGER', 'SUPERADMIN'])
     
     const { searchParams } = new URL(request.url)
     const format = searchParams.get('format') || 'json'
-    const role = searchParams.get('role')
-    const isActive = searchParams.get('isActive')
+    const filter = parseAdminUserFilters(searchParams)
+    if (!filter || (format !== 'csv' && format !== 'json')) {
+      return NextResponse.json({ error: 'İxrac filtri və ya formatı düzgün deyil' }, { status: 400 })
+    }
 
-    const conditions: any[] = []
-    if (role) conditions.push(eq(users.role, role as any))
-    if (isActive !== null) conditions.push(eq(users.isActive, isActive === 'true'))
-
-    const usersData = await (db.query as any).users.findMany({
-      where: conditions.length > 0 ? conditions[0] : undefined,
+    const usersData = await db.query.users.findMany({
+      columns: { passwordHash: false, tokenVersion: false },
+      where: filter.where,
       with: {
         addresses: {
           columns: {
@@ -42,11 +44,11 @@ export async function GET(request: NextRequest) {
           limit: 5,
         },
       },
-      orderBy: [desc(users.createdAt)],
+      orderBy: [desc(users.createdAt), asc(users.id)],
     })
 
     // Transform data for export
-    const exportData = usersData.map((user: any) => ({
+    const exportData = usersData.map(user => ({
       id: user.id,
       firstName: user.firstName,
       lastName: user.lastName,
@@ -67,18 +69,21 @@ export async function GET(request: NextRequest) {
     }))
 
     if (format === 'csv') {
-      // Convert to CSV
-      const headers = Object.keys(exportData[0] || {}).join(',')
-      const rows = exportData.map((user: any) => 
-        Object.values(user).map(val => 
-          typeof val === 'object' ? JSON.stringify(val).replace(/"/g, '""') : val
-        ).join(',')
-      )
-      const csv = [headers, ...rows].join('\n')
+      const columns = [
+        'id', 'firstName', 'lastName', 'email', 'phone', 'role', 'isActive', 'isBlocked',
+        'isEmailVerified', 'isPhoneVerified', 'totalOrders', 'totalSpent', 'loyaltyPoints',
+        'createdAt', 'lastLoginAt', 'addresses', 'recentOrders',
+      ] as const
+      const rows = exportData.map(user => columns.map(key => {
+        const value = user[key]
+        return csvCell(value !== null && typeof value === 'object' ? JSON.stringify(value) : value)
+      }).join(','))
+      const csv = '\uFEFF' + [columns.map(csvCell).join(','), ...rows].join('\r\n')
 
       return new NextResponse(csv, {
         headers: {
-          'Content-Type': 'text/csv',
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Cache-Control': 'private, no-store',
           'Content-Disposition': 'attachment; filename=users-export.csv',
         },
       })
@@ -88,12 +93,12 @@ export async function GET(request: NextRequest) {
       users: exportData,
       total: exportData.length,
       exportedAt: new Date().toISOString()
-    })
+    }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status })
     }
-    console.error('Users export GET error:', error)
+    logger.error('Users export GET error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }

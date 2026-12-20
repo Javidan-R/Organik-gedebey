@@ -1,11 +1,18 @@
-import { motion } from 'framer-motion'
+import { motion } from '@/lib/motion'
 import { X, AlertTriangle, Zap, CheckCircle2 } from 'lucide-react'
 
-export const StockBadge = ({ stock, unit }: { stock: number; unit: string }) => {
+export const StockBadge = ({ stock, unit, warnings = true, showQuantity = true }: { stock: number; unit: string; warnings?: boolean; showQuantity?: boolean }) => {
   if (stock <= 0) {
     return (
       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[10px] font-semibold">
         <X className="w-3 h-3" /> Stok yoxdur
+      </span>
+    )
+  }
+  if (!warnings) {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-semibold">
+        <CheckCircle2 className="w-3 h-3" /> Stokda
       </span>
     )
   }
@@ -16,7 +23,7 @@ export const StockBadge = ({ stock, unit }: { stock: number; unit: string }) => 
         transition={{ repeat: Infinity, duration: 1.4 }}
         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[10px] font-bold"
       >
-        <AlertTriangle className="w-3 h-3" /> Son {stock} {unit}!
+        <AlertTriangle className="w-3 h-3" /> {showQuantity ? `Son ${stock} ${unit}!` : 'Az qalıb'}
       </motion.span>
     )
   }

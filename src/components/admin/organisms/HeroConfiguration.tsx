@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Sparkles, 
@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { StorefrontConfig } from '@/lib/types';
 import { useApp } from '@/lib/store';
-
+ 
 interface HeroConfigurationProps {
   config: StorefrontConfig;
   onChange: (config: StorefrontConfig) => void;
@@ -188,7 +188,7 @@ export function HeroConfiguration({ config, onChange, onSave, isSaving }: HeroCo
         <div className="flex items-center gap-2">
           <button
             onClick={() => setShowPreview(!showPreview)}
-            className="flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 transition-colors text-sm font-medium text-slate-700"
+            className="flex items-center gap-2 px-3 py-2 rounded-lg border border-ui-line hover:bg-slate-50 transition-colors text-sm font-medium text-slate-700"
           >
             {showPreview ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             {showPreview ? 'Gizlət' : 'Preview'}
@@ -257,7 +257,7 @@ export function HeroConfiguration({ config, onChange, onSave, isSaving }: HeroCo
       </div>
 
       {/* Tab Content */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6">
+      <div className="bg-ui-surface rounded-ui border border-ui-line p-6">
         {activeTab === 'basic' && (
           <BasicSettings config={config} updateConfig={updateConfig} />
         )}
@@ -294,13 +294,13 @@ export function HeroConfiguration({ config, onChange, onSave, isSaving }: HeroCo
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          className="bg-gradient-to-br from-slate-50 to-emerald-50 rounded-2xl border border-slate-200 p-6"
+          className="bg-gradient-to-br from-slate-50 to-emerald-50 rounded-2xl border border-ui-line p-6"
         >
           <h3 className="text-sm font-bold text-slate-800 mb-4 flex items-center gap-2">
             <Eye className="w-4 h-4" />
             Preview
           </h3>
-          <div className="bg-white rounded-xl p-8 border border-slate-200 shadow-sm">
+          <div className="bg-ui-surface rounded-ui-sm p-8 border border-ui-line shadow-ui">
             <div className="text-center space-y-4">
               <h1 className="text-4xl font-bold text-slate-900">{config.heroTitle}</h1>
               <p className="text-xl text-slate-600">{config.heroSubtitle}</p>
@@ -326,7 +326,7 @@ function BasicSettings({ config, updateConfig }: { config: StorefrontConfig; upd
             value={config.heroTitle || ''}
             onChange={(e) => updateConfig({ heroTitle: e.target.value })}
             placeholder="Təbii məhsullar bir klik uzağınızda"
-            className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
+            className="w-full px-4 py-3 rounded-xl border border-ui-line focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
           />
         </div>
         <div className="space-y-2">
@@ -336,7 +336,7 @@ function BasicSettings({ config, updateConfig }: { config: StorefrontConfig; upd
             value={config.heroSubtitle || ''}
             onChange={(e) => updateConfig({ heroSubtitle: e.target.value })}
             placeholder="100% organik və təzə"
-            className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
+            className="w-full px-4 py-3 rounded-xl border border-ui-line focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
           />
         </div>
         <div className="space-y-2">
@@ -346,7 +346,7 @@ function BasicSettings({ config, updateConfig }: { config: StorefrontConfig; upd
             value={config.heroButtonText || ''}
             onChange={(e) => updateConfig({ heroButtonText: e.target.value })}
             placeholder="Sifariş et"
-            className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
+            className="w-full px-4 py-3 rounded-xl border border-ui-line focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
           />
         </div>
         <div className="space-y-2">
@@ -356,7 +356,7 @@ function BasicSettings({ config, updateConfig }: { config: StorefrontConfig; upd
             value={config.heroButtonLink || ''}
             onChange={(e) => updateConfig({ heroButtonLink: e.target.value })}
             placeholder="/products"
-            className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
+            className="w-full px-4 py-3 rounded-xl border border-ui-line focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
           />
         </div>
       </div>
@@ -366,8 +366,8 @@ function BasicSettings({ config, updateConfig }: { config: StorefrontConfig; upd
           type="text"
           value={config.heroImageUrl || ''}
           onChange={(e) => updateConfig({ heroImageUrl: e.target.value })}
-          placeholder="/hero-image.jpg"
-          className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
+          placeholder="/images/home/yaylaq-sufre.jpg"
+          className="w-full px-4 py-3 rounded-xl border border-ui-line focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
         />
         <p className="text-xs text-slate-500">Boş qoyulsa default şəkil istifadə olunacaq</p>
       </div>
@@ -405,7 +405,7 @@ function AdvancedSettings({
         ].map((item) => (
           <div
             key={item.field}
-            className="flex items-center justify-between p-4 bg-slate-50 rounded-xl border border-slate-200"
+            className="flex items-center justify-between p-4 bg-ui-tint rounded-ui-sm border border-ui-line"
           >
             <div>
               <p className="text-sm font-semibold text-slate-800">{item.label}</p>
@@ -432,7 +432,7 @@ function AdvancedSettings({
           onChange={(e) => updateConfig({ heroSliderProductCount: parseInt(e.target.value) || 8 })}
           min={1}
           max={20}
-          className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
+          className="w-full px-4 py-3 rounded-xl border border-ui-line focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
         />
       </div>
 
@@ -457,26 +457,26 @@ function AdvancedSettings({
                   value={step.time}
                   onChange={(e) => updateTimelineStep(index, { time: e.target.value })}
                   placeholder="05:30"
-                  className="px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                  className="px-3 py-2 rounded-lg border border-ui-line text-xs"
                 />
                 <input
                   type="text"
                   value={step.label}
                   onChange={(e) => updateTimelineStep(index, { label: e.target.value })}
                   placeholder="Arı yuvası"
-                  className="px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                  className="px-3 py-2 rounded-lg border border-ui-line text-xs"
                 />
                 <input
                   type="text"
                   value={step.icon}
                   onChange={(e) => updateTimelineStep(index, { icon: e.target.value })}
                   placeholder="🐝"
-                  className="px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                  className="px-3 py-2 rounded-lg border border-ui-line text-xs"
                 />
                 <select
                   value={step.color}
                   onChange={(e) => updateTimelineStep(index, { color: e.target.value })}
-                  className="px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                  className="px-3 py-2 rounded-lg border border-ui-line text-xs"
                 >
                   <option value="amber">Amber</option>
                   <option value="sky">Sky</option>
@@ -516,7 +516,7 @@ function AdvancedSettings({
                 value={time}
                 onChange={(e) => updateHarvestTime(index, e.target.value)}
                 placeholder="Sübh 05:30"
-                className="flex-1 px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                className="flex-1 px-3 py-2 rounded-lg border border-ui-line text-xs"
               />
               <button
                 onClick={() => removeHarvestTime(index)}
@@ -549,7 +549,7 @@ function AdvancedSettings({
                 value={region}
                 onChange={(e) => updateRegion(index, e.target.value)}
                 placeholder="Söyüdlü, Gədəbəy"
-                className="flex-1 px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                className="flex-1 px-3 py-2 rounded-lg border border-ui-line text-xs"
               />
               <button
                 onClick={() => removeRegion(index)}
@@ -583,21 +583,21 @@ function AdvancedSettings({
                   value={badge.icon}
                   onChange={(e) => updateTrustBadge(index, { icon: e.target.value })}
                   placeholder="🌿"
-                  className="px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                  className="px-3 py-2 rounded-lg border border-ui-line text-xs"
                 />
                 <input
                   type="text"
                   value={badge.title}
                   onChange={(e) => updateTrustBadge(index, { title: e.target.value })}
                   placeholder="100% Organik"
-                  className="px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                  className="px-3 py-2 rounded-lg border border-ui-line text-xs"
                 />
                 <input
                   type="text"
                   value={badge.description}
                   onChange={(e) => updateTrustBadge(index, { description: e.target.value })}
                   placeholder="Təbii kənd məhsulları"
-                  className="px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                  className="px-3 py-2 rounded-lg border border-ui-line text-xs"
                 />
               </div>
               <button
@@ -643,7 +643,7 @@ function ProductSettings({ config, updateConfig, products }: { config: Storefron
       {/* Selected Products */}
       <div className="space-y-3">
         <label className="block text-sm font-semibold text-slate-700">Seçilmiş Məhsullar (Cədvəl üçün)</label>
-        <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 min-h-[100px]">
+        <div className="p-4 bg-ui-tint rounded-ui-sm border border-ui-line min-h-[100px]">
           {selectedProductObjects.length === 0 ? (
             <p className="text-sm text-slate-500 text-center py-4">Hələ məhsul seçilməyib</p>
           ) : (
@@ -651,7 +651,7 @@ function ProductSettings({ config, updateConfig, products }: { config: Storefron
               {selectedProductObjects.map((product) => (
                 <div
                   key={product.id}
-                  className="flex items-center gap-2 p-2 bg-white rounded-lg border border-slate-200"
+                  className="flex items-center gap-2 p-2 bg-ui-surface rounded-lg border border-ui-line"
                 >
                   <span className="text-lg">{product.name.charAt(0)}</span>
                   <span className="text-xs font-medium text-slate-700 truncate">{product.name}</span>
@@ -679,7 +679,7 @@ function ProductSettings({ config, updateConfig, products }: { config: Storefron
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Məhsul axtar..."
-          className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
+          className="w-full px-4 py-3 rounded-xl border border-ui-line focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
         />
         <div className="max-h-[300px] overflow-y-auto space-y-2">
           {filteredProducts.slice(0, 20).map((product) => (

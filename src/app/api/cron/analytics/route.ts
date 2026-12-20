@@ -11,17 +11,19 @@ import { NextRequest, NextResponse } from 'next/server';
 import { recomputeDaySnapshot } from '@/lib/db/repositories/analyticsRepository';
 import { invalidateDashboardCache } from '@/lib/cache/dashboardCache';
 import { requireAuth, AuthError } from '@/lib/auth';
-
+import { logger } from '@/lib/logger';
+import { requireCsrf } from '@/lib/csrf';
+import { resolveDashboardRange } from '@/lib/dashboard/dateRanges';
+import { isBusinessDate } from '@/lib/commerce/reporting';
+ 
 function yesterdayStr(): string {
-  const d = new Date();
-  d.setDate(d.getDate() - 1);
-  return d.toISOString().slice(0, 10);
+  return resolveDashboardRange('yesterday').startDate;
 }
 
 // ─── Vercel Cron çağırışı (GET, CRON_SECRET ilə qorunur) ───────────────────
 export async function GET(request: NextRequest) {
   const authHeader = request.headers.get('authorization');
-  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!process.env.CRON_SECRET || authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
@@ -31,7 +33,7 @@ export async function GET(request: NextRequest) {
     await invalidateDashboardCache();
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {
-    console.error('[cron/analytics] GET error:', error);
+    logger.error('[cron/analytics] GET error:', error);
     return NextResponse.json({ error: 'Snapshot hesablanmadı' }, { status: 500 });
   }
 }
@@ -40,11 +42,12 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
+    await requireCsrf(request);
 
     const body = await request.json().catch(() => ({}));
     const dateStr: string = body.date ?? yesterdayStr();
 
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    if (typeof dateStr !== 'string' || !isBusinessDate(dateStr)) {
       return NextResponse.json({ error: 'Tarix formatı YYYY-MM-DD olmalıdır' }, { status: 400 });
     }
 
@@ -55,7 +58,7 @@ export async function POST(request: NextRequest) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('[cron/analytics] POST error:', error);
+    logger.error('[cron/analytics] POST error:', error);
     return NextResponse.json({ error: 'Snapshot hesablanmadı' }, { status: 500 });
   }
 }

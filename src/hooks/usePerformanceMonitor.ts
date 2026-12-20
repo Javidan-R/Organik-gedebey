@@ -6,28 +6,28 @@ import { performanceMonitor, type PerformanceMetrics } from '@/utils/performance
  */
 export function usePerformanceMonitor() {
   const [metrics, setMetrics] = useState<PerformanceMetrics[]>([]);
-  const [currentFPS, setCurrentFPS] = useState(0);
+
 
   useEffect(() => {
     const unsubscribe = performanceMonitor.subscribe((metric) => {
       setMetrics((prev) => [...prev, metric].slice(-100));
-      setCurrentFPS(metric.fps);
     });
 
-    return unsubscribe;
+    return () => { unsubscribe(); };
   }, []); 
 
   return {
     metrics,
-    currentFPS,
+    currentFPS: metrics.at(-1)?.fps ?? 0,
     averageFPS: performanceMonitor.getAverageFPS(),
     getWebVitals: () => {
       if (typeof window === 'undefined') return null;
       return {
         LCP: performance.getEntriesByType('largest-contentful-paint')[0]?.startTime || 0,
-        FID: performance.getEntriesByType('first-input')[0]?.processingStart || 0,
+        FID: (() => { const entry = performance.getEntriesByType('first-input')[0]; return entry && 'processingStart' in entry && typeof entry.processingStart === 'number' ? entry.processingStart - entry.startTime : 0; })(),
         CLS: performance.getEntriesByType('layout-shift').reduce((acc, entry) => {
-          return acc + (entry as any).value;
+          if ('hadRecentInput' in entry && entry.hadRecentInput) return acc;
+          return acc + ('value' in entry && typeof entry.value === 'number' ? entry.value : 0);
         }, 0),
       };
     },
@@ -46,16 +46,17 @@ export function useRenderTime(componentName: string) {
   });
 
   useEffect(() => {
+    const started = performance.now();
     const endMeasure = performanceMonitor.measureRenderTime(componentName);
     return () => {
-      const duration = endMeasure();
-      totalRenderTime.current += duration;
+      endMeasure();
+      totalRenderTime.current += performance.now() - started;
     };
   });
 
   return {
-    renderCount: renderCount.current,
-    averageRenderTime: renderCount.current > 0 ? totalRenderTime.current / renderCount.current : 0,
+    get renderCount() { return renderCount.current; },
+    get averageRenderTime() { return renderCount.current > 0 ? totalRenderTime.current / renderCount.current : 0; },
   };
 }
 
@@ -74,12 +75,6 @@ export function useInteractionTime() {
  * Hook to detect low performance mode
  */
 export function useLowPerformanceMode(threshold: number = 30) {
-  const [isLowPerformance, setIsLowPerformance] = useState(false);
   const { currentFPS } = usePerformanceMonitor();
-
-  useEffect(() => {
-    setIsLowPerformance(currentFPS < threshold && currentFPS > 0);
-  }, [currentFPS, threshold]);
-
-  return isLowPerformance;
+  return currentFPS > 0 && currentFPS < threshold;
 }

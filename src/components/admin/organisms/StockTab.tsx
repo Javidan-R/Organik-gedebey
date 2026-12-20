@@ -1,294 +1,55 @@
-// src/components/admin/organisms/StockTab.tsx
 'use client';
+import type { Product, ID, Variant } from '@/types/products';
+import { Check, Copy, Layers, Plus, Star, Trash2 } from 'lucide-react';
+import { variantFinalPrice } from '@/lib/calc';
+import { INPUT_BASE } from '../products/productEditorFields';
+import FormGroup from '../../shared/FormGroup';
 
-import { motion, AnimatePresence } from 'framer-motion';
-import {
-  Layers, Plus, Trash2, DollarSign, Package,
-  Calendar, AlertCircle, TrendingUp, Wallet,
-} from 'lucide-react';
-import { Product, ID, Variant } from '@/types/products';
-import { Input, Select, Button } from '@/components/atoms';
+type Props = { product: Product; updateVariant: (index: number, key: keyof Variant, value: string) => void;
+  addVariant: () => void; removeVariant: (id: ID) => void; setDefaultVariant: (id: ID) => void;
+  duplicateVariant: (id: ID) => void; protectedIds?: ID[]; canRemoveVariants: boolean; disabled?: boolean };
+const units = ['ədəd', 'kq', 'qram', 'litr', 'ml', 'qutu', 'paket', 'balon', 'meşov'];
 
-// ─── Sabit seçimlər ─────────────────────────────────────
-const UNIT_OPTIONS = [
-  { value: 'ədəd', label: 'ədəd' },
-  { value: 'kq', label: 'kq' },
-  { value: 'qram', label: 'qram' },
-  { value: 'litr', label: 'litr' },
-  { value: 'ml', label: 'ml' },
-  { value: 'qutu', label: 'qutu' },
-  { value: 'set', label: 'set' },
-  { value: 'paket', label: 'paket' },
-  { value: 'banka', label: 'banka' },
-  { value: 'balon', label: 'balon' },
-  { value: 'meşov', label: 'meşov' },
-];
-
-const GRADE_OPTIONS = [
-  { value: 'A', label: 'A – Premium' },
-  { value: 'B', label: 'B – Yaxşı' },
-  { value: 'C', label: 'C – Standart' },
-  { value: 'Unsorted', label: 'Çeşidlənməmiş' },
-];
-
-// ─── Props ──────────────────────────────────────────────
-interface StockTabProps {
-  product: Product;
-  updateVariant: (index: number, key: keyof Variant, rawValue: string) => void;
-  addVariant: () => void;
-  removeVariant: (id: ID) => void;
-}
-
-// ─── Təkrar istifadəyə yararlı VariantCard komponenti ──
-export const VariantCard = ({
-  variant,
-  index,
-  isPrimary,
-  onUpdate,
-  onRemove,
-}: {
-  variant: Variant;
-  index: number;
-  isPrimary: boolean;
-  onUpdate: (index: number, key: keyof Variant, value: string) => void;
-  onRemove: (id: ID) => void;
-}) => {
-  const id = variant.id!;
-
-  const handleSelectChange = (key: keyof Variant) => (value: string) => {
-    onUpdate(index, key, value);
-  };
-
-  const handleInputChange = (key: keyof Variant) => (value: string) => {
-    onUpdate(index, key, value);
-  };
-
-  const handleDateChange = (key: keyof Variant) => (value: string) => {
-    if (value) {
-      onUpdate(index, key, new Date(value).toISOString());
-    } else {
-      onUpdate(index, key, '');
-    }
-  };
-
-  return (
-    <motion.div
-      layout
-      initial={{ opacity: 0, y: -10 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, height: 0, marginBottom: 0 }}
-      transition={{ duration: 0.2 }}
-      className={`rounded-2xl border-2 p-4 sm:p-5 shadow-sm ${
-        isPrimary
-          ? 'border-emerald-300 bg-gradient-to-br from-emerald-50 to-green-50'
-          : 'border-gray-200 bg-white hover:border-emerald-200'
-      }`}
-    >
-      {/* Başlıq sətri */}
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-xl bg-emerald-100 flex items-center justify-center text-emerald-700 font-bold text-sm">
-            {index + 1}
-          </div>
-          <div>
-            <input
-              type="text"
-              value={variant.name}
-              onChange={(e) => onUpdate(index, 'name', e.target.value)}
-              placeholder="Variant adı"
-              disabled={isPrimary}
-              className={`text-sm font-bold bg-transparent border-b border-dashed border-gray-300 focus:border-emerald-500 outline-none px-1 py-0.5 w-40 ${
-                isPrimary ? 'text-emerald-700' : 'text-gray-800'
-              }`}
-            />
-            {isPrimary && (
-              <span className="inline-flex items-center gap-1 text-[10px] bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full font-semibold ml-2">
-                <Package className="w-3 h-3" /> Əsas
-              </span>
-            )}
-          </div>
-        </div>
-
-        {!isPrimary && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => onRemove(id)}
-            className="text-red-400 hover:bg-red-50 hover:text-red-600"
-            aria-label="Variantı sil"
-          >
-            <Trash2 className="h-4 w-4" />
-          </Button>
-        )}
-      </div>
-
-      {/* Input grid – mobil uyğun */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        <Input
-          label="Qiymət (₼)"
-          type="number"
-          step="0.01"
-          min="0"
-          value={variant.price ?? ''}
-          onChange={handleInputChange('price')}
-          placeholder="0.00"
-          icon={<DollarSign className="h-4 w-4" />}
-          required
-          error={variant.price <= 0 ? 'Müsbət qiymət daxil edin' : undefined}
-        />
-        <Input
-          label="Stok"
-          type="number"
-          step="1"
-          min="0"
-          value={variant.stock ?? ''}
-          onChange={handleInputChange('stock')}
-          placeholder="0"
-          icon={<Package className="h-4 w-4" />}
-        />
-        <Input
-          label="Maya dəyəri (₼)"
-          type="number"
-          step="0.01"
-          min="0"
-          value={variant.costPrice ?? ''}
-          onChange={handleInputChange('costPrice')}
-          placeholder="0.00"
-          icon={<Wallet className="h-4 w-4" />}
-        />
-        <Input
-          label="Alış / Daşınma (₼)"
-          type="number"
-          step="0.01"
-          min="0"
-          value={variant.arrivalCost ?? ''}
-          onChange={handleInputChange('arrivalCost')}
-          placeholder="0.00"
-          icon={<TrendingUp className="h-4 w-4" />}
-        />
-        <Input
-          label="Min. stok"
-          type="number"
-          step="1"
-          min="0"
-          value={variant.minStock ?? ''}
-          onChange={handleInputChange('minStock')}
-          placeholder="10"
-          icon={<AlertCircle className="h-4 w-4" />}
-        />
-        <Input
-          label="Partiya tarixi"
-          type="date"
-          value={variant.batchDate ? variant.batchDate.slice(0, 10) : ''}
-          onChange={handleDateChange('batchDate')}
-          icon={<Calendar className="h-4 w-4" />}
-        />
-
-        <Select
-          label="Vahid"
-          value={variant.unit ?? 'ədəd'}
-          onChange={handleSelectChange('unit')}
-          options={UNIT_OPTIONS}
-        />
-        <Select
-          label="Keyfiyyət dərəcəsi"
-          value={variant.grade ?? 'A'}
-          onChange={handleSelectChange('grade')}
-          options={GRADE_OPTIONS}
-        />
-      </div>
-    </motion.div>
-  );
-};
-
-// ─── Əsas StockTab komponenti ──────────────────────────
-export default function StockTab({
-  product,
-  updateVariant,
-  addVariant,
-  removeVariant,
-}: StockTabProps) {
-  if (!product.variants || product.variants.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center">
-        <AlertCircle className="h-12 w-12 text-slate-400" />
-        <p className="mt-2 text-sm text-slate-600">Hələ variant əlavə edilməyib.</p>
-        <Button onClick={addVariant} variant="primary" className="mt-4">
-          <Plus className="h-4 w-4" /> İlk Variantı Əlavə Et
-        </Button>
-      </div>
-    );
-  }
-
-  const totalStock = product.variants.reduce((sum, v) => sum + (Number(v.stock) || 0), 0);
-  const totalValue = product.variants.reduce(
-    (sum, v) => sum + (Number(v.price) || 0) * (Number(v.stock) || 0),
-    0
-  );
-  const avgPrice =
-    product.variants.length > 0
-      ? product.variants.reduce((sum, v) => sum + (Number(v.price) || 0), 0) / product.variants.length
-      : 0;
-
-  return (
-    <div className="space-y-6">
-      {/* Başlıq & Əlavə et */}
-      <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-        <div className="flex items-center gap-2">
-          <Layers className="h-5 w-5 text-emerald-600" />
-          <h3 className="text-lg font-bold text-slate-800">Stok & Variantlar</h3>
-          <span className="inline-flex items-center justify-center h-6 min-w-[24px] rounded-full bg-emerald-100 text-emerald-700 text-xs font-bold px-1.5">
-            {product.variants.length}
-          </span>
-        </div>
-        <Button onClick={addVariant} variant="secondary" size="sm">
-          <Plus className="h-4 w-4" /> Yeni Variant
-        </Button>
-      </div>
-
-      {/* Variant siyahısı */}
-      <div className="space-y-4">
-        <AnimatePresence>
-          {product.variants.map((variant, idx) => (
-            <VariantCard
-              key={variant.id}
-              variant={variant}
-              index={idx}
-              isPrimary={idx === 0}
-              onUpdate={updateVariant}
-              onRemove={removeVariant}
-            />
-          ))}
-        </AnimatePresence>
-      </div>
-
-      {/* Ümumi statistika */}
-      <div className="mt-6 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4">
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          <div className="text-center">
-            <p className="text-xs font-semibold text-slate-500">Ümumi Stok</p>
-            <p className="text-2xl font-extrabold text-emerald-700">{totalStock}</p>
-          </div>
-          <div className="text-center">
-            <p className="text-xs font-semibold text-slate-500">Toplam Dəyər</p>
-            <p className="text-2xl font-extrabold text-emerald-700">
-              {totalValue.toFixed(2)} ₼
-            </p>
-          </div>
-          <div className="text-center">
-            <p className="text-xs font-semibold text-slate-500">Orta Qiymət</p>
-            <p className="text-2xl font-extrabold text-emerald-700">
-              {avgPrice.toFixed(2)} ₼
-            </p>
-          </div>
-          <div className="text-center">
-            <p className="text-xs font-semibold text-slate-500">Variant Sayı</p>
-            <p className="text-2xl font-extrabold text-emerald-700">
-              {product.variants.length}
-            </p>
-          </div>
-        </div>
-      </div>
+export default function StockTab({ product, updateVariant, addVariant, removeVariant, setDefaultVariant, duplicateVariant, protectedIds, canRemoveVariants, disabled }: Props) {
+  const variants = product.variants ?? [];
+  return <div className="space-y-5">
+    <div className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 sm:p-5">
+      <div className="min-w-0"><h3 className="flex items-center gap-2 font-bold text-emerald-950"><Layers size={19} className="shrink-0" /> Satış variantları</h3><p className="mt-2 max-w-xl text-xs leading-6 text-emerald-800">Hər variant ayrıca satılan paketdir. Qiymət və stok həmin paketə aiddir. Əsas variantı özünüz seçin; sıralama onu dəyişmir.</p><span className="mt-2 inline-block text-xs font-semibold text-emerald-800">{variants.length}/20 variant · {variants.reduce((sum, v) => sum + (Number(v.stock) || 0), 0)} satış paketi</span></div>
+      <button type="button" disabled={disabled || variants.length >= 20} onClick={addVariant} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-emerald-800 px-4 text-xs font-bold text-white disabled:opacity-40"><Plus size={15} /> Variant əlavə et</button>
     </div>
-  );
+    {variants.map((variant, index) => {
+      const isProtected = protectedIds?.includes(variant.id);
+      const sale = variantFinalPrice(product, variant);
+      const cost = Number(variant.costPrice ?? 0) + Number(variant.arrivalCost ?? 0);
+      return <fieldset disabled={disabled} key={variant.id} className={`min-w-0 space-y-4 rounded-2xl border p-4 sm:p-5 ${variant.isDefault ? 'border-emerald-400 bg-emerald-50/30' : 'border-slate-200 bg-white'}`}>
+        <legend className="px-2 text-xs font-bold text-slate-700">{index + 1}. {variant.name || 'Adsız variant'}</legend>
+        <div className="flex flex-wrap items-center justify-between gap-3"><button type="button" aria-pressed={Boolean(variant.isDefault)} onClick={() => setDefaultVariant(variant.id)} className={`flex min-h-9 items-center gap-2 rounded-lg px-3 text-xs font-semibold ${variant.isDefault ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}><Star size={14} fill={variant.isDefault ? 'currentColor' : 'none'} />{variant.isDefault ? 'Əsas variant' : 'Əsas variant et'}{variant.isDefault && <Check size={13} />}</button><div className="flex items-center gap-2"><button type="button" disabled={variants.length >= 20} onClick={() => duplicateVariant(variant.id)} className="flex min-h-9 items-center gap-1 rounded-lg bg-slate-100 px-3 text-xs text-slate-600 disabled:opacity-40"><Copy size={13} /> Kopyala</button>{isProtected ? (
+            <button type="button" disabled={variant.stock === 0}
+              onClick={() => updateVariant(index, 'stock', '0')}
+              className="min-h-9 rounded-lg bg-amber-50 px-3 text-xs font-medium text-amber-900 disabled:opacity-50">
+              {variant.stock === 0 ? 'Stok sıfırdır' : 'Stoku sıfırla'}
+            </button>
+          ) : (
+            <button type="button" disabled={!canRemoveVariants || variants.length <= 1}
+              onClick={() => removeVariant(variant.id)}
+              className="flex min-h-9 items-center gap-1 rounded-lg bg-red-50 px-3 text-xs text-red-700 disabled:opacity-40">
+              <Trash2 size={13} /> Sil
+            </button>
+          )}</div></div>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <FormGroup label="Paket / variant adı"><input aria-label={`Variant ${index + 1} adı`} maxLength={100} className={INPUT_BASE} value={variant.name} onChange={e => updateVariant(index, 'name', e.target.value)} placeholder="Məs: Bal — 500 q şüşə qab" /></FormGroup>
+          <FormGroup label="SKU (istəyə bağlı)"><input className={INPUT_BASE} value={variant.sku ?? ''} maxLength={100} onChange={e => updateVariant(index, 'sku', e.target.value)} placeholder="Unikal anbar kodu" /></FormGroup>
+          {([{ key: 'price', label: 'Paketin satış qiyməti (₼)', step: '0.01' }, { key: 'stock', label: 'Stok (paket sayı)', step: '1' }, { key: 'costPrice', label: 'Paketin maya dəyəri (₼)', step: '0.01' }, { key: 'arrivalCost', label: 'Əlavə alış xərci (₼)', step: '0.01' }, { key: 'minStock', label: 'Minimum stok xəbərdarlığı', step: '1' }] as const).map(field => <FormGroup key={field.key} label={field.label}><input type="number" min={0} step={field.step} className={INPUT_BASE} value={variant[field.key] ?? 0} onChange={e => updateVariant(index, field.key, e.target.value)} /></FormGroup>)}
+          <FormGroup label="Vahid"><select className={INPUT_BASE} value={variant.unit ?? 'ədəd'} onChange={e => updateVariant(index, 'unit', e.target.value)}>{units.map(unit => <option key={unit} value={unit}>{unit}</option>)}</select></FormGroup>
+          <FormGroup label="Keyfiyyət sinfi"><select className={INPUT_BASE} value={variant.grade ?? 'A'} onChange={e => updateVariant(index, 'grade', e.target.value)}>{['A', 'B', 'C', 'Unsorted'].map(grade => <option key={grade} value={grade}>{grade === 'Unsorted' ? 'Çeşidlənməmiş' : grade}</option>)}</select></FormGroup>
+          <FormGroup label="Partiya nömrəsi"><input className={INPUT_BASE} value={variant.batchNumber ?? ''} onChange={e => updateVariant(index, 'batchNumber', e.target.value)} /></FormGroup>
+          <FormGroup label="Partiya tarixi"><input type="date" className={INPUT_BASE} value={variant.batchDate?.slice(0, 10) ?? ''} onChange={e => updateVariant(index, 'batchDate', e.target.value)} /></FormGroup>
+          <FormGroup label="Son istifadə tarixi"><input type="date" min={variant.batchDate?.slice(0, 10)} className={INPUT_BASE} value={variant.expiryDate?.slice(0, 10) ?? ''} onChange={e => updateVariant(index, 'expiryDate', e.target.value)} /></FormGroup>
+        </div>
+        <div className="flex flex-wrap gap-4 rounded-ui-sm bg-ui-tint px-4 py-3 text-xs"><span>Vitrin qiyməti: <b className="text-emerald-800">{sale.toFixed(2)} ₼</b></span><span>Paket üzrə fərq: <b className={sale < cost ? 'text-red-700' : 'text-slate-800'}>{(sale - cost).toFixed(2)} ₼</b></span><span className="text-slate-500">{variant.stock > 0 ? `Stok dəyəri: ${(variant.stock * sale).toFixed(2)} ₼` : 'Hazırda satışda deyil'}</span></div>
+      </fieldset>;
+    })}
+    {!canRemoveVariants && <p role="status" className="text-xs text-slate-500">Variantı silmək üçün əlaqəli tarixçə məlumatı yüklənməlidir.</p>}
+    <p className="text-xs leading-6 text-slate-500">Sifarişdə və ya anbar tarixçəsində istifadə edilən variant silinmir. Satışı dayandırmaq üçün stokunu 0 edin. Başqa əməliyyat zamanı stok dəyişibsə, köhnə redaktə ilə üzərinə yazılmayacaq.</p>
+  </div>;
 }

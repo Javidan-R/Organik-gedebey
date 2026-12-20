@@ -1,5 +1,5 @@
 import { NotificationItem } from "@/types/home"
-import { AnimatePresence, motion } from "framer-motion"
+import { AnimatePresence, motion } from "@/lib/motion"
 import { X, Flame, Package, ShoppingCart, Gift } from "lucide-react"
 import { FC } from "react"
 

@@ -1,14 +1,30 @@
 "use client";
+import { freeDeliveryPromotion, introductoryPromotion } from '@/lib/storefront/promotions';
+import { PalettePresetPicker } from '@/components/admin/PalettePresetPicker';
+import { storefrontPalettePresets } from '@/lib/storefront/palette-presets';
+import { storefrontFontOptions } from '@/lib/storefront/appearance';
+import { defaultStorefrontPalette } from '@/lib/storefront/palette';
+import { defaultDeliveryPolicy } from '@/lib/commerce/delivery';
+import { adminRequest, adminFetch } from "@/lib/fetch-admin";
+import { StorefrontAppearancePreview } from '@/components/admin/StorefrontAppearancePreview';
+import { PendingChangesGuard } from "@/components/common/PendingChangesGuard";
+import { SettingsReview, SettingsQuickAccess, SettingsReadiness, settingChanges } from "@/components/admin/SettingsReview";
+import { AdminSecuritySettings } from "@/components/admin/AdminSecuritySettings";
+import Link from "next/link";
+import { settingsPatchSchema } from "@/lib/settings/contracts";
+import { useAdminAuth } from "@/hooks/useAdminAuth";
 
 import React, {
   useState,
   useCallback,
   useMemo,
   useEffect,
+  useRef,
 } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Settings,
+  ArrowRight,
   Globe,
   DollarSign,
   User,
@@ -18,6 +34,7 @@ import {
   Phone,
   Mail,
   Truck,
+  Clock,
   Percent,
   RefreshCw,
   Database,
@@ -43,8 +60,8 @@ import {
   Zap,
   BarChart3,
   FileSpreadsheet,
+  Upload,
   Award,
-  ChevronDown,
   Grid,
   Search,
   Tag,
@@ -63,6 +80,8 @@ import {
 import { useApp } from "@/lib/store";
 import type { AdminUIState, StorefrontConfig } from "@/lib/types";
 import { Button } from "@/components/atoms/button";
+import { IconButton } from "@/components/atoms/icon-button";
+import { Card } from "@/components/atoms/card";
 import { Input } from "@/components/atoms/input";
 import { Select } from "@/components/atoms/select";
 import { Switch } from "@/components/atoms/switch";
@@ -159,20 +178,18 @@ const ArrayEditor = <T,>({
           () => {
             if (index > 0) {
               const newItems = [...items] as T[];
-              [newItems[index - 1]!, newItems[index]!] = [
-                newItems[index]!,
-                newItems[index - 1]!,
-              ];
+              const temp = newItems[index - 1];
+              newItems[index - 1] = newItems[index];
+              newItems[index] = temp;
               onChange(newItems);
             }
           },
           () => {
             if (index < items.length - 1) {
               const newItems = [...items] as T[];
-              [newItems[index]!, newItems[index + 1]!] = [
-                newItems[index + 1]!,
-                newItems[index]!,
-              ];
+              const temp = newItems[index];
+              newItems[index] = newItems[index + 1];
+              newItems[index + 1] = temp;
               onChange(newItems);
             }
           }
@@ -263,7 +280,7 @@ const ConfirmDialog: React.FC<{
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.95 }}
-        className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+        className="w-full max-w-md rounded-ui border border-ui-line bg-ui-surface p-6 shadow-2xl"
       >
         <h3 className="text-lg font-bold text-slate-900 mb-2">{title}</h3>
         <p className="text-sm text-slate-600 mb-6">{message}</p>
@@ -320,7 +337,7 @@ type SettingTab = {
       googleAnalyticsId?: string;
       gtmId?: string;
       customAnalyticsCode?: string;
-      mainNavigation?: Array<{ label: string; href: string; icon: string }>;
+      mainNavigation?: Array<{ label: string; href: string; icon?: string }>;
       categoryNavigation?: Array<{
         label: string;
         href: string;
@@ -330,7 +347,8 @@ type SettingTab = {
         name: string;
         role?: string;
         text: string;
-        rating: number;
+        rating?: number;
+        avatar?: string;
       }>;
       faq?: Array<{ question: string; answer: string }>;
       maintenanceMode?: boolean;
@@ -340,6 +358,7 @@ type SettingTab = {
       showAnnouncementBanner?: boolean;
       announcementText?: string;
       announcementColor?: string;
+      dailyReport?: StorefrontConfig['dailyReport'];
     };
     setLocalStorefrontConfig: React.Dispatch<
       React.SetStateAction<
@@ -365,7 +384,7 @@ type SettingTab = {
           mainNavigation?: Array<{
             label: string;
             href: string;
-            icon: string;
+            icon?: string;
           }>;
           categoryNavigation?: Array<{
             label: string;
@@ -376,7 +395,8 @@ type SettingTab = {
             name: string;
             role?: string;
             text: string;
-            rating: number;
+            rating?: number;
+            avatar?: string;
           }>;
           faq?: Array<{ question: string; answer: string }>;
           maintenanceMode?: boolean;
@@ -400,6 +420,42 @@ type SettingTab = {
 // =========================================================
 //   1. General Settings
 // =========================================================
+function DeliverySettings({ policy, onChange }: {
+  policy: typeof defaultDeliveryPolicy;
+  onChange: (policy: typeof defaultDeliveryPolicy) => void;
+}) {
+  const fieldClass = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2";
+  return (
+    <fieldset className="space-y-4 rounded-xl border border-ui-line p-4">
+      <legend className="px-2 font-semibold">Çatdırılma</legend>
+      <div className="grid gap-4 md:grid-cols-3">
+        <label className="space-y-1 text-sm">
+          <span>Haqqın növü</span>
+          <select className={fieldClass} value={policy.mode} onChange={event => {
+            const mode = event.target.value === 'percentage' ? 'percentage' : 'fixed';
+            onChange({ ...policy, mode, amount: mode === 'percentage' ? Math.min(policy.amount, 100) : policy.amount });
+          }}>
+            <option value="fixed">Sabit məbləğ (AZN)</option>
+            <option value="percentage">Məhsul cəminin faizi</option>
+          </select>
+        </label>
+        <label className="space-y-1 text-sm">
+          <span>{policy.mode === 'fixed' ? 'Çatdırılma haqqı (AZN)' : 'Çatdırılma faizi (%)'}</span>
+          <input className={fieldClass} type="number" min={0} max={policy.mode === 'percentage' ? 100 : 10000} step="0.01"
+            value={policy.amount} onChange={event => onChange({ ...policy, amount: Number(event.target.value) })} />
+        </label>
+        <label className="space-y-1 text-sm">
+          <span>MİDA və Kristal kampaniyasının başlanğıcı</span>
+          <input className={fieldClass} type="date" value={policy.campaignStart}
+            onChange={event => onChange({ ...policy, campaignStart: event.target.value })} />
+        </label>
+      </div>
+      <p className="text-sm text-slate-600">Tarix seçildikdə MİDA və Kristal ünvanlarına Bakı vaxtı ilə bir təqvim ayı pulsuz çatdırılır. Tarix boş olduqda kampaniya deaktivdir.</p>
+      <p className="text-sm text-slate-600">Məhsul cəmi 50 ₼-dən çox olan sifarişlərə çatdırılma pulsuzdur. Hesab üzrə ilk 3 sifarişə 10% endirim tətbiq edilir.</p>
+    </fieldset>
+  );
+}
+
 const GeneralSettings: SettingTab["component"] = ({
   localStorefrontConfig,
   setLocalStorefrontConfig,
@@ -425,7 +481,7 @@ const GeneralSettings: SettingTab["component"] = ({
             contactEmail: val,
           }))
         }
-        placeholder="info@organikgedebey.az"
+        placeholder="info@yaylaq.az"
         icon={<Mail className="h-4 w-4" />}
       />
       <Input
@@ -461,7 +517,7 @@ const GeneralSettings: SettingTab["component"] = ({
               currency: e.target.value as StorefrontConfig["currency"],
             }))
           }
-          className="h-10 w-full rounded-xl border border-slate-200 bg-white/80 px-3 py-2 text-sm text-slate-800 shadow-sm outline-none transition focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100"
+          className="h-10 w-full rounded-xl border border-ui-line bg-white/80 px-3 py-2 text-sm text-slate-800 shadow-sm outline-none transition focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100"
         >
           <option value="AZN">₼ AZN (Manat)</option>
           <option value="USD">$ USD (Dollar)</option>
@@ -474,7 +530,7 @@ const GeneralSettings: SettingTab["component"] = ({
       </div>
     </div>
 
-    <div className="mt-2 rounded-2xl border border-slate-100 bg-slate-50/80 p-3 text-xs text-slate-600 flex items-start gap-2">
+    <div className="mt-2 rounded-2xl border border-ui-line bg-slate-50/80 p-3 text-xs text-slate-600 flex items-start gap-2">
       <Info className="h-4 w-4 text-emerald-500 mt-[2px]" />
       <div>
         <div className="font-semibold mb-[2px]">Canlı ön-baxış</div>
@@ -561,39 +617,75 @@ const StoreFinanceSettings: SettingTab["component"] = ({
         helper="0.18 = 18%"
         icon={<Percent className="h-4 w-4" />}
       />
-      <Input
-        label="Standart Çatdırılma Haqqı"
-        type="number"
-        value={localStorefrontConfig.shippingFee ?? 0}
-        onChange={(val) =>
-          setLocalStorefrontConfig((s) => ({
-            ...s,
-            shippingFee: parseFloat(val || "0"),
-          }))
-        }
-        placeholder="5.00"
-        helper="0.00 = pulsuz"
-        icon={<Truck className="h-4 w-4" />}
-      />
+    </div>
+    <PalettePresetPicker value={localStorefrontConfig} presets={storefrontPalettePresets}
+      onChange={colors => setLocalStorefrontConfig(current => ({ ...current, ...colors }))} />
+    <DeliverySettings
+      policy={localStorefrontConfig.deliveryPolicy ?? defaultDeliveryPolicy}
+      onChange={(deliveryPolicy) => setLocalStorefrontConfig(config => ({ ...config, deliveryPolicy }))}
+    />
+    <Input
+      label="Mağazadan təhvil üçün iş saatları"
+      value={localStorefrontConfig.working_hours ?? ''}
+      onChange={(working_hours) => setLocalStorefrontConfig(config => ({ ...config, working_hours }))}
+      placeholder="09:00-18:00"
+      helper="Hər gün üçün saat aralığı. Məsələn, 09:00-18:00."
+      icon={<Clock className="h-4 w-4" />}
+    />
+
+
+
+    <div className="rounded-2xl border border-emerald-100 bg-white/90 p-4 shadow-sm">
+      <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-1">
+        <BarChart3 className="h-4 w-4 text-emerald-600" /> Hesabat & Büdcə
+      </h3>
+      <p className="mb-4 text-xs leading-6 text-slate-500">
+        /admin/summary/daily səhifəsindəki xəbərdarlıqlar, büdcə bölgüsü və proqnoz bu dəyərlərlə işləyir.
+      </p>
+      {(() => {
+        const report = localStorefrontConfig.dailyReport ?? {};
+        const setReport = (patch: Partial<NonNullable<typeof report>>) =>
+          setLocalStorefrontConfig((s) => ({ ...s, dailyReport: { ...report, ...patch } }));
+        const numField = (key: keyof NonNullable<typeof report>, label: string, helper: string, min: number, max: number, step = 1) => (
+          <label key={key} className="space-y-1 text-sm">
+            <span>{label}</span>
+            <input
+              className="w-full rounded-ui-sm border border-ui-line bg-ui-surface px-3 py-2"
+              type="number" min={min} max={max} step={step}
+              value={report[key] ?? ''}
+              onChange={(e) => setReport({ [key]: e.target.value === '' ? undefined : Number(e.target.value) } as Partial<NonNullable<typeof report>>)}
+            />
+            <small className="text-[11px] text-slate-400">{helper}</small>
+          </label>
+        );
+        return (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <label className="space-y-1 text-sm md:col-span-3">
+              <span>Yeni mal büdcəsi — aylıq xalis mənfəətin neçə faizi (10–30%)</span>
+              <input
+                type="range" min={10} max={30} step={1}
+                value={Math.min(30, Math.max(10, report.budgetPercent ?? 20))}
+                onChange={(e) => setReport({ budgetPercent: Number(e.target.value) })}
+                className="w-full accent-emerald-700"
+                aria-label="Yeni mal büdcəsi faizi"
+              />
+              <span className="text-xs font-semibold text-emerald-700">{report.budgetPercent ?? 20}%</span>
+            </label>
+            {numField('monthlySalesTarget', 'Aylıq satış hədəfi (₼)', '0 = hədəf izlənilmir', 0, 999999999, 100)}
+            {numField('marginFloor', 'Marja xəbərdarlıq həddi (%)', 'Xalis marja bundan aşağı düşərsə sarı alert', 0, 100)}
+            {numField('expenseRatioLimit', 'Xərc/satış limiti (%)', 'Bu nisbətdən yuxarı xərc sarı alert verir', 1, 100)}
+            {numField('spoilageLimit', 'Xarab nisbəti limiti (%)', 'Bu nisbətdən yuxarı itki qırmızı alert verir', 0, 100)}
+            {numField('idleDays', 'Yatan mal müddəti (gün)', 'Bu qədər gün satılmayan mallar "yatan" sayılır', 1, 365)}
+            {numField('marginTarget', 'Hədəf marja (%)', 'İnformativ göstərici', 0, 100)}
+          </div>
+        );
+      })()}
     </div>
 
-    <div className="mt-4 space-y-4">
-      <Switch
-        label="Anında Ödəniş Bildirişləri"
-        checked={true}
-        onChange={() =>
-          alert(
-            "Bu funksiya üçün Real-Time backend (WebSocket və ya Push Notification) lazımdır."
-          )
-        }
-        description="Yeni sifarişlər zamanı administratorlara anında bildiriş göndərilsin."
-      />
-      <Switch
-        label="Satış Hesabatlarında Orta Çeki Göstər"
-        checked={true}
-        onChange={() => {}}
-        description="Dashboard və günlük hesabat bloklarında orta çek (Average Order Value) göstərilsin."
-      />
+    <div className="settings-operation-links">
+      <Link href="/admin/summary/daily"><BarChart3 size={21}/><span><strong>Günlük & dövr hesabatı</strong><small>Satış, mənfəət, büdcə və xəbərdarlıqlar</small></span><ArrowRight size={16}/></Link>
+      <Link href="/admin/analytics"><BarChart3 size={21}/><span><strong>Real satış hesabatları</strong><small>Gəlir, təhvil sayı və orta sifariş məbləği</small></span><ArrowRight size={16}/></Link>
+      <Link href="/admin/orders"><ShoppingBag size={21}/><span><strong>Sifariş əməliyyatları</strong><small>Gözləyən sifarişləri və ödənişləri yoxlayın</small></span><ArrowRight size={16}/></Link>
     </div>
 
     <motion.div
@@ -604,8 +696,7 @@ const StoreFinanceSettings: SettingTab["component"] = ({
       <div className="flex items-center gap-2 text-xs text-slate-500">
         <Database className="h-4 w-4 text-emerald-500" />
         <span>
-          Vergi və çatdırılma nizamları checkout hesablamalarına birbaşa
-          təsir edir.
+          Mağaza seçimləri serverdə saxlanılır. Yekun ödəniş məbləği sifariş tamamlanarkən serverdə təsdiqlənir.
         </span>
       </div>
       <Button
@@ -660,18 +751,13 @@ const UserPreferences: SettingTab["component"] = ({
         }
         description="Admin panelini gecə rejiminə uyğunlaşdır."
       />
-      <Switch
-        label="Səhifə Keçidlərini Animasiya Et"
-        checked={true}
-        onChange={() => {}}
-        description="`framer-motion` ilə səhifələr arasında keçid animasiyalarını aktiv saxla."
-      />
+      <p className="rounded-ui-sm border border-ui-line bg-ui-tint p-4 text-xs leading-6 text-slate-500">Bu bölmə yalnız panel mövzusunu və yan menyunu idarə edir. Mağazanın animasiya seçimləri görünüş bölməsində ayrıca saxlanılır.</p>
     </div>
 
     <motion.div
       initial={{ y: 20, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
-      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-slate-50 px-4 py-3"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-ui border border-ui-line bg-ui-tint px-4 py-3"
     >
       <div className="flex items-center gap-2 text-xs text-slate-500">
         <Palette className="h-4 w-4 text-emerald-500" />
@@ -710,14 +796,14 @@ const ContentManagementSettings: SettingTab["component"] = ({
     />
 
     {/* Branding & Colors */}
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
         <Palette className="h-4 w-4 text-emerald-600" /> Branding & Rənglər
       </h3>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <ColorPicker
           label="Əsas Rəng"
-          value={localStorefrontConfig.primaryColor || "#16a34a"}
+          value={localStorefrontConfig.primaryColor || defaultStorefrontPalette.primaryColor}
           onChange={(value) =>
             setLocalStorefrontConfig((s) => ({
               ...s,
@@ -728,7 +814,7 @@ const ContentManagementSettings: SettingTab["component"] = ({
         />
         <ColorPicker
           label="İkinci Rəng"
-          value={localStorefrontConfig.secondaryColor || "#10b981"}
+          value={localStorefrontConfig.secondaryColor || defaultStorefrontPalette.secondaryColor}
           onChange={(value) =>
             setLocalStorefrontConfig((s) => ({
               ...s,
@@ -737,6 +823,13 @@ const ContentManagementSettings: SettingTab["component"] = ({
           }
           helperText="Arxa plan və ikinci elementlər üçün"
         />
+        <ColorPicker
+          label="Satış vurğusu"
+          value={localStorefrontConfig.accentColor || defaultStorefrontPalette.accentColor}
+          onChange={accentColor => setLocalStorefrontConfig(current => ({ ...current, accentColor }))}
+          helperText="Hero, Yaylaq bazarı və bölgə bələdçisinin alış düymələri üçün"
+        />
+        <StorefrontAppearancePreview settings={localStorefrontConfig} />
         <Input
           label="Sayt Başlığı (Brend)"
           value={localStorefrontConfig.siteTitle || ""}
@@ -746,7 +839,7 @@ const ContentManagementSettings: SettingTab["component"] = ({
               siteTitle: val,
             }))
           }
-          placeholder="Organik Gədəbəy"
+          placeholder="Yaylaq"
           helper="Bütün səhifə başlıqlarını təyin edir"
         />
         <Input
@@ -762,10 +855,10 @@ const ContentManagementSettings: SettingTab["component"] = ({
           helper="SEO üçün meta description"
         />
       </div>
-    </div>
+    </Card>
 
     {/* Hero Section Link */}
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="p-2 bg-gradient-to-br from-emerald-500 to-teal-600 rounded-xl">
@@ -788,10 +881,10 @@ const ContentManagementSettings: SettingTab["component"] = ({
           Konfiqurasiya
         </a>
       </div>
-    </div>
+    </Card>
 
     {/* Logo & Branding */}
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
         <ImageIcon className="h-4 w-4 text-emerald-600" /> Logo və Brendinq
       </h3>
@@ -805,7 +898,7 @@ const ContentManagementSettings: SettingTab["component"] = ({
               logoUrl: val,
             }))
           }
-          placeholder="/logo.png"
+          placeholder="/yaylaq-mark.jpg"
           icon={<ImageIcon className="h-4 w-4" />}
           helper="Saytınızın loqosu"
         />
@@ -823,10 +916,10 @@ const ContentManagementSettings: SettingTab["component"] = ({
           helper="Brauzer tab ikonu"
         />
       </div>
-    </div>
+    </Card>
 
     {/* Navigation Links */}
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
         <Navigation className="h-4 w-4 text-emerald-600" /> Naviqasiya
         Linkləri
@@ -881,37 +974,17 @@ const ContentManagementSettings: SettingTab["component"] = ({
               />
             </div>
             <div className="flex flex-col gap-1">
-              <button
-                onClick={onMoveUp}
-                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
-                disabled={index === 0}
-              >
-                <MoveUp className="h-4 w-4" />
-              </button>
-              <button
-                onClick={onMoveDown}
-                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
-                disabled={
-                  index ===
-                  (localStorefrontConfig.navItems?.length || 0) - 1
-                }
-              >
-                <MoveDown className="h-4 w-4" />
-              </button>
-              <button
-                onClick={onRemove}
-                className="p-1.5 rounded-lg bg-red-100 hover:bg-red-200 text-red-600"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <IconButton icon={<MoveUp className="h-4 w-4" />} onClick={onMoveUp} disabled={index === 0} aria-label="Yuxarı köçür" tone="neutral" size="sm" />
+              <IconButton icon={<MoveDown className="h-4 w-4" />} onClick={onMoveDown} disabled={index === (localStorefrontConfig.navItems?.length || 0) - 1} aria-label="Aşağı köçür" tone="neutral" size="sm" />
+              <IconButton icon={<X className="h-4 w-4" />} onClick={onRemove} aria-label="Sil" tone="red" size="sm" />
             </div>
           </div>
         )}
       />
-    </div>
+    </Card>
 
     {/* Premium SEO */}
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
         <BarChart3 className="h-4 w-4 text-emerald-600" /> Premium SEO
         (Expert Level)
@@ -927,7 +1000,7 @@ const ContentManagementSettings: SettingTab["component"] = ({
                 metaTitle: val,
               }))
             }
-            placeholder="Organik Gədəbəy - Təbii Kənd Məhsulları"
+            placeholder="Yaylaq - Təbii Kənd Məhsulları"
             helper="SEO başlıq (60-70 simvol)"
           />
           <Input
@@ -939,7 +1012,7 @@ const ContentManagementSettings: SettingTab["component"] = ({
                 canonicalUrl: val,
               }))
             }
-            placeholder="https://organikgedebey.az"
+            placeholder="https://yaylaq.az"
             icon={<LinkIcon className="h-4 w-4" />}
             helper="Kanonik URL"
           />
@@ -1011,7 +1084,7 @@ const ContentManagementSettings: SettingTab["component"] = ({
                 twitterSite: val,
               }))
             }
-            placeholder="@organikgedebey"
+            placeholder="@yaylaq"
             helper="Twitter hesab adı"
           />
         </div>
@@ -1051,10 +1124,10 @@ const ContentManagementSettings: SettingTab["component"] = ({
           placeholder='{ "@context": "https://schema.org" ... }'
         />
       </div>
-    </div>
+    </Card>
 
     {/* Header Banners */}
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
         <Share2 className="h-4 w-4 text-emerald-600" /> Promo Banner-ləri
       </h3>
@@ -1105,7 +1178,7 @@ const ContentManagementSettings: SettingTab["component"] = ({
                   onUpdate({ ...banner, color: val })
                 }
                 placeholder="from-emerald-600 to-teal-600"
-                helper="Tailwind gradient class"
+                helper="Boş saxlayanda mağaza palitrası işləyir. Presetlər: from-emerald-600 to-teal-600 və from-orange-500 to-red-500."
               />
               <Input
                 label={`Banner ${index + 1} Linki`}
@@ -1118,39 +1191,17 @@ const ContentManagementSettings: SettingTab["component"] = ({
               />
             </div>
             <div className="flex flex-col gap-1">
-              <button
-                onClick={onMoveUp}
-                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
-                disabled={index === 0}
-              >
-                <MoveUp className="h-4 w-4" />
-              </button>
-              <button
-                onClick={onMoveDown}
-                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
-                disabled={
-                  index ===
-                  (localStorefrontConfig.headerBanners?.length ||
-                    0) -
-                    1
-                }
-              >
-                <MoveDown className="h-4 w-4" />
-              </button>
-              <button
-                onClick={onRemove}
-                className="p-1.5 rounded-lg bg-red-100 hover:bg-red-200 text-red-600"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <IconButton icon={<MoveUp className="h-4 w-4" />} onClick={onMoveUp} disabled={index === 0} aria-label="Yuxarı köçür" tone="neutral" size="sm" />
+              <IconButton icon={<MoveDown className="h-4 w-4" />} onClick={onMoveDown} disabled={index === (localStorefrontConfig.headerBanners?.length || 0) - 1} aria-label="Aşağı köçür" tone="neutral" size="sm" />
+              <IconButton icon={<X className="h-4 w-4" />} onClick={onRemove} aria-label="Sil" tone="red" size="sm" />
             </div>
           </div>
         )}
       />
-    </div>
+    </Card>
 
     {/* Header Top Bar */}
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
         <Navigation className="h-4 w-4 text-emerald-600" /> Header Top
         Bar
@@ -1199,10 +1250,10 @@ const ContentManagementSettings: SettingTab["component"] = ({
           placeholder="Hər gün 09:00 - 21:00"
         />
       </div>
-    </div>
+    </Card>
 
     {/* Footer */}
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
         <FileText className="h-4 w-4 text-emerald-600" /> Footer
       </h3>
@@ -1228,7 +1279,7 @@ const ContentManagementSettings: SettingTab["component"] = ({
               footerCopyright: val,
             }))
           }
-          placeholder="© 2024 Organik Gədəbəy"
+          placeholder="© 2024 Yaylaq"
         />
         <div>
           <label className="block text-[0.75rem] font-semibold text-slate-600 mb-2">
@@ -1278,21 +1329,23 @@ const ContentManagementSettings: SettingTab["component"] = ({
                     icon={<LinkIcon className="h-4 w-4" />}
                   />
                 </div>
-                <button
+                <IconButton
                   onClick={onRemove}
-                  className="mt-6 p-1.5 rounded-lg bg-red-100 hover:bg-red-200 text-red-600"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+                  className="mt-6"
+                  icon={<X className="h-4 w-4" />}
+                  aria-label="Sil"
+                  tone="red"
+                  size="sm"
+                />
               </div>
             )}
           />
         </div>
       </div>
-    </div>
+    </Card>
 
     {/* Social Media */}
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
         <Share2 className="h-4 w-4 text-emerald-600" /> Sosial Media
       </h3>
@@ -1306,7 +1359,7 @@ const ContentManagementSettings: SettingTab["component"] = ({
               socialInstagram: val,
             }))
           }
-          placeholder="https://instagram.com/organikgedebey"
+          placeholder="https://instagram.com/yaylaq"
           icon={<LinkIcon className="h-4 w-4" />}
         />
         <Input
@@ -1318,7 +1371,7 @@ const ContentManagementSettings: SettingTab["component"] = ({
               socialFacebook: val,
             }))
           }
-          placeholder="https://facebook.com/organikgedebey"
+          placeholder="https://facebook.com/yaylaq"
           icon={<LinkIcon className="h-4 w-4" />}
         />
         <Input
@@ -1342,7 +1395,7 @@ const ContentManagementSettings: SettingTab["component"] = ({
               socialTelegram: val,
             }))
           }
-          placeholder="https://t.me/organikgedebey"
+          placeholder="https://t.me/yaylaq"
           icon={<LinkIcon className="h-4 w-4" />}
         />
         <Input
@@ -1354,7 +1407,7 @@ const ContentManagementSettings: SettingTab["component"] = ({
               socialYoutube: val,
             }))
           }
-          placeholder="https://youtube.com/@organikgedebey"
+          placeholder="https://youtube.com/@yaylaq"
           icon={<LinkIcon className="h-4 w-4" />}
         />
         <Input
@@ -1366,102 +1419,16 @@ const ContentManagementSettings: SettingTab["component"] = ({
               socialTwitter: val,
             }))
           }
-          placeholder="https://twitter.com/organikgedebey"
+          placeholder="https://twitter.com/yaylaq"
           icon={<LinkIcon className="h-4 w-4" />}
         />
       </div>
-    </div>
+    </Card>
 
-    {/* Stats Section */}
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
-      <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
-        <BarChart3 className="h-4 w-4 text-emerald-600" /> Statistikalar
-      </h3>
-      <ArrayEditor
-        items={localStorefrontConfig.stats || []}
-        onChange={(items) =>
-          setLocalStorefrontConfig((s) => ({
-            ...s,
-            stats: items,
-          }))
-        }
-        addLabel="Statistika Əlavə Et"
-        onAdd={() =>
-          setLocalStorefrontConfig((s) => ({
-            ...s,
-            stats: [
-              ...(s.stats || []),
-              { value: "", label: "", icon: "📊" },
-            ],
-          }))
-        }
-        renderItem={(
-          stat: any,
-          index,
-          onUpdate,
-          onRemove,
-          onMoveUp,
-          onMoveDown
-        ) => (
-          <div className="flex gap-2 items-start">
-            <div className="flex-1 grid grid-cols-3 gap-2">
-              <Input
-                label="Qiymət"
-                value={stat?.value || ""}
-                onChange={(val) =>
-                  onUpdate({ ...stat, value: val })
-                }
-                placeholder="1000+"
-              />
-              <Input
-                label="Etiket"
-                value={stat?.label || ""}
-                onChange={(val) =>
-                  onUpdate({ ...stat, label: val })
-                }
-                placeholder="Məhsul"
-              />
-              <Input
-                label="Emoji"
-                value={stat?.icon || ""}
-                onChange={(val) =>
-                  onUpdate({ ...stat, icon: val })
-                }
-                placeholder="📦"
-              />
-            </div>
-            <div className="flex flex-col gap-1">
-              <button
-                onClick={onMoveUp}
-                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
-                disabled={index === 0}
-              >
-                <MoveUp className="h-4 w-4" />
-              </button>
-              <button
-                onClick={onMoveDown}
-                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
-                disabled={
-                  index ===
-                  (localStorefrontConfig.stats?.length || 0) - 1
-                }
-              >
-                <MoveDown className="h-4 w-4" />
-              </button>
-              <button
-                onClick={onRemove}
-                className="p-1.5 rounded-lg bg-red-100 hover:bg-red-200 text-red-600"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        )}
-      />
-    </div>
+    <div className="rounded-2xl border border-emerald-100 bg-emerald-50/40 p-5"><h3 className="flex items-center gap-2 text-sm font-bold text-emerald-900"><BarChart3 size={17}/>Real statistika</h3><p className="mt-3 text-xs leading-6 text-slate-500">Məhsul, müştəri, satış və aktivlik göstəriciləri verilənlər bazasından hesablanır. Əl ilə müştəri və satış rəqəmləri daxil edilmir.</p><Link href="/admin/analytics" className="mt-3 inline-flex min-h-11 items-center gap-2 text-xs font-bold text-emerald-700">Statistika mərkəzini aç <BarChart3 size={15}/></Link></div>
 
     {/* Trust Badges */}
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
         <Award className="h-4 w-4 text-emerald-600" /> Etibar Nişanları
       </h3>
@@ -1519,35 +1486,14 @@ const ContentManagementSettings: SettingTab["component"] = ({
               />
             </div>
             <div className="flex flex-col gap-1">
-              <button
-                onClick={onMoveUp}
-                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
-                disabled={index === 0}
-              >
-                <MoveUp className="h-4 w-4" />
-              </button>
-              <button
-                onClick={onMoveDown}
-                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
-                disabled={
-                  index ===
-                  (localStorefrontConfig.trustBadges?.length || 0) -
-                    1
-                }
-              >
-                <MoveDown className="h-4 w-4" />
-              </button>
-              <button
-                onClick={onRemove}
-                className="p-1.5 rounded-lg bg-red-100 hover:bg-red-200 text-red-600"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <IconButton icon={<MoveUp className="h-4 w-4" />} onClick={onMoveUp} disabled={index === 0} aria-label="Yuxarı köçür" tone="neutral" size="sm" />
+              <IconButton icon={<MoveDown className="h-4 w-4" />} onClick={onMoveDown} disabled={index === (localStorefrontConfig.trustBadges?.length || 0) - 1} aria-label="Aşağı köçür" tone="neutral" size="sm" />
+              <IconButton icon={<X className="h-4 w-4" />} onClick={onRemove} aria-label="Sil" tone="red" size="sm" />
             </div>
           </div>
         )}
       />
-    </div>
+    </Card>
 
     <motion.div
       initial={{ y: 20, opacity: 0 }}
@@ -1590,7 +1536,7 @@ const PremiumUISettings: SettingTab["component"] = ({
     />
 
     {/* Typography */}
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
         <Type className="h-4 w-4 text-emerald-600" /> Tipografiya
       </h3>
@@ -1598,44 +1544,44 @@ const PremiumUISettings: SettingTab["component"] = ({
         <Select
           label="Əsas Şrift"
           name="fontFamily"
-          value={localStorefrontConfig.fontFamily || "inter"}
-          onChange={(e) =>
+          value={localStorefrontConfig.fontFamily || "system"}
+          onChange={(value) =>
             setLocalStorefrontConfig((s) => ({
               ...s,
-              fontFamily: e.target.value,
+              fontFamily: value,
             }))
           }
           options={[
-            { value: "inter", label: "Inter (Default)" },
-            { value: "roboto", label: "Roboto" },
-            { value: "open-sans", label: "Open Sans" },
-            { value: "poppins", label: "Poppins" },
-            { value: "montserrat", label: "Montserrat" },
+            ...storefrontFontOptions,
+            ...(localStorefrontConfig.fontFamily && !storefrontFontOptions.some(option => option.value === localStorefrontConfig.fontFamily)
+              ? [{ value: localStorefrontConfig.fontFamily, label: `Saxlanmış şrift · ${localStorefrontConfig.fontFamily}` }]
+              : []),
           ]}
         />
         <Select
           label="Başlıq Şrifti"
           name="headingFont"
-          value={localStorefrontConfig.headingFont || "inter"}
-          onChange={(e) =>
+          value={localStorefrontConfig.headingFont || "editorial"}
+          onChange={(value) =>
             setLocalStorefrontConfig((s) => ({
               ...s,
-              headingFont: e.target.value,
+              headingFont: value,
             }))
           }
           options={[
-            { value: "inter", label: "Inter (Default)" },
-            { value: "roboto", label: "Roboto" },
-            { value: "open-sans", label: "Open Sans" },
-            { value: "poppins", label: "Poppins" },
-            { value: "montserrat", label: "Montserrat" },
+            ...storefrontFontOptions,
+            ...(localStorefrontConfig.headingFont && !storefrontFontOptions.some(option => option.value === localStorefrontConfig.headingFont)
+              ? [{ value: localStorefrontConfig.headingFont, label: `Saxlanmış şrift · ${localStorefrontConfig.headingFont}` }]
+              : []),
           ]}
         />
       </div>
-    </div>
+    </Card>
+
+    <StorefrontAppearancePreview settings={localStorefrontConfig} />
 
     {/* Spacing & Layout */}
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
         <Layers className="h-4 w-4 text-emerald-600" /> Spacing & Layout
       </h3>
@@ -1644,10 +1590,10 @@ const PremiumUISettings: SettingTab["component"] = ({
           label="Konteyner Genişliyi"
           name="containerWidth"
           value={localStorefrontConfig.containerWidth || "default"}
-          onChange={(e) =>
+          onChange={(value) =>
             setLocalStorefrontConfig((s) => ({
               ...s,
-              containerWidth: e.target.value as any,
+              containerWidth: value as any,
             }))
           }
           options={[
@@ -1661,10 +1607,10 @@ const PremiumUISettings: SettingTab["component"] = ({
           label="Boşluq Ölçüsü"
           name="spacingSize"
           value={localStorefrontConfig.spacingSize || "medium"}
-          onChange={(e) =>
+          onChange={(value) =>
             setLocalStorefrontConfig((s) => ({
               ...s,
-              spacingSize: e.target.value as any,
+              spacingSize: value as any,
             }))
           }
           options={[
@@ -1675,10 +1621,10 @@ const PremiumUISettings: SettingTab["component"] = ({
           ]}
         />
       </div>
-    </div>
+    </Card>
 
     {/* Animations */}
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
         <Zap className="h-4 w-4 text-emerald-600" /> Animasiyalar
       </h3>
@@ -1713,10 +1659,10 @@ const PremiumUISettings: SettingTab["component"] = ({
           label="Animasiya Sürəti"
           name="animationSpeed"
           value={localStorefrontConfig.animationSpeed || "normal"}
-          onChange={(e) =>
+          onChange={(value) =>
             setLocalStorefrontConfig((s) => ({
               ...s,
-              animationSpeed: e.target.value as any,
+              animationSpeed: value as any,
             }))
           }
           options={[
@@ -1727,10 +1673,10 @@ const PremiumUISettings: SettingTab["component"] = ({
           ]}
         />
       </div>
-    </div>
+    </Card>
 
     {/* Advanced UI Options */}
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
         <Sparkles className="h-4 w-4 text-emerald-600" /> Advanced UI
       </h3>
@@ -1773,7 +1719,7 @@ const PremiumUISettings: SettingTab["component"] = ({
           description="Hero bölmələri və bannerlər üçün gradient arxa planları aktiv edin."
         />
       </div>
-    </div>
+    </Card>
 
     <motion.div
       initial={{ y: 20, opacity: 0 }}
@@ -1816,7 +1762,7 @@ const StorefrontDisplaySettings: SettingTab["component"] = ({
     />
 
     {/* Product Display */}
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
         <ShoppingBag className="h-4 w-4 text-emerald-600" /> Məhsul
         Görünüşü
@@ -1826,10 +1772,10 @@ const StorefrontDisplaySettings: SettingTab["component"] = ({
           label="Default Görünüş"
           name="productViewMode"
           value={localStorefrontConfig.productViewMode || "grid"}
-          onChange={(e) =>
+          onChange={(value) =>
             setLocalStorefrontConfig((s) => ({
               ...s,
-              productViewMode: e.target.value,
+              productViewMode: value,
             }))
           }
           options={[
@@ -1841,10 +1787,10 @@ const StorefrontDisplaySettings: SettingTab["component"] = ({
           label="Səhifə başına məhsul sayı"
           name="productsPerPage"
           value={localStorefrontConfig.productsPerPage || "12"}
-          onChange={(e) =>
+          onChange={(value) =>
             setLocalStorefrontConfig((s) => ({
               ...s,
-              productsPerPage: e.target.value,
+              productsPerPage: value,
             }))
           }
           options={[
@@ -1859,10 +1805,10 @@ const StorefrontDisplaySettings: SettingTab["component"] = ({
           label="Default Sıralama"
           name="defaultSort"
           value={localStorefrontConfig.defaultSort || "newest"}
-          onChange={(e) =>
+          onChange={(value) =>
             setLocalStorefrontConfig((s) => ({
               ...s,
-              defaultSort: e.target.value,
+              defaultSort: value,
             }))
           }
           options={[
@@ -1877,10 +1823,10 @@ const StorefrontDisplaySettings: SettingTab["component"] = ({
           label="Grid Sütun Sayı"
           name="gridColumns"
           value={localStorefrontConfig.gridColumns || "3"}
-          onChange={(e) =>
+          onChange={(value) =>
             setLocalStorefrontConfig((s) => ({
               ...s,
-              gridColumns: e.target.value,
+              gridColumns: value,
             }))
           }
           options={[
@@ -1890,10 +1836,10 @@ const StorefrontDisplaySettings: SettingTab["component"] = ({
           ]}
         />
       </div>
-    </div>
+    </Card>
 
     {/* Product Card Settings */}
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
         <Layers className="h-4 w-4 text-emerald-600" /> Məhsul Kartı
       </h3>
@@ -1936,10 +1882,10 @@ const StorefrontDisplaySettings: SettingTab["component"] = ({
               showAddToCartNotification: v,
             }))
           }
-          description="Səbətə əlavə olunduqda bildiriş göstər."
+          description="Məhsulun detal səhifəsində səbətə əlavə etdikdən sonra ayrıca təsdiq bildirişi göstər."
         />
       </div>
-    </div>
+    </Card>
 
     <motion.div
       initial={{ y: 20, opacity: 0 }}
@@ -1981,7 +1927,7 @@ const SEOAnalyticsSettings: SettingTab["component"] = ({
       subtitle="Axtarış optimallaşdırması və analytics tənzimləmələri."
     />
 
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
         <Search className="h-4 w-4 text-emerald-600" /> SEO Tənzimləmələri
       </h3>
@@ -2028,9 +1974,9 @@ const SEOAnalyticsSettings: SettingTab["component"] = ({
           helper="Social media paylaşımı üçün Open Graph şəkli"
         />
       </div>
-    </div>
+    </Card>
 
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
         <Monitor className="h-4 w-4 text-emerald-600" /> Analytics &
         Tracking
@@ -2075,7 +2021,7 @@ const SEOAnalyticsSettings: SettingTab["component"] = ({
           placeholder="<script>...</script>"
         />
       </div>
-    </div>
+    </Card>
 
     <motion.div
       initial={{ y: 20, opacity: 0 }}
@@ -2117,7 +2063,7 @@ const NavigationMenuSettings: SettingTab["component"] = ({
       subtitle="Header və footer menyu elementlərini idarə edin."
     />
 
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
         <Navigation className="h-4 w-4 text-emerald-600" /> Əsas
         Navigasiya
@@ -2177,38 +2123,16 @@ const NavigationMenuSettings: SettingTab["component"] = ({
               />
             </div>
             <div className="flex flex-col gap-1">
-              <button
-                onClick={onMoveUp}
-                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
-                disabled={index === 0}
-              >
-                <MoveUp className="h-4 w-4" />
-              </button>
-              <button
-                onClick={onMoveDown}
-                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
-                disabled={
-                  index ===
-                  (localStorefrontConfig.mainNavigation?.length ||
-                    0) -
-                    1
-                }
-              >
-                <MoveDown className="h-4 w-4" />
-              </button>
-              <button
-                onClick={onRemove}
-                className="p-1.5 rounded-lg bg-red-100 hover:bg-red-200 text-red-600"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <IconButton icon={<MoveUp className="h-4 w-4" />} onClick={onMoveUp} disabled={index === 0} aria-label="Yuxarı köçür" tone="neutral" size="sm" />
+              <IconButton icon={<MoveDown className="h-4 w-4" />} onClick={onMoveDown} disabled={index === (localStorefrontConfig.mainNavigation?.length || 0) - 1} aria-label="Aşağı köçür" tone="neutral" size="sm" />
+              <IconButton icon={<X className="h-4 w-4" />} onClick={onRemove} aria-label="Sil" tone="red" size="sm" />
             </div>
           </div>
         )}
       />
-    </div>
+    </Card>
 
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
         <Tag className="h-4 w-4 text-emerald-600" /> Kateqoriya
         Navigasiyası
@@ -2268,36 +2192,14 @@ const NavigationMenuSettings: SettingTab["component"] = ({
               />
             </div>
             <div className="flex flex-col gap-1">
-              <button
-                onClick={onMoveUp}
-                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
-                disabled={index === 0}
-              >
-                <MoveUp className="h-4 w-4" />
-              </button>
-              <button
-                onClick={onMoveDown}
-                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
-                disabled={
-                  index ===
-                  (localStorefrontConfig.categoryNavigation
-                    ?.length || 0) -
-                    1
-                }
-              >
-                <MoveDown className="h-4 w-4" />
-              </button>
-              <button
-                onClick={onRemove}
-                className="p-1.5 rounded-lg bg-red-100 hover:bg-red-200 text-red-600"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <IconButton icon={<MoveUp className="h-4 w-4" />} onClick={onMoveUp} disabled={index === 0} aria-label="Yuxarı köçür" tone="neutral" size="sm" />
+              <IconButton icon={<MoveDown className="h-4 w-4" />} onClick={onMoveDown} disabled={index === (localStorefrontConfig.categoryNavigation ?.length || 0) - 1} aria-label="Aşağı köçür" tone="neutral" size="sm" />
+              <IconButton icon={<X className="h-4 w-4" />} onClick={onRemove} aria-label="Sil" tone="red" size="sm" />
             </div>
           </div>
         )}
       />
-    </div>
+    </Card>
 
     <motion.div
       initial={{ y: 20, opacity: 0 }}
@@ -2339,7 +2241,7 @@ const TestimonialsFAQSettings: SettingTab["component"] = ({
       subtitle="Müştəri rəyləri və tez-tez verilən sualları idarə edin."
     />
 
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
         <Star className="h-4 w-4 text-emerald-600" /> Müştəri Rəyləri
       </h3>
@@ -2403,10 +2305,10 @@ const TestimonialsFAQSettings: SettingTab["component"] = ({
                 label="Reytinq"
                 name={`rating-${index}`}
                 value={testimonial?.rating?.toString() || "5"}
-                onChange={(e) =>
+                onChange={(value) =>
                   onUpdate({
                     ...testimonial,
-                    rating: parseInt(e.target.value),
+                    rating: parseInt(value),
                   })
                 }
                 options={[
@@ -2419,38 +2321,16 @@ const TestimonialsFAQSettings: SettingTab["component"] = ({
               />
             </div>
             <div className="flex flex-col gap-1">
-              <button
-                onClick={onMoveUp}
-                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
-                disabled={index === 0}
-              >
-                <MoveUp className="h-4 w-4" />
-              </button>
-              <button
-                onClick={onMoveDown}
-                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
-                disabled={
-                  index ===
-                  (localStorefrontConfig.testimonials?.length ||
-                    0) -
-                    1
-                }
-              >
-                <MoveDown className="h-4 w-4" />
-              </button>
-              <button
-                onClick={onRemove}
-                className="p-1.5 rounded-lg bg-red-100 hover:bg-red-200 text-red-600"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <IconButton icon={<MoveUp className="h-4 w-4" />} onClick={onMoveUp} disabled={index === 0} aria-label="Yuxarı köçür" tone="neutral" size="sm" />
+              <IconButton icon={<MoveDown className="h-4 w-4" />} onClick={onMoveDown} disabled={index === (localStorefrontConfig.testimonials?.length || 0) - 1} aria-label="Aşağı köçür" tone="neutral" size="sm" />
+              <IconButton icon={<X className="h-4 w-4" />} onClick={onRemove} aria-label="Sil" tone="red" size="sm" />
             </div>
           </div>
         )}
       />
-    </div>
+    </Card>
 
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
         <HelpCircle className="h-4 w-4 text-emerald-600" /> Tez-tez
         Verilən Suallar (FAQ)
@@ -2505,34 +2385,14 @@ const TestimonialsFAQSettings: SettingTab["component"] = ({
               />
             </div>
             <div className="flex flex-col gap-1">
-              <button
-                onClick={onMoveUp}
-                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
-                disabled={index === 0}
-              >
-                <MoveUp className="h-4 w-4" />
-              </button>
-              <button
-                onClick={onMoveDown}
-                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
-                disabled={
-                  index ===
-                  (localStorefrontConfig.faq?.length || 0) - 1
-                }
-              >
-                <MoveDown className="h-4 w-4" />
-              </button>
-              <button
-                onClick={onRemove}
-                className="p-1.5 rounded-lg bg-red-100 hover:bg-red-200 text-red-600"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <IconButton icon={<MoveUp className="h-4 w-4" />} onClick={onMoveUp} disabled={index === 0} aria-label="Yuxarı köçür" tone="neutral" size="sm" />
+              <IconButton icon={<MoveDown className="h-4 w-4" />} onClick={onMoveDown} disabled={index === (localStorefrontConfig.faq?.length || 0) - 1} aria-label="Aşağı köçür" tone="neutral" size="sm" />
+              <IconButton icon={<X className="h-4 w-4" />} onClick={onRemove} aria-label="Sil" tone="red" size="sm" />
             </div>
           </div>
         )}
       />
-    </div>
+    </Card>
 
     <motion.div
       initial={{ y: 20, opacity: 0 }}
@@ -2574,22 +2434,12 @@ const SystemAdvancedSettings: SettingTab["component"] = ({
       subtitle="Baxış rejimi, custom kod və advanced tənzimləmələr."
     />
 
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
         <ToggleLeft className="h-4 w-4 text-emerald-600" /> Baxış Rejimi
       </h3>
       <div className="space-y-4">
-        <Switch
-          label="Baxış Rejimi (Maintenance Mode)"
-          checked={localStorefrontConfig.maintenanceMode || false}
-          onChange={(v) =>
-            setLocalStorefrontConfig((s) => ({
-              ...s,
-              maintenanceMode: v,
-            }))
-          }
-          description="Mağazanı müvəqqəti olaraq bağlayın. Yalnız adminlər daxil ola bilər."
-        />
+        <p className="text-sm text-ui-muted">Mağazanın açıq və ya bağlı olmasını yuxarıdakı ayrıca əməliyyat idarə edir. Mesajı burada redaktə edə bilərsiniz.</p>
         <Textarea
           label="Baxış Mesajı"
           value={localStorefrontConfig.maintenanceMessage || ""}
@@ -2600,12 +2450,13 @@ const SystemAdvancedSettings: SettingTab["component"] = ({
             }))
           }
           rows={3}
+          maxLength={500}
           placeholder="Sayt texniki baxışdadır..."
         />
       </div>
-    </div>
+    </Card>
 
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
         <Code className="h-4 w-4 text-emerald-600" /> Custom Kod
       </h3>
@@ -2635,9 +2486,9 @@ const SystemAdvancedSettings: SettingTab["component"] = ({
           placeholder="console.log('hello');"
         />
       </div>
-    </div>
+    </Card>
 
-    <div className="rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm">
+    <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
         <Megaphone className="h-4 w-4 text-emerald-600" /> Elan Banner-i
       </h3>
@@ -2677,7 +2528,7 @@ const SystemAdvancedSettings: SettingTab["component"] = ({
           }
         />
       </div>
-    </div>
+    </Card>
 
     <motion.div
       initial={{ y: 20, opacity: 0 }}
@@ -2703,196 +2554,279 @@ const SystemAdvancedSettings: SettingTab["component"] = ({
 // =========================================================
 //   13. Security & Data Settings
 // =========================================================
-const SecurityDataSettings: SettingTab["component"] = ({
+const SecurityDataSettings: SettingTab["component"] = () => <AdminSecuritySettings />;
+
+// =========================================================
+//   12. Təkmil Storefront Funksiyaları
+// =========================================================
+const StorefrontFeaturesSettings: SettingTab["component"] = ({
+  localStorefrontConfig: cfg,
+  setLocalStorefrontConfig: setCfg,
   onSave,
   isSaving,
   hasUnsavedChanges,
 }) => {
-  const [resetDialogOpen, setResetDialogOpen] = useState(false);
-  const [passwordResetDialogOpen, setPasswordResetDialogOpen] = useState(false);
-  const [exportDialogOpen, setExportDialogOpen] = useState(false);
-  const [isExporting, setIsExporting] = useState(false);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [exportFormat, setExportFormat] = useState<"csv" | "json">("csv");
+  type Cfg = typeof cfg;
+  const set = (partial: Partial<Cfg>) => setCfg((s) => ({ ...s, ...partial }));
+  const nest = <K extends "productCardConfig" | "backToTop" | "cookieConsent" | "stockIndicator" | "socialSharing" | "minimumOrderAmount" | "recentlyViewed" | "businessHours" | "socialLinks">(
+    key: K,
+    partial: Partial<NonNullable<Cfg[K]>>,
+  ) => setCfg((s) => ({ ...s, [key]: { ...((s[key] as object) ?? {}), ...partial } }));
 
-  const handleResetAllData = () => {
-    console.log("Resetting all store data...");
-    setTimeout(() => alert("Bütün mağaza datası uğurla sıfırlandı!"), 1000);
+  const sharePlatforms = cfg.socialSharing?.platforms ?? [];
+  const toggleSharePlatform = (p: string) => {
+    const next = sharePlatforms.includes(p)
+      ? sharePlatforms.filter((x) => x !== p)
+      : [...sharePlatforms, p];
+    nest("socialSharing", { platforms: next });
   };
 
-  const handleResetPasswords = () => {
-    console.log("Resetting all user passwords...");
-    setTimeout(() => alert("Bütün istifadəçi şifrələri uğurla sıfırlandı!"), 1000);
-  };
-
-  const handleExportData = async () => {
-    setIsExporting(true);
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    setIsExporting(false);
-    setExportDialogOpen(false);
-  };
-
-  const handleRefreshCache = async () => {
-    setIsRefreshing(true);
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    setIsRefreshing(false);
-    alert("Stok cache uğurla yeniləndi!");
-  };
+  const fieldGrid = "grid grid-cols-1 gap-4 md:grid-cols-2";
+  const card = "rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm";
+  const cardTitle = "flex items-center gap-2 text-sm font-bold text-slate-800 mb-4";
 
   return (
     <div className="space-y-6">
       <SectionHeader
-        icon={Shield}
-        title="Təhlükəsizlik & Data"
-        subtitle="Şifrə sıfırlama, data reset və export əməliyyatları."
+        icon={ToggleLeft}
+        title="Təkmil Storefront Funksiyaları"
+        subtitle="Məhsul kartı, widget-lar, sosial paylaşım və əlavə storefront elementləri."
       />
 
-      <div className="space-y-4 rounded-xl border border-red-100 bg-red-50/90 p-4">
-        <h3 className="flex items-center gap-2 text-sm font-bold text-red-700">
-          <AlertTriangle className="h-4 w-4" /> Təhlükəli Zonalar
-        </h3>
-        <p className="text-xs text-red-600">
-          Aşağıdakı əməliyyatlar geri qaytarıla bilməz.
-        </p>
-        <Button
-          onClick={() => setPasswordResetDialogOpen(true)}
-          variant="danger"
-          className="w-full justify-center"
-        >
-          <Key className="h-4 w-4" />
-          Bütün istifadəçi şifrələrini sıfırla
-        </Button>
-        <Button
-          onClick={() => setResetDialogOpen(true)}
-          variant="danger"
-          className="w-full justify-center"
-        >
-          <Database className="h-4 w-4" />
-          Bütün mağaza datasını sıfırla (reset)
-        </Button>
-      </div>
-
-      <div className="space-y-3 rounded-xl border border-blue-100 bg-blue-50/85 p-4">
-        <h3 className="flex items-center gap-2 text-sm font-bold text-blue-700">
-          <Download className="h-4 w-4" /> Data İdarəetmə
-        </h3>
-        <Button
-          onClick={() => setExportDialogOpen(true)}
-          variant="secondary"
-          className="w-full justify-center"
-        >
-          <FileSpreadsheet className="h-4 w-4" />
-          CSV/JSON Export (bütün sifarişlər)
-        </Button>
-        <Button
-          onClick={handleRefreshCache}
-          variant="secondary"
-          className="w-full justify-center"
-          disabled={isRefreshing}
-        >
-          <RefreshCw className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
-          {isRefreshing ? "Yenilənir..." : "Stok partiyalarını yenilə (cache refresh)"}
-        </Button>
-      </div>
-
-      <div className="flex justify-end">
-        <Button
-          onClick={onSave}
-          variant="primary"
-          disabled={isSaving || !hasUnsavedChanges}
-        >
-          <Save className="h-4 w-4" />
-          {isSaving ? "Yadda saxlanılır…" : "Tənzimləmələri yadda saxla"}
-        </Button>
-      </div>
-
-      <ConfirmDialog
-        isOpen={resetDialogOpen}
-        onClose={() => setResetDialogOpen(false)}
-        onConfirm={handleResetAllData}
-        title="Bütün mağaza datasını sıfırla"
-        message="Bu əməliyyat geri qaytarıla bilməz."
-        type="danger"
-      />
-      <ConfirmDialog
-        isOpen={passwordResetDialogOpen}
-        onClose={() => setPasswordResetDialogOpen(false)}
-        onConfirm={handleResetPasswords}
-        title="Bütün istifadəçi şifrələrini sıfırla"
-        message="Bütün şifrələr sıfırlanacaq."
-        type="danger"
-      />
-
-      {exportDialogOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
-          >
-            <h3 className="text-lg font-bold text-slate-900 mb-4">
-              Export Formatı Seçin
-            </h3>
-            <div className="space-y-3 mb-6">
-              <button
-                onClick={() => setExportFormat("csv")}
-                className={`w-full rounded-xl border-2 p-4 text-left transition ${
-                  exportFormat === "csv"
-                    ? "border-emerald-500 bg-emerald-50"
-                    : "border-slate-200 hover:border-slate-300"
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <FileSpreadsheet className="h-5 w-5 text-emerald-600" />
-                  <div>
-                    <div className="font-semibold text-slate-900">
-                      CSV Format
-                    </div>
-                    <div className="text-xs text-slate-500">
-                      Excel və Google Sheets üçün uyğun
-                    </div>
-                  </div>
-                </div>
-              </button>
-              <button
-                onClick={() => setExportFormat("json")}
-                className={`w-full rounded-xl border-2 p-4 text-left transition ${
-                  exportFormat === "json"
-                    ? "border-emerald-500 bg-emerald-50"
-                    : "border-slate-200 hover:border-slate-300"
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <Database className="h-5 w-5 text-blue-600" />
-                  <div>
-                    <div className="font-semibold text-slate-900">
-                      JSON Format
-                    </div>
-                    <div className="text-xs text-slate-500">
-                      Developer və API üçün uyğun
-                    </div>
-                  </div>
-                </div>
-              </button>
-            </div>
-            <div className="flex gap-3 justify-end">
-              <Button
-                onClick={() => setExportDialogOpen(false)}
-                variant="ghost"
-              >
-                Ləğv et
-              </Button>
-              <Button
-                onClick={handleExportData}
-                variant="primary"
-                disabled={isExporting}
-              >
-                {isExporting ? "Export edilir..." : "Export et"}
-              </Button>
-            </div>
-          </motion.div>
+      {/* Funksionallıq flag-ları */}
+      <div className={card}>
+        <h3 className={cardTitle}><Zap className="h-4 w-4 text-emerald-600" /> Funksionallıq</h3>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <Switch label="Favorilər (ürək düyməsi)" checked={cfg.enableWishlist !== false}
+            onChange={(v) => set({ enableWishlist: v })} description="Məhsul səhifəsində 'Saxla' düyməsi." />
+          <Switch label="Məhsul rəyləri" checked={cfg.enableReviews !== false}
+            onChange={(v) => set({ enableReviews: v })} description="Məhsul səhifəsində Rəylər tab-ı." />
+          <Switch label="WhatsApp üzən düymə" checked={cfg.enableWhatsappButton !== false}
+            onChange={(v) => set({ enableWhatsappButton: v })} description="Ekranın sağ altında WhatsApp ikonu." />
+          <Switch label="Az qalan stok nişanı" checked={cfg.enableLowStockBadge !== false}
+            onChange={(v) => set({ enableLowStockBadge: v })} description="'Son X ədəd', 'Tez bitir' xəbərdarlıqları." />
+          <Switch label="Qiymətlərə ƏDV daxildir" checked={cfg.enableVatOnPrices === true}
+            onChange={(v) => set({ enableVatOnPrices: v })} description="Qiymət yanında 'ƏDV X% daxildir' yazısı." />
+          <Switch label="Canlı dəstək skripti" checked={Boolean(cfg.liveChatScript)}
+            onChange={(v) => set({ liveChatScript: v ? cfg.liveChatScript || '<script>\n// Tawk.to / Intercom kodunuzu buraya yazın\n</script>' : '' })}
+            description="Tawk.to, Intercom və s. üçün skript (aşağıda)." />
         </div>
-      )}
+      </div>
+
+      {/* Məhsul kartı */}
+      <div className={card}>
+        <h3 className={cardTitle}><Layers className="h-4 w-4 text-emerald-600" /> Məhsul Kartı</h3>
+        <div className="space-y-4">
+          <div className={fieldGrid}>
+            <Select label="Kart üslubu" name="cardStyle" value={cfg.productCardConfig?.cardStyle || "default"}
+              onChange={(v) => nest("productCardConfig", { cardStyle: v as "default" | "compact" | "premium" })}
+              options={[
+                { value: "default", label: "Standart" },
+                { value: "compact", label: "Kompakt (sıx)" },
+                { value: "premium", label: "Premium (geniş)" },
+              ]} />
+            <Select label="Defolt görünüş" name="cardLayout" value={cfg.productCardConfig?.layout || cfg.productViewMode || "grid"}
+              onChange={(v) => { nest("productCardConfig", { layout: v as "grid" | "list" }); set({ productViewMode: v as "grid" | "list" }); }}
+              options={[
+                { value: "grid", label: "Grid (tor)" },
+                { value: "list", label: "List (siyahı)" },
+              ]} />
+          </div>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <Switch label="Endirim nişanı" checked={cfg.productCardConfig?.showDiscountBadge !== false}
+              onChange={(v) => nest("productCardConfig", { showDiscountBadge: v })} />
+            <Switch label="Stok göstəricisi" checked={cfg.productCardConfig?.showStockIndicator !== false}
+              onChange={(v) => nest("productCardConfig", { showStockIndicator: v })} />
+            <Switch label="'Səbətə' düyməsi" checked={cfg.productCardConfig?.showAddToCartButton !== false}
+              onChange={(v) => nest("productCardConfig", { showAddToCartButton: v })} />
+            <Switch label="Reytinq göstər" checked={cfg.productCardConfig?.showRating !== false}
+              onChange={(v) => nest("productCardConfig", { showRating: v })} />
+          </div>
+        </div>
+      </div>
+
+      {/* Katalog */}
+      <div className={card}>
+        <h3 className={cardTitle}><Grid className="h-4 w-4 text-emerald-600" /> Katalog Səhifəsi</h3>
+        <div className={fieldGrid}>
+          <Select label="Səhifə başına məhsul" name="productsPerPage" value={cfg.productsPerPage || "12"}
+            onChange={(v) => set({ productsPerPage: v })}
+            options={["8", "12", "16", "24", "36"].map((n) => ({ value: n, label: `${n} məhsul` }))} />
+          <Select label="Defolt sıralama" name="defaultSort" value={cfg.defaultSort || "newest"}
+            onChange={(v) => set({ defaultSort: v })}
+            options={[
+              { value: "newest", label: "Ən yenilər" },
+              { value: "price-asc", label: "Qiymət: ucuz → baha" },
+              { value: "price-desc", label: "Qiymət: baha → ucuz" },
+              { value: "popular", label: "Populyar (reyting)" },
+              { value: "name-asc", label: "Ad: A → Z" },
+            ]} />
+          <Select label="Grid sütunları" name="gridColumns" value={cfg.gridColumns || "4"}
+            onChange={(v) => set({ gridColumns: v })}
+            options={[
+              { value: "2", label: "2 sütun" },
+              { value: "3", label: "3 sütun" },
+              { value: "4", label: "4 sütun" },
+            ]} />
+        </div>
+      </div>
+
+      {/* Widget-lar */}
+      <div className={card}>
+        <h3 className={cardTitle}><Sparkles className="h-4 w-4 text-emerald-600" /> Widget-lar</h3>
+        <div className="space-y-5">
+          <div>
+            <Switch label="'Yuxarı qayıt' düyməsi" checked={cfg.backToTop?.enabled !== false}
+              onChange={(v) => nest("backToTop", { enabled: v })} />
+            {cfg.backToTop?.enabled !== false && (
+              <div className="mt-3 max-w-xs">
+                <Input label="Neçə pikseldən sonra görünsün" type="number" value={String(cfg.backToTop?.showAfter ?? 300)}
+                  onChange={(v) => nest("backToTop", { showAfter: Math.max(0, Number(v) || 0) })} />
+              </div>
+            )}
+          </div>
+          <div>
+            <Switch label="Çərəz razılığı (cookie banner)" checked={cfg.cookieConsent?.enabled !== false}
+              onChange={(v) => nest("cookieConsent", { enabled: v })} />
+            {cfg.cookieConsent?.enabled !== false && (
+              <div className="mt-3 space-y-3">
+                <Textarea label="Banner mətni" value={cfg.cookieConsent?.message || ""}
+                  onChange={(e) => nest("cookieConsent", { message: e.target.value })} rows={2}
+                  placeholder="Sayt təcrübənizi yaxşılaşdırmaq üçün çərəzlərdən istifadə edirik." />
+                <Input label="Siyasət linki" value={cfg.cookieConsent?.policyLink || ""}
+                  onChange={(v) => nest("cookieConsent", { policyLink: v })} placeholder="/cookies" />
+              </div>
+            )}
+          </div>
+          <div>
+            <Switch label="Stok göstəricisi (kartlarda)" checked={cfg.stockIndicator?.enabled !== false}
+              onChange={(v) => nest("stockIndicator", { enabled: v })} />
+            {cfg.stockIndicator?.enabled !== false && (
+              <div className={fieldGrid + " mt-3"}>
+                <Select label="Göstərici tipi" name="stockIndicatorType" value={cfg.stockIndicator?.type || "bar"}
+                  onChange={(v) => nest("stockIndicator", { type: v as "bar" | "text" })}
+                  options={[{ value: "bar", label: "Vizual bar" }, { value: "text", label: "Yazı" }]} />
+                <Input label="Aşağı stok həddi (ədəd)" type="number" value={String(cfg.stockIndicator?.threshold ?? 10)}
+                  onChange={(v) => nest("stockIndicator", { threshold: Math.max(0, Number(v) || 0) })} />
+              </div>
+            )}
+          </div>
+          <div>
+            <Switch label="Son baxılan məhsullar" checked={cfg.recentlyViewed?.enabled !== false}
+              onChange={(v) => nest("recentlyViewed", { enabled: v })} />
+            {cfg.recentlyViewed?.enabled !== false && (
+              <div className="mt-3 max-w-xs">
+                <Input label="Maksimum məhsul sayı" type="number" value={String(cfg.recentlyViewed?.maxItems ?? 4)}
+                  onChange={(v) => nest("recentlyViewed", { maxItems: Math.min(12, Math.max(1, Number(v) || 4)) })} />
+              </div>
+            )}
+          </div>
+          <div>
+            <Switch label="Minimum sifariş məbləği" checked={Boolean(cfg.minimumOrderAmount?.enabled)}
+              onChange={(v) => nest("minimumOrderAmount", { enabled: v })} />
+            {cfg.minimumOrderAmount?.enabled && (
+              <div className="mt-3 space-y-3">
+                <div className={fieldGrid}>
+                  <Input label="Minimum məbləğ (₼)" type="number" value={String(cfg.minimumOrderAmount?.amount ?? 20)}
+                    onChange={(v) => nest("minimumOrderAmount", { amount: Math.max(0, Number(v) || 0) })} />
+                  <Input label="Xəbərdarlıq mətni" value={cfg.minimumOrderAmount?.message || ""}
+                    onChange={(v) => nest("minimumOrderAmount", { message: v })} placeholder="Minimum sifariş məbləği 20₼" />
+                </div>
+                <p className="text-xs text-slate-500">Səbətdə məbləğ minimuma çatmadıqda xəbərdarlıq göstərilir və sifariş düyməsi bloklanır.</p>
+              </div>
+            )}
+          </div>
+          <div>
+            <Switch label="Sosial paylaşım düymələri" checked={cfg.socialSharing?.enabled !== false}
+              onChange={(v) => nest("socialSharing", { enabled: v })} />
+            {cfg.socialSharing?.enabled !== false && (
+              <div className="mt-3">
+                <p className="text-xs font-semibold text-slate-600 mb-2">Göstəriləcək platformalar</p>
+                <div className="flex flex-wrap gap-2">
+                  {["facebook", "twitter", "whatsapp", "telegram"].map((p) => {
+                    const active = sharePlatforms.length === 0 || sharePlatforms.includes(p);
+                    return (
+                      <button key={p} type="button" onClick={() => toggleSharePlatform(p)}
+                        className={`rounded-full border px-3 py-1.5 text-xs font-bold capitalize transition ${active ? "border-emerald-500 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-white text-slate-400"}`}>
+                        {p}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-2 text-[11px] text-slate-400">Heç biri seçilməyibsə hamısı göstərilir. Seçim etdikdə yalnız seçilənlər (+ Email, Link kopyala) qalır.</p>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Əlaqə & məkan */}
+      <div className={card}>
+        <h3 className={cardTitle}><Phone className="h-4 w-4 text-emerald-600" /> Əlaqə & İş Saatları</h3>
+        <div className="space-y-4">
+          <div className={fieldGrid}>
+            <Input label="İş saatı açılışı" value={cfg.businessHours?.open || ""} placeholder="09:00"
+              onChange={(v) => nest("businessHours", { open: v })} />
+            <Input label="İş saatı bağlanması" value={cfg.businessHours?.close || ""} placeholder="21:00"
+              onChange={(v) => nest("businessHours", { close: v })} />
+          </div>
+          <Input label="İş saatı etiketi" value={cfg.businessHours?.label || ""} placeholder="Hər gün"
+            onChange={(v) => nest("businessHours", { label: v })} />
+          <div className={fieldGrid}>
+            <Input label="Ünvan" value={cfg.contactAddress || ""} placeholder="Bakı, Azərbaycan"
+              onChange={(v) => set({ contactAddress: v })} />
+            <Input label="Xəritə linki" value={cfg.mapUrl || ""} placeholder="https://maps.google.com/..."
+              onChange={(v) => set({ mapUrl: v })} helper="Footer-da 'Xəritədə aç' linki kimi görünür" />
+          </div>
+          <Textarea label="Çatdırılma məlumatı" value={cfg.deliveryInfo || ""} rows={2}
+            onChange={(e) => set({ deliveryInfo: e.target.value })}
+            placeholder="Bakı üzrə 24 saat, regionlara 1-3 iş günü..." />
+        </div>
+      </div>
+
+      {/* Sosial şəbəkələr (geniş) */}
+      <div className={card}>
+        <h3 className={cardTitle}><Share2 className="h-4 w-4 text-emerald-600" /> Sosial Şəbəkələr</h3>
+        <div className={fieldGrid}>
+          {(["facebook", "instagram", "twitter", "youtube", "tiktok", "whatsapp"] as const).map((net) => (
+            <Input key={net} label={net[0].toUpperCase() + net.slice(1)} value={cfg.socialLinks?.[net] || ""}
+              placeholder={`https://${net}.com/...`} onChange={(v) => nest("socialLinks", { [net]: v })} />
+          ))}
+        </div>
+        <p className="mt-3 text-[11px] text-slate-400">Doldurulan linklər footer-dəki sosial bölmədə görünür. Üst hissədəki tək sahələr (Instagram, Facebook və s.) ilə birlikdə işləyir.</p>
+      </div>
+
+      {/* Analitika & chat */}
+      <div className={card}>
+        <h3 className={cardTitle}><Monitor className="h-4 w-4 text-emerald-600" /> Analitika & Canlı Dəstək</h3>
+        <div className="space-y-4">
+          <div className={fieldGrid}>
+            <Input label="Facebook Pixel ID" value={cfg.facebookPixelId || ""} placeholder="123456789012345"
+              onChange={(v) => set({ facebookPixelId: v })} />
+            <Input label="Google Tag Manager ID" value={cfg.gtmId || cfg.googleTagManagerId || ""} placeholder="GTM-XXXXXX"
+              onChange={(v) => set({ gtmId: v })} />
+          </div>
+          <Textarea label="Canlı dəstək skripti" value={cfg.liveChatScript || ""} rows={5}
+            onChange={(e) => set({ liveChatScript: e.target.value })}
+            placeholder={'<script type="text/javascript">\n// Tawk.to, Intercom, Crisp və s. kodu\n</script>'} />
+          <p className="text-[11px] text-slate-400">Skript storefront-a avtomatik inyeksiya olunur. Yalnız etibarlı mənbələrdən kod yapışdırın.</p>
+        </div>
+      </div>
+
+      <motion.div
+        initial={{ y: 20, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-100 bg-white/90 px-4 py-3 shadow-sm"
+      >
+        <div className="flex items-center gap-2 text-xs text-slate-500">
+          <ToggleLeft className="h-4 w-4 text-emerald-500" />
+          <span>Bu ayarlar storefront-a dərhal tətbiq olunur.</span>
+        </div>
+        <Button onClick={onSave} variant="primary" disabled={isSaving || !hasUnsavedChanges}>
+          <Save className="h-4 w-4" />
+          {isSaving ? "Yadda saxlanılır…" : "Dəyişiklikləri yadda saxla"}
+        </Button>
+      </motion.div>
     </div>
   );
 };
@@ -2924,6 +2858,12 @@ const settingsTabs: SettingTab[] = [
     label: "Storefront",
     icon: Grid,
     component: StorefrontDisplaySettings,
+  },
+  {
+    id: "storefront-features",
+    label: "Təkmil funksiyalar",
+    icon: ToggleLeft,
+    component: StorefrontFeaturesSettings,
   },
   {
     id: "navigation-menu",
@@ -2982,8 +2922,28 @@ export default function AdminSettingsPage() {
 
   const [activeTab, setActiveTab] = useState<string>("general");
   const [isSaving, setIsSaving] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [search, setSearch] = useState("");
+  const [settingsLoading, setSettingsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const [loadKey, setLoadKey] = useState(0);
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+  const saveLock = useRef(false);
+  const { user: adminUser } = useAdminAuth();
+  const canEditStore = ["ADMIN", "SUPERADMIN"].includes(adminUser?.role ?? "");
+  const filteredTabs = settingsTabs.filter(tab => `${tab.label} ${tab.id}`.toLocaleLowerCase('az').includes(search.toLocaleLowerCase('az')));
+  useEffect(() => {
+    const controller = new AbortController();
+    setSettingsLoading(true); setLoadError("");
+    adminFetch<{ settings: Partial<StorefrontConfig> }>("/api/admin/settings", { signal: controller.signal, cache: "no-store" })
+      .then(data => { if (!controller.signal.aborted) updateStorefrontConfig(data.settings); })
+      .catch(error => { if (!controller.signal.aborted) setLoadError(error.message || "Ayarlar yüklənmədi"); })
+      .finally(() => { if (!controller.signal.aborted) setSettingsLoading(false); });
+    return () => controller.abort();
+  }, [loadKey, updateStorefrontConfig]);
 
   // Tam default dəyərlər (orijinaldakı kimi)
   const defaultStorefrontConfig = useMemo<
@@ -3000,16 +2960,15 @@ export default function AdminSettingsPage() {
         currency: "AZN",
         locale: "az-AZ",
         vatRate: 0.18,
-        contactEmail: "info@organikgedebey.az",
+        contactEmail: "info@yaylaq.az",
         contactPhone: "",
         shippingFee: 0,
-        primaryColor: "#16a34a",
-        secondaryColor: "#10b981",
-        logoUrl: "/organik_gedebey_logo.jpeg",
-        siteTitle: "Organik Gədəbəy",
+        ...defaultStorefrontPalette,
+        logoUrl: "/yaylaq-mark.jpg",
+        siteTitle: "Yaylaq",
         siteDescription: "Təbii kənd məhsulları",
-        fontFamily: "inter",
-        headingFont: "inter",
+        fontFamily: "system",
+        headingFont: "editorial",
         containerWidth: "default",
         spacingSize: "medium",
         enablePageTransitions: true,
@@ -3024,25 +2983,21 @@ export default function AdminSettingsPage() {
         heroButtonLink: "/products",
         heroImageUrl: "",
         topBannerText:
-          "🚀 30 AZN-dən yuxarı sifarişə PULSUZ çatdırılma!",
+          freeDeliveryPromotion,
         topBannerEnabled: true,
-        stats: [
-          { value: "1000+", label: "Məhsul", icon: "📦" },
-          { value: "5000+", label: "Müştəri", icon: "👥" },
-          { value: "99%", label: "Məmnuniyyət", icon: "⭐" },
-        ],
+        stats: [],
         footerCopyright:
-          "© 2024 Organik Gədəbəy. Bütün hüquqlar qorunur.",
+          "© 2024 Yaylaq. Bütün hüquqlar qorunur.",
         footerAboutText:
           "Təbiətin əvəzsiz nemətləri bir klik uzağınızda. 100% organik və təzə məhsullar.",
         headerBanners: [
           {
-            text: "🚀 30 AZN-dən yuxarı sifarişə PULSUZ çatdırılma!",
+            text: freeDeliveryPromotion,
             color: "from-emerald-600 to-teal-600",
             link: "",
           },
           {
-            text: "🎁 İlk sifarişə 10% endirim! Kupon: XOSGELDIN10",
+            text: introductoryPromotion,
             color: "from-orange-500 to-red-500",
             link: "",
           },
@@ -3161,6 +3116,47 @@ export default function AdminSettingsPage() {
         showAnnouncementBanner: false,
         announcementText: "",
         announcementColor: "#f59e0b",
+        // Təkmil funksiyalar
+        enableWishlist: true,
+        enableReviews: true,
+        enableWhatsappButton: true,
+        enableLowStockBadge: true,
+        enableVatOnPrices: false,
+        productCardConfig: {
+          layout: "grid",
+          showRating: true,
+          showDiscountBadge: true,
+          showStockIndicator: true,
+          showAddToCartButton: true,
+          cardStyle: "default",
+        },
+        backToTop: { enabled: true, showAfter: 300 },
+        cookieConsent: {
+          enabled: true,
+          message: "Sayt təcrübənizi yaxşılaşdırmaq üçün çərəzlərdən istifadə edirik.",
+          policyLink: "/cookies",
+        },
+        stockIndicator: { enabled: true, type: "bar", threshold: 10 },
+        socialSharing: { enabled: true, platforms: [] },
+        minimumOrderAmount: { enabled: false, amount: 20, message: "" },
+        recentlyViewed: { enabled: true, maxItems: 4 },
+        businessHours: { open: "09:00", close: "21:00", label: "Hər gün" },
+        contactAddress: "",
+        mapUrl: "",
+        deliveryInfo: "",
+        socialLinks: {},
+        facebookPixelId: "",
+        liveChatScript: "",
+        // Hesabat & Büdcə (daily report)
+        dailyReport: {
+          budgetPercent: 20,
+          marginTarget: 30,
+          idleDays: 30,
+          monthlySalesTarget: 0,
+          expenseRatioLimit: 40,
+          marginFloor: 20,
+          spoilageLimit: 5,
+        },
       },
     [storefrontConfig]
   );
@@ -3180,29 +3176,24 @@ export default function AdminSettingsPage() {
   const [localUIState, setLocalUIState] = useState(defaultUIState);
 
   useEffect(() => {
-    setLocalStorefrontConfig(defaultStorefrontConfig);
-    setLocalUIState(defaultUIState);
-    setHasUnsavedChanges(false);
-  }, [defaultStorefrontConfig, defaultUIState]);
+    if (!hasUnsavedChanges) {
+      setLocalStorefrontConfig(defaultStorefrontConfig);
+      setLocalUIState(defaultUIState);
+    }
+  }, [defaultStorefrontConfig, defaultUIState, hasUnsavedChanges]);
 
   const updateLocalStorefrontConfig = useCallback(
     (value: React.SetStateAction<typeof localStorefrontConfig>) => {
-      setLocalStorefrontConfig((prev) => {
-        const next = typeof value === "function" ? value(prev) : value;
-        setHasUnsavedChanges(true);
-        return next;
-      });
+      setHasUnsavedChanges(true);
+      setLocalStorefrontConfig(value);
     },
     []
   );
 
   const updateLocalUIState = useCallback(
     (value: React.SetStateAction<AdminUIState>) => {
-      setLocalUIState((prev) => {
-        const next = typeof value === "function" ? value(prev) : value;
-        setHasUnsavedChanges(true);
-        return next;
-      });
+      setHasUnsavedChanges(true);
+      setLocalUIState(value);
     },
     []
   );
@@ -3219,37 +3210,83 @@ export default function AdminSettingsPage() {
   }, [hasUnsavedChanges]);
 
   const handleSave = useCallback(async () => {
+    if (saveLock.current || settingsLoading || loadError) return;
+    saveLock.current = true;
     setIsSaving(true);
+    setSaveError("");
     setSaveSuccess(false);
     try {
-      const response = await fetch("/api/admin/settings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(localStorefrontConfig),
-      });
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(
-          errorData.error || `Failed to save settings (${response.status})`
-        );
+      const changes = settingChanges(defaultStorefrontConfig, localStorefrontConfig);
+      if (changes.length && !canEditStore) throw new Error("Mağaza ayarlarını yalnız admin dəyişə bilər");
+      if (changes.length) {
+        const check = settingsPatchSchema.safeParse(Object.fromEntries(changes.map(change => [change.key, change.after ?? null])));
+        if (!check.success) throw new Error(check.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join(' · '));
+        const response = await adminRequest("/api/admin/settings", {
+          method: "POST",
+          body: Object.fromEntries(changes.map(change => [change.key, change.after ?? null])),
+        });
+        if (!response.ok) {
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(errorData.error || `Ayarlar saxlanmadı (${response.status})`);
+        }
       }
       updateStorefrontConfig(localStorefrontConfig);
       setAdminUIState(localUIState);
     } catch (error) {
-      console.error("Failed to save settings:", error);
-      alert(
-        `Tənzimləmələr yadda saxlanılmadı: ${
-          error instanceof Error ? error.message : "Xəta baş verdi"
-        }`
-      );
+      console.error("Failed to save settings:", error); // Client-side error, acceptable
+      setSaveError(error instanceof Error ? error.message : "Ayarlar saxlanmadı");
       setIsSaving(false);
+      saveLock.current = false;
       return;
     }
     setIsSaving(false);
+    saveLock.current = false;
     setSaveSuccess(true);
+    setReviewOpen(false);
+    setSavedAt(new Date().toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit' }));
     setHasUnsavedChanges(false);
-    setTimeout(() => setSaveSuccess(false), 2000);
-  }, [localStorefrontConfig, localUIState, updateStorefrontConfig, setAdminUIState]);
+  }, [localStorefrontConfig, localUIState, updateStorefrontConfig, setAdminUIState, settingsLoading, loadError, defaultStorefrontConfig, canEditStore]);
+
+  const maintenanceActive = defaultStorefrontConfig.maintenanceMode === true;
+
+  async function changeStorefrontAvailability() {
+    if (saveLock.current || settingsLoading || loadError || !canEditStore) return;
+    const next = !maintenanceActive;
+    if (!window.confirm(next ? 'Mağazanı ziyarətçilər üçün bağlamaq istəyirsiniz?' : 'Mağazanı ziyarətçilər üçün yenidən açmaq istəyirsiniz?')) return;
+    saveLock.current = true;
+    setIsSaving(true);
+    setSaveError('');
+    try {
+      await adminFetch('/api/admin/settings', {
+        method: 'POST',
+        headers: { 'x-settings-intent': 'storefront-availability' },
+        body: { maintenanceMode: next },
+      });
+      updateStorefrontConfig({ maintenanceMode: next });
+      setLocalStorefrontConfig(current => ({ ...current, maintenanceMode: next }));
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Mağazanın vəziyyəti dəyişmədi.');
+    } finally {
+      saveLock.current = false;
+      setIsSaving(false);
+    }
+  }
+
+  const changedCount = settingChanges(defaultStorefrontConfig, localStorefrontConfig).length + settingChanges(defaultUIState, localUIState).length;
+  useEffect(() => {
+    if (hasUnsavedChanges && changedCount === 0) setHasUnsavedChanges(false);
+    if (reviewOpen && !hasUnsavedChanges) setReviewOpen(false);
+  }, [changedCount, hasUnsavedChanges, reviewOpen]);
+  useEffect(() => {
+    const keyboardSave = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        if (hasUnsavedChanges && !isSaving && !settingsLoading && !loadError) setReviewOpen(true);
+      }
+    };
+    window.addEventListener('keydown', keyboardSave);
+    return () => window.removeEventListener('keydown', keyboardSave);
+  }, [hasUnsavedChanges, isSaving, settingsLoading, loadError]);
 
   const ActiveComponent = useMemo(() => {
     const tab = settingsTabs.find((t) => t.id === activeTab);
@@ -3277,14 +3314,69 @@ export default function AdminSettingsPage() {
     hasUnsavedChanges,
   ]);
 
+  const pendingStoreChanges = settingChanges(defaultStorefrontConfig, localStorefrontConfig);
+  const readinessCheck = pendingStoreChanges.length ? settingsPatchSchema.safeParse(Object.fromEntries(pendingStoreChanges.map(change => [change.key, change.after ?? null]))) : null;
+  const readinessIssues = readinessCheck && !readinessCheck.success ? readinessCheck.error.issues.map(issue => ({ field: issue.path.map(String).join('.'), message: issue.message })) : [];
+
   return (
     <div className="relative min-h-screen">
-      <h1 className="mb-6 flex items-center gap-3 border-b border-slate-200 pb-3 text-2xl font-extrabold text-slate-800 md:text-3xl">
-        <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500 to-lime-500 text-white shadow-lg shadow-emerald-400/60">
-          <Settings className="h-5 w-5" />
-        </span>
-        <span>Admin Tənzimləmələri</span>
-      </h1>
+      <PendingChangesGuard dirty={hasUnsavedChanges} onDiscard={() => { setLocalStorefrontConfig(defaultStorefrontConfig); setLocalUIState(defaultUIState); setHasUnsavedChanges(false); }} />
+      <header className="mb-6 flex flex-wrap items-end justify-between gap-5 rounded-3xl border border-emerald-100 bg-gradient-to-br from-[#f3f8eb] via-white to-[#faf5e8] p-6 md:p-8">
+        <div><span className="text-[10px] font-bold tracking-[.16em] text-[#9a8759]">MAĞAZANIZ SİZİN QAYDALARINIZLA</span><h1 className="mt-3 text-2xl font-extrabold tracking-tight text-[#355339] md:text-3xl">Ayarlar mərkəzi</h1><p className="mt-3 text-xs leading-6 text-slate-500">Görünüş, məzmun və idarəetmə seçimləri bir yerdə.</p><div className="mt-4 flex flex-wrap gap-2 text-[10px]"><span className="rounded-full border border-emerald-100 bg-ui-surface px-3 py-1.5 text-emerald-700">{settingsTabs.length} ayar bölməsi</span><span className="rounded-full border border-ui-line bg-ui-surface px-3 py-1.5 text-slate-500">{hasUnsavedChanges ? '● Dəyişikliklər gözləyir' : savedAt ? `Son yadda saxlama: ${savedAt}` : 'Bütün ayarlarınız bir yerdə'}</span></div></div>
+        <div className="flex flex-wrap gap-2">
+          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-ui-sm border border-ui-line bg-ui-surface px-4 text-xs font-semibold text-ui-muted" title="Ayarları JSON faylı kimi yüklə">
+            <Download size={16}/>Import
+            <input type="file" accept="application/json,.json" className="hidden" onChange={async (event) => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              if (!file) return;
+              try {
+                const parsed = JSON.parse(await file.text());
+                const candidate = parsed?.settings && typeof parsed.settings === 'object' ? parsed.settings : parsed;
+                if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) throw new Error('Fayl formatı düzgün deyil');
+                const merged = { ...defaultStorefrontConfig, ...candidate, maintenanceMode: defaultStorefrontConfig.maintenanceMode };
+                const check = settingsPatchSchema.safeParse(Object.fromEntries(settingChanges(defaultStorefrontConfig, merged).map(c => [c.key, c.after ?? null])));
+                if (!check.success) throw new Error(check.error.issues[0]?.message || 'Ayarlar yoxlamadan keçmədi');
+                setLocalStorefrontConfig(merged);
+                setHasUnsavedChanges(true);
+                setSaveError('');
+              } catch (error) {
+                setSaveError(error instanceof Error ? error.message : 'Fayl oxunmadı');
+              }
+            }} />
+          </label>
+          <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-ui-sm border border-ui-line bg-ui-surface px-4 text-xs font-semibold text-ui-muted" title="Bütün ayarları JSON kimi yüklə"
+            onClick={() => {
+              const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), settings: localStorefrontConfig }, null, 2)], { type: 'application/json' });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement('a');
+              link.href = url; link.download = `yaylaq-ayarlar-${new Date().toISOString().slice(0, 10)}.json`; link.click();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }}>
+            <Upload size={16}/>Export
+          </button>
+          <Link href="/" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-ui-sm border border-ui-line bg-ui-surface px-4 text-xs font-semibold text-ui-muted"><Monitor size={16}/>Mağazaya bax</Link><Button onClick={handleSave} disabled={isSaving || settingsLoading || !!loadError || !hasUnsavedChanges}><Save size={16}/>{isSaving ? 'Saxlanılır…' : 'Dəyişiklikləri saxla'}</Button>
+        </div>
+      </header>
+      <SettingsQuickAccess title={localStorefrontConfig.siteTitle} color={localStorefrontConfig.primaryColor} onSelect={tab => { setActiveTab(tab); setSearch(''); }} />
+      {!settingsLoading && !loadError && (maintenanceActive || activeTab === 'system-advanced') && (
+        <section className="ui-panel mb-5 flex flex-wrap items-center justify-between gap-3 p-4" aria-label="Mağazanın vəziyyəti">
+          <p className="text-sm font-semibold">{maintenanceActive ? 'Mağaza ziyarətçilər üçün bağlıdır' : 'Mağaza ziyarətçilər üçün açıqdır'}</p>
+          {canEditStore && <Button variant={maintenanceActive ? 'primary' : 'danger'} disabled={isSaving} onClick={() => void changeStorefrontAvailability()}>
+            {maintenanceActive ? 'Mağazanı aç' : 'Texniki baxışı başlat'}
+          </Button>}
+        </section>
+      )}
+      {!settingsLoading && !loadError && <SettingsReadiness changes={changedCount} editable={canEditStore} issues={readinessIssues} />}
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <span className="settings-shortcut-note"><kbd>Ctrl / ⌘</kbd><kbd>S</kbd> Dəyişiklikləri nəzərdən keçirin</span>
+        <button type="button" onClick={() => setReviewOpen(true)} disabled={!hasUnsavedChanges || isSaving || settingsLoading || !!loadError} className="inline-flex min-h-11 items-center gap-2 rounded-ui-sm border border-emerald-200 bg-ui-surface px-4 text-xs font-semibold text-emerald-700 disabled:opacity-40"><Eye size={16}/>Dəyişikliklərə bax {changedCount > 0 && <span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px]">{changedCount}</span>}</button>
+      </div>
+      {reviewOpen && <SettingsReview baseline={defaultStorefrontConfig} draft={localStorefrontConfig} baselineUI={defaultUIState} draftUI={localUIState} pending={isSaving} error={saveError} onClose={() => setReviewOpen(false)} onSave={handleSave} />}
+      {!canEditStore && adminUser && <div role="status" className="mb-5 rounded-ui-sm border border-ui-line bg-ui-tint p-4 text-xs leading-6 text-slate-500">Bu hesab mağaza ayarlarına yalnız baxa bilər. Şəxsi şifrənizi təhlükəsizlik bölməsindən yeniləyə bilərsiniz.</div>}
+      {loadError && <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">{loadError}<button onClick={() => setLoadKey(key => key + 1)} className="min-h-11 font-bold underline">Yenidən yüklə</button></div>}
+      {saveError && <div role="alert" className="mb-5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-800">{saveError}</div>}
+      {hasUnsavedChanges && <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-100 bg-amber-50/70 p-4 text-xs text-amber-800"><span>Dəyişikliklər yalnız yadda saxladıqdan sonra tətbiq olunur.</span><button type="button" disabled={isSaving} onClick={() => { setLocalStorefrontConfig(defaultStorefrontConfig); setLocalUIState(defaultUIState); setHasUnsavedChanges(false); setSaveError(""); setSaveSuccess(false); }} className="min-h-11 font-bold underline">Dəyişiklikləri geri al</button></div>}
 
       <AnimatePresence>
         {(isSaving || saveSuccess) && (
@@ -3292,7 +3384,8 @@ export default function AdminSettingsPage() {
             initial={{ opacity: 0, y: -20, x: 10 }}
             animate={{ opacity: 1, y: 0, x: 0 }}
             exit={{ opacity: 0, y: -15, x: 10 }}
-            className={`fixed right-4 top-4 z-50 flex items-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold text-white shadow-2xl ${
+            role="status"
+            className={`mb-5 flex right-4 top-4 z-50 flex items-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold text-white shadow-2xl ${
               isSaving ? "bg-blue-500" : "bg-emerald-600"
             }`}
           >
@@ -3313,7 +3406,7 @@ export default function AdminSettingsPage() {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[15rem_1fr]">
         <motion.nav
-          className="h-fit rounded-2xl border border-slate-100 bg-white/95 p-4 shadow-xl shadow-slate-200/60 lg:sticky lg:top-24"
+          className="h-fit rounded-2xl border border-ui-line bg-white/95 p-4 shadow-xl shadow-slate-200/60 lg:sticky lg:top-24"
           initial={{ opacity: 0, x: -16 }}
           animate={{ opacity: 1, x: 0 }}
           transition={{ duration: 0.25 }}
@@ -3321,14 +3414,16 @@ export default function AdminSettingsPage() {
           <h3 className="mb-3 text-xs font-bold uppercase tracking-[0.12em] text-slate-500">
             Parametrlər
           </h3>
-          <div className="space-y-2">
-            {settingsTabs.map((tab) => {
+          <label className="mb-4 flex items-center gap-2 rounded-ui-sm border border-ui-line bg-ui-tint px-3 text-slate-400"><Search size={16}/><input type="search" value={search} onChange={event => setSearch(event.target.value)} aria-label="Ayar bölməsi axtar" placeholder="Ayar axtar…" className="min-h-11 min-w-0 w-full bg-transparent text-xs outline-none" /></label>
+          <div className="flex gap-2 overflow-x-auto pb-2 lg:block lg:space-y-2">
+            {filteredTabs.map((tab) => {
               const isActive = activeTab === tab.id;
               return (
                 <motion.button
                   key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-200 ${
+                  aria-current={isActive ? "page" : undefined}
+                  onClick={() => { setActiveTab(tab.id); setSearch(""); setSaveSuccess(false); }}
+                  className={`relative flex shrink-0 w-auto whitespace-nowrap lg:w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-200 ${
                     isActive
                       ? "bg-emerald-500 text-white shadow-lg shadow-emerald-500/30"
                       : "text-slate-700 hover:bg-slate-50 hover:text-emerald-700"
@@ -3353,6 +3448,7 @@ export default function AdminSettingsPage() {
               );
             })}
           </div>
+          {!filteredTabs.length && <p className="text-xs text-slate-400">Uyğun ayar bölməsi tapılmadı.</p>}
           {hasUnsavedChanges && (
             <div className="mt-4 rounded-2xl border border-amber-100 bg-amber-50/90 px-3 py-2 text-[0.75rem] text-amber-800">
               ● Yadda saxlanmamış dəyişikliklər mövcuddur.
@@ -3360,7 +3456,7 @@ export default function AdminSettingsPage() {
           )}
         </motion.nav>
 
-        <div className="min-h-[37.5rem] rounded-2xl border border-slate-100 bg-white/95 p-4 shadow-xl shadow-slate-200/60 md:p-6">
+        <div className="min-h-[37.5rem] rounded-2xl border border-ui-line bg-white/95 p-4 shadow-xl shadow-slate-200/60 md:p-6">
           <AnimatePresence mode="wait">
             <motion.div
               key={activeTab}
@@ -3369,7 +3465,7 @@ export default function AdminSettingsPage() {
               exit={{ opacity: 0, y: -10 }}
               transition={{ duration: 0.2 }}
             >
-              {ActiveComponent}
+              <fieldset disabled={isSaving || settingsLoading || !!loadError || (!canEditStore && !["security-data", "user-preferences"].includes(activeTab))} className="min-w-0 disabled:opacity-60">{settingsLoading ? <div role="status" className="flex min-h-60 items-center justify-center gap-3 text-sm text-slate-400"><RefreshCw size={20} className="animate-spin"/>Ayarlar yüklənir…</div> : ActiveComponent}</fieldset>
             </motion.div>
           </AnimatePresence>
         </div>

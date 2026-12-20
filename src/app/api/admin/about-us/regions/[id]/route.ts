@@ -5,6 +5,8 @@ import { aboutUsRegions } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { requireAdminAuth, AuthError } from '@/lib/auth';
+import { logger } from '@/lib/logger';
+import { revalidateTag } from 'next/cache';
 
 const regionUpdateSchema = z.object({
   name: z.string().min(1).optional(),
@@ -14,10 +16,10 @@ const regionUpdateSchema = z.object({
   displayOrder: z.number().int().optional(),
   isActive: z.boolean().optional(),
 });
-
+ 
 export async function PUT(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     await requireAdminAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
@@ -30,13 +32,14 @@ export async function PUT(
         ...parsed,
         updatedAt: new Date(),
       })
-      .where(eq(aboutUsRegions.id, params.id))
+      .where(eq(aboutUsRegions.id, (await params).id))
       .returning();
 
     if (!updated) {
       return NextResponse.json({ error: 'Region tapılmadı' }, { status: 404 });
     }
 
+    revalidateTag('regions', { expire: 0 });
     return NextResponse.json(updated);
   } catch (error) {
     if (error instanceof AuthError) {
@@ -45,24 +48,25 @@ export async function PUT(
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: 'Validasiya xətası', details: error.issues }, { status: 400 });
     }
-    console.error('PUT /admin/about-us/regions/[id] error:', error);
+    logger.error('PUT /admin/about-us/regions/[id] error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     await requireAdminAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
-    await db.delete(aboutUsRegions).where(eq(aboutUsRegions.id, params.id));
+    await db.delete(aboutUsRegions).where(eq(aboutUsRegions.id, (await params).id));
+    revalidateTag('regions', { expire: 0 });
     return NextResponse.json({ success: true });
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('DELETE /admin/about-us/regions/[id] error:', error);
+    logger.error('DELETE /admin/about-us/regions/[id] error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }

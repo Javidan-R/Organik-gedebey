@@ -1,196 +1,79 @@
+'use client';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
-import { useCallback } from 'react';
 
 export interface CartItem {
+  id: string;
   productId: string;
+  variantId?: string | null;
   quantity: number;
   name: string;
   price: number;
   image: string;
 }
- 
-export interface Cart {
-  items: CartItem[];
-  total: number;
-  itemCount: number;
-}
+export interface Cart { items: CartItem[]; total: number; itemCount: number }
+type LineSelection = { productId: string; variantId?: string; itemId?: string };
 
-/**
- * Optimistic cart operations hook
- * Provides instant UI feedback for cart actions
- */
+/** Server cart adapter. The item UUID identifies a line, including its variant. */
 export function useOptimisticCart() {
   const queryClient = useQueryClient();
-
-  // Fetch cart data
+  const key = ['cart'];
   const { data: cart, isLoading, error } = useQuery({
-    queryKey: ['cart'],
-    queryFn: async () => {
-      const response = await fetch('/api/cart');
-      if (!response.ok) throw new Error('Failed to fetch cart');
-      return response.json() as Promise<Cart>;
+    queryKey: key,
+    queryFn: async ({ signal }) => {
+      const response = await fetch('/api/cart', { signal, cache: 'no-store' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Səbət yüklənmədi');
+      return data as Cart;
     },
   });
-
-  // Add item to cart with optimistic update
-  const addToCart = useMutation({
-    mutationFn: async ({ productId, quantity }: { productId: string; quantity: number }) => {
-      const response = await fetch('/api/cart', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ productId, quantity }),
+  const lineId = (selection: LineSelection) => {
+    if (selection.itemId) return selection.itemId;
+    const matches = (queryClient.getQueryData<Cart>(key)?.items ?? []).filter(i =>
+      i.productId === selection.productId && (!selection.variantId || i.variantId === selection.variantId));
+    if (matches.length !== 1) throw new Error('Səbət bəndi və variantı dəqiq seçilməlidir');
+    return matches[0].id;
+  };
+  const mutation = useMutation({
+    mutationKey: key,
+    scope: { id: 'server-cart' },
+    mutationFn: async (action: { method: string; id?: string; body?: unknown }) => {
+      const response = await fetch(`/api/cart${action.id ? `?itemId=${encodeURIComponent(action.id)}` : ''}`, {
+        method: action.method, headers: { 'Content-Type': 'application/json' },
+        body: action.body ? JSON.stringify(action.body) : undefined,
       });
-      if (!response.ok) throw new Error('Failed to add to cart');
-      return response.json();
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Səbət yenilənmədi');
+      return data;
     },
-    onMutate: async ({ productId, quantity }) => {
-      await queryClient.cancelQueries({ queryKey: ['cart'] });
-      const previousCart = queryClient.getQueryData<Cart>(['cart']);
-
-      queryClient.setQueryData<Cart>(['cart'], (old) => {
-        if (!old) return old;
-        const existingItem = old.items.find((item) => item.productId === productId);
-        const newItems = existingItem
-          ? old.items.map((item) =>
-              item.productId === productId
-                ? { ...item, quantity: item.quantity + quantity }
-                : item
-            )
-          : [...old.items, { productId, quantity, name: '', price: 0, image: '' }];
-
-        const total = newItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
-        const itemCount = newItems.reduce((sum, item) => sum + item.quantity, 0);
-
-        return { items: newItems, total, itemCount };
-      });
-
-      return { previousCart };
-    },
-    onError: (error, variables, context) => {
-      if (context?.previousCart) {
-        queryClient.setQueryData(['cart'], context.previousCart);
+    onMutate: async action => {
+      await queryClient.cancelQueries({ queryKey: key });
+      const previous = queryClient.getQueryData<Cart>(key);
+      if (previous && action.method !== 'POST') {
+        const quantity = (action.body as { quantity?: number } | undefined)?.quantity;
+        const items = action.method === 'DELETE'
+          ? previous.items.filter(i => action.id && i.id !== action.id)
+          : previous.items.map(i => i.id === action.id ? { ...i, quantity: quantity! } : i);
+        queryClient.setQueryData<Cart>(key, { items, total: items.reduce((s, i) => s + Math.round(i.price * 100) * i.quantity, 0) / 100,
+          itemCount: items.reduce((s, i) => s + i.quantity, 0) });
       }
+      return { previous };
     },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ['cart'] });
+    onError: (_error, _action, context) => {
+      if (context?.previous) queryClient.setQueryData(key, context.previous);
     },
+    onSettled: () => { queryClient.invalidateQueries({ queryKey: key }); },
   });
-
-  // Update item quantity with optimistic update
-  const updateQuantity = useMutation({
-    mutationFn: async ({ productId, quantity }: { productId: string; quantity: number }) => {
-      const response = await fetch(`/api/cart/${productId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ quantity }),
-      });
-      if (!response.ok) throw new Error('Failed to update quantity');
-      return response.json();
+  return { cart, isLoading, error: mutation.error ?? error,
+    addToCart: (body: LineSelection & { quantity: number }) => mutation.mutate({ method: 'POST', body }),
+    updateQuantity: (selection: LineSelection & { quantity: number }) => {
+      if (!Number.isInteger(selection.quantity) || selection.quantity < 1 || selection.quantity > 100) throw new Error('Miqdar düzgün deyil');
+      mutation.mutate({ method: 'PATCH', id: lineId(selection), body: { quantity: selection.quantity } });
     },
-    onMutate: async ({ productId, quantity }) => {
-      await queryClient.cancelQueries({ queryKey: ['cart'] });
-      const previousCart = queryClient.getQueryData<Cart>(['cart']);
-
-      queryClient.setQueryData<Cart>(['cart'], (old) => {
-        if (!old) return old;
-        const newItems = old.items.map((item) =>
-          item.productId === productId ? { ...item, quantity } : item
-        ).filter((item) => item.quantity > 0);
-
-        const total = newItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
-        const itemCount = newItems.reduce((sum, item) => sum + item.quantity, 0);
-
-        return { items: newItems, total, itemCount };
-      });
-
-      return { previousCart };
-    },
-    onError: (error, variables, context) => {
-      if (context?.previousCart) {
-        queryClient.setQueryData(['cart'], context.previousCart);
-      }
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ['cart'] });
-    },
-  });
-
-  // Remove item from cart with optimistic update
-  const removeFromCart = useMutation({
-    mutationFn: async (productId: string) => {
-      const response = await fetch(`/api/cart/${productId}`, {
-        method: 'DELETE',
-      });
-      if (!response.ok) throw new Error('Failed to remove from cart');
-      return response.json();
-    },
-    onMutate: async (productId) => {
-      await queryClient.cancelQueries({ queryKey: ['cart'] });
-      const previousCart = queryClient.getQueryData<Cart>(['cart']);
-
-      queryClient.setQueryData<Cart>(['cart'], (old) => {
-        if (!old) return old;
-        const newItems = old.items.filter((item) => item.productId !== productId);
-        const total = newItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
-        const itemCount = newItems.reduce((sum, item) => sum + item.quantity, 0);
-
-        return { items: newItems, total, itemCount };
-      });
-
-      return { previousCart };
-    },
-    onError: (error, variables, context) => {
-      if (context?.previousCart) {
-        queryClient.setQueryData(['cart'], context.previousCart);
-      }
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ['cart'] });
-    },
-  });
-
-  // Clear cart with optimistic update
-  const clearCart = useMutation({
-    mutationFn: async () => {
-      const response = await fetch('/api/cart', {
-        method: 'DELETE',
-      });
-      if (!response.ok) throw new Error('Failed to clear cart');
-      return response.json();
-    },
-    onMutate: async () => {
-      await queryClient.cancelQueries({ queryKey: ['cart'] });
-      const previousCart = queryClient.getQueryData<Cart>(['cart']);
-
-      queryClient.setQueryData<Cart>(['cart'], () => ({
-        items: [],
-        total: 0,
-        itemCount: 0,
-      }));
-
-      return { previousCart };
-    },
-    onError: (error, variables, context) => {
-      if (context?.previousCart) {
-        queryClient.setQueryData(['cart'], context.previousCart);
-      }
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ['cart'] });
-    },
-  });
-
-  return {
-    cart,
-    isLoading,
-    error,
-    addToCart: addToCart.mutate,
-    updateQuantity: updateQuantity.mutate,
-    removeFromCart: removeFromCart.mutate,
-    clearCart: clearCart.mutate,
-    isAdding: addToCart.isPending,
-    isUpdating: updateQuantity.isPending,
-    isRemoving: removeFromCart.isPending,
-    isClearing: clearCart.isPending,
+    removeFromCart: (selection: string | LineSelection) => mutation.mutate({ method: 'DELETE', id: lineId(typeof selection === 'string' ? { productId: selection } : selection) }),
+    clearCart: () => mutation.mutate({ method: 'DELETE' }),
+    isAdding: mutation.isPending && mutation.variables?.method === 'POST',
+    isUpdating: mutation.isPending && mutation.variables?.method === 'PATCH',
+    isRemoving: mutation.isPending && mutation.variables?.method === 'DELETE' && Boolean(mutation.variables.id),
+    isClearing: mutation.isPending && mutation.variables?.method === 'DELETE' && !mutation.variables.id,
   };
 }

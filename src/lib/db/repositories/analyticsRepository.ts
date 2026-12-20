@@ -4,7 +4,9 @@
 // snapshot tables defined in src/lib/db/schema/analytics.ts
 // ============================================================
 
-import { db } from '@/lib/db';
+import { db, type Transaction } from '@/lib/db';
+import { SALES_STATUSES, businessDayRange } from '@/lib/commerce/reporting';
+type SnapshotDatabase = typeof db | Transaction;
 import {
   orders,
   orderItems,
@@ -20,22 +22,8 @@ import { and, eq, gte, lt, sql, inArray } from 'drizzle-orm';
 import { categoryDailyStats, dailySnapshots, hourlySalesStats, productDailyStats } from '../schema/analytics';
 
 // Statuslar ki, "gəlir" hesabına daxil edilir — ləğv/refund xaric.
-const REVENUE_STATUSES = [
-  'PENDING',
-  'CONFIRMED',
-  'PREPARING',
-  'READY_FOR_DELIVERY',
-  'OUT_FOR_DELIVERY',
-  'DELIVERED',
-] as const;
-
-function dayRange(dateStr: string) {
-  const start = new Date(dateStr);
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 1);
-  return { start, end };
-}
+const REVENUE_STATUSES = SALES_STATUSES;
+const dayRange = businessDayRange;
 
 /**
  * Bir günün BÜTÜN snapshot cədvəllərini yenidən hesablayır və upsert edir.
@@ -43,84 +31,78 @@ function dayRange(dateStr: string) {
  */
 export async function recomputeDaySnapshot(dateStr: string) {
   const { start, end } = dayRange(dateStr);
-
-  const [dailyRow] = await computeDailyAggregate(start, end);
-  await upsertDailySnapshot(dateStr, dailyRow);
-
-  const productRows = await computeProductAggregate(start, end);
-  await upsertProductDailyStats(dateStr, productRows);
-
-  const categoryRows = await computeCategoryAggregate(start, end);
-  await upsertCategoryDailyStats(dateStr, categoryRows);
-
-  const hourlyRows = await computeHourlyAggregate(start, end);
-  await upsertHourlySalesStats(dateStr, hourlyRows);
-
-  return { dateStr, orders: dailyRow?.ordersTotal ?? 0 };
+  return db.transaction(async tx => {
+    // Serialize recomputation of the same calendar day across server instances.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`analytics:${dateStr}`}, 0))`);
+    const [[dailyRow], productRows, categoryRows, hourlyRows] = await Promise.all([
+      computeDailyAggregate(start, end, tx), computeProductAggregate(start, end, tx),
+      computeCategoryAggregate(start, end, tx), computeHourlyAggregate(start, end, tx),
+    ]);
+    await upsertDailySnapshot(dateStr, dailyRow, tx);
+    // Replace breakdowns so cancellations and nullable variants cannot leave stale/duplicate rows.
+    await tx.delete(productDailyStats).where(eq(productDailyStats.snapshotDate, dateStr));
+    await tx.delete(categoryDailyStats).where(eq(categoryDailyStats.snapshotDate, dateStr));
+    await tx.delete(hourlySalesStats).where(eq(hourlySalesStats.snapshotDate, dateStr));
+    await upsertProductDailyStats(dateStr, productRows, tx);
+    await upsertCategoryDailyStats(dateStr, categoryRows, tx);
+    await upsertHourlySalesStats(dateStr, hourlyRows, tx);
+    return { dateStr, orders: dailyRow?.ordersTotal ?? 0 };
+  }, { isolationLevel: 'repeatable read' });
 }
 
 // ────────────────────────────────────────────────────────────
 // DAILY AGGREGATE
 // ────────────────────────────────────────────────────────────
-async function computeDailyAggregate(start: Date, end: Date) {
-  return db
-    .select({
-      ordersTotal: sql<number>`COUNT(DISTINCT ${orders.id})`,
-      ordersPending: sql<number>`COUNT(DISTINCT ${orders.id}) FILTER (WHERE ${orders.status} = 'PENDING')`,
-      ordersConfirmed: sql<number>`COUNT(DISTINCT ${orders.id}) FILTER (WHERE ${orders.status} = 'CONFIRMED')`,
-      ordersPreparing: sql<number>`COUNT(DISTINCT ${orders.id}) FILTER (WHERE ${orders.status} = 'PREPARING')`,
-      ordersReadyForDelivery: sql<number>`COUNT(DISTINCT ${orders.id}) FILTER (WHERE ${orders.status} = 'READY_FOR_DELIVERY')`,
-      ordersOutForDelivery: sql<number>`COUNT(DISTINCT ${orders.id}) FILTER (WHERE ${orders.status} = 'OUT_FOR_DELIVERY')`,
-      ordersDelivered: sql<number>`COUNT(DISTINCT ${orders.id}) FILTER (WHERE ${orders.status} = 'DELIVERED')`,
-      ordersCancelled: sql<number>`COUNT(DISTINCT ${orders.id}) FILTER (WHERE ${orders.status} = 'CANCELLED')`,
-      ordersRefunded: sql<number>`COUNT(DISTINCT ${orders.id}) FILTER (WHERE ${orders.status} = 'REFUNDED')`,
-      itemsSoldTotal: sql<number>`COALESCE(SUM(${orderItems.qty}) FILTER (WHERE ${orders.status} IN ${sql.raw(
-        `('${REVENUE_STATUSES.join("','")}')`
-      )}), 0)`,
-      grossRevenue: sql<string>`COALESCE(SUM(${orderItems.subtotal}) FILTER (WHERE ${orders.status} IN ${sql.raw(
-        `('${REVENUE_STATUSES.join("','")}')`
-      )}), 0)`,
-      cogsTotal: sql<string>`COALESCE(SUM(${orderItems.qty} * COALESCE(${orderItems.costAtOrder}, 0)) FILTER (WHERE ${orders.status} IN ${sql.raw(
-        `('${REVENUE_STATUSES.join("','")}')`
-      )}), 0)`,
-      discountTotal: sql<string>`COALESCE((SELECT SUM(${orders.discountAmount}) FROM ${orders} o2 WHERE o2.created_at >= ${start} AND o2.created_at < ${end} AND o2.status IN ${sql.raw(
-        `('${REVENUE_STATUSES.join("','")}')`
-      )}), 0)`,
-      couponDiscountTotal: sql<string>`COALESCE((SELECT SUM(${orders.couponDiscount}) FROM ${orders} o3 WHERE o3.created_at >= ${start} AND o3.created_at < ${end} AND o3.status IN ${sql.raw(
-        `('${REVENUE_STATUSES.join("','")}')`
-      )}), 0)`,
-      deliveryFeeTotal: sql<string>`COALESCE((SELECT SUM(${orders.deliveryFee}) FROM ${orders} o4 WHERE o4.created_at >= ${start} AND o4.created_at < ${end} AND o4.status IN ${sql.raw(
-        `('${REVENUE_STATUSES.join("','")}')`
-      )}), 0)`,
-      netRevenue: sql<string>`COALESCE((SELECT SUM(${orders.total}) FROM ${orders} o5 WHERE o5.created_at >= ${start} AND o5.created_at < ${end} AND o5.status IN ${sql.raw(
-        `('${REVENUE_STATUSES.join("','")}')`
-      )}), 0)`,
-      customerCountTotal: sql<number>`(SELECT COUNT(DISTINCT COALESCE(o6.user_id::text, o6.customer_phone)) FROM ${orders} o6 WHERE o6.created_at >= ${start} AND o6.created_at < ${end})`,
-    })
-    .from(orders)
-    .leftJoin(orderItems, eq(orderItems.orderId, orders.id))
-    .where(and(gte(orders.createdAt, start), lt(orders.createdAt, end)));
+async function computeDailyAggregate(start: Date, end: Date, executor: SnapshotDatabase = db) {
+  const range = and(gte(orders.createdAt, start), lt(orders.createdAt, end));
+  const active = inArray(orders.status, [...REVENUE_STATUSES]);
+  const [[orderTotals], [itemTotals]] = await Promise.all([
+    executor.select({
+      ordersTotal: sql<number>`count(*)::int`,
+      revenueOrders: sql<number>`count(*) filter (where ${active})::int`,
+      ordersPending: sql<number>`count(*) filter (where ${orders.status} = 'PENDING')::int`,
+      ordersConfirmed: sql<number>`count(*) filter (where ${orders.status} = 'CONFIRMED')::int`,
+      ordersPreparing: sql<number>`count(*) filter (where ${orders.status} = 'PREPARING')::int`,
+      ordersReadyForDelivery: sql<number>`count(*) filter (where ${orders.status} = 'READY_FOR_DELIVERY')::int`,
+      ordersOutForDelivery: sql<number>`count(*) filter (where ${orders.status} = 'OUT_FOR_DELIVERY')::int`,
+      ordersDelivered: sql<number>`count(*) filter (where ${orders.status} = 'DELIVERED')::int`,
+      ordersCancelled: sql<number>`count(*) filter (where ${orders.status} = 'CANCELLED')::int`,
+      ordersRefunded: sql<number>`count(*) filter (where ${orders.status} = 'REFUNDED')::int`,
+      discountTotal: sql<string>`coalesce(sum(${orders.discountAmount}) filter (where ${active}), 0)`,
+      couponDiscountTotal: sql<string>`coalesce(sum(${orders.couponDiscount}) filter (where ${active}), 0)`,
+      deliveryFeeTotal: sql<string>`coalesce(sum(${orders.deliveryFee}) filter (where ${active}), 0)`,
+      netRevenue: sql<string>`coalesce(sum(${orders.total}) filter (where ${active}), 0)`,
+      customerCountTotal: sql<number>`count(distinct coalesce(${orders.userId}::text, nullif(${orders.customerPhone}, ''), ${orders.id}::text)) filter (where ${active})::int`,
+    }).from(orders).where(range),
+    executor.select({
+      itemsSoldTotal: sql<number>`coalesce(sum(${orderItems.qty}), 0)::int`,
+      grossRevenue: sql<string>`coalesce(sum(${orderItems.subtotal}), 0)`,
+      cogsTotal: sql<string>`coalesce(sum(${orderItems.qty} * coalesce(${orderItems.costAtOrder}, 0)), 0)`,
+    }).from(orderItems).innerJoin(orders, eq(orderItems.orderId, orders.id)).where(and(range, active)),
+  ]);
+  return [{ ...orderTotals, ...itemTotals }];
 }
 
-async function upsertDailySnapshot(dateStr: string, row: any) {
-  const expensesTotalRow = await db
+async function upsertDailySnapshot(dateStr: string, row: any, executor: SnapshotDatabase = db) {
+  const expensesTotalRow = await executor
     .select({ total: sql<string>`COALESCE(SUM(${expenses.amount}), 0)` })
     .from(expenses)
     .where(and(gte(expenses.date, dayRange(dateStr).start), lt(expenses.date, dayRange(dateStr).end)));
 
-  const purchasesTotalRow = await db
+  const purchasesTotalRow = await executor
     .select({ total: sql<string>`COALESCE(SUM(${financePurchases.unitCost} * ${financePurchases.qty}), 0)` })
     .from(financePurchases)
     .where(and(gte(financePurchases.date, dayRange(dateStr).start), lt(financePurchases.date, dayRange(dateStr).end)));
 
   // "Yeni müştəri" — bu tarixdən əvvəl heç sifariş verməmiş userId/telefon
-  const newCustomerRow = await db.execute<{ new_count: number }>(sql`
+  const newCustomerRow = await executor.execute<{ new_count: number }>(sql`
     SELECT COUNT(DISTINCT first_orders.customer_key) AS new_count
     FROM (
-      SELECT COALESCE(o.user_id::text, o.customer_phone) AS customer_key,
+      SELECT COALESCE(o.user_id::text, NULLIF(o.customer_phone, ''), o.id::text) AS customer_key,
              MIN(o.created_at) AS first_order_at
       FROM ${orders} o
-      GROUP BY COALESCE(o.user_id::text, o.customer_phone)
+      WHERE o.status IN ${sql.raw(`('${REVENUE_STATUSES.join("','")}')`)}
+      GROUP BY COALESCE(o.user_id::text, NULLIF(o.customer_phone, ''), o.id::text)
     ) first_orders
     WHERE first_orders.first_order_at >= ${dayRange(dateStr).start}
       AND first_orders.first_order_at < ${dayRange(dateStr).end}
@@ -128,12 +110,12 @@ async function upsertDailySnapshot(dateStr: string, row: any) {
 
   const expensesTotal = expensesTotalRow[0]?.total ?? '0';
   const purchasesTotal = purchasesTotalRow[0]?.total ?? '0';
-  const newCustomerCount = Number((newCustomerRow as any).rows?.[0]?.new_count ?? 0);
+  const newCustomerCount = Number(newCustomerRow[0]?.new_count ?? 0);
 
   const grossProfit = Number(row.netRevenue) - Number(row.cogsTotal);
   const netProfit = grossProfit - Number(expensesTotal);
-  const avgOrderValue = row.ordersTotal > 0 ? Number(row.netRevenue) / row.ordersTotal : 0;
-  const avgBasketSize = row.ordersTotal > 0 ? Number(row.itemsSoldTotal) / row.ordersTotal : 0;
+  const avgOrderValue = row.revenueOrders > 0 ? Number(row.netRevenue) / row.revenueOrders : 0;
+  const avgBasketSize = row.revenueOrders > 0 ? Number(row.itemsSoldTotal) / row.revenueOrders : 0;
 
   const values = {
     snapshotDate: dateStr,
@@ -165,7 +147,7 @@ async function upsertDailySnapshot(dateStr: string, row: any) {
     updatedAt: new Date(),
   };
 
-  await db
+  await executor
     .insert(dailySnapshots)
     .values(values)
     .onConflictDoUpdate({
@@ -177,8 +159,8 @@ async function upsertDailySnapshot(dateStr: string, row: any) {
 // ────────────────────────────────────────────────────────────
 // PRODUCT AGGREGATE
 // ────────────────────────────────────────────────────────────
-async function computeProductAggregate(start: Date, end: Date) {
-  return db
+async function computeProductAggregate(start: Date, end: Date, executor: SnapshotDatabase = db) {
+  return executor
     .select({
       productId: orderItems.productId,
       variantId: orderItems.variantId,
@@ -198,7 +180,7 @@ async function computeProductAggregate(start: Date, end: Date) {
     .groupBy(orderItems.productId, orderItems.variantId);
 }
 
-async function upsertProductDailyStats(dateStr: string, rows: any[]) {
+async function upsertProductDailyStats(dateStr: string, rows: any[], executor: SnapshotDatabase = db) {
   for (const r of rows) {
     if (!r.productId) continue;
     const values = {
@@ -210,7 +192,7 @@ async function upsertProductDailyStats(dateStr: string, rows: any[]) {
       ordersCount: Number(r.ordersCount ?? 0),
       computedAt: new Date(),
     };
-    await db
+    await executor
       .insert(productDailyStats)
       .values(values)
       .onConflictDoUpdate({
@@ -223,8 +205,8 @@ async function upsertProductDailyStats(dateStr: string, rows: any[]) {
 // ────────────────────────────────────────────────────────────
 // CATEGORY AGGREGATE
 // ────────────────────────────────────────────────────────────
-async function computeCategoryAggregate(start: Date, end: Date) {
-  return db
+async function computeCategoryAggregate(start: Date, end: Date, executor: SnapshotDatabase = db) {
+  return executor
     .select({
       categoryId: products.categoryId,
       qtySold: sql<number>`SUM(${orderItems.qty})`,
@@ -244,7 +226,7 @@ async function computeCategoryAggregate(start: Date, end: Date) {
     .groupBy(products.categoryId);
 }
 
-async function upsertCategoryDailyStats(dateStr: string, rows: any[]) {
+async function upsertCategoryDailyStats(dateStr: string, rows: any[], executor: SnapshotDatabase = db) {
   for (const r of rows) {
     if (!r.categoryId) continue;
     const values = {
@@ -255,7 +237,7 @@ async function upsertCategoryDailyStats(dateStr: string, rows: any[]) {
       ordersCount: Number(r.ordersCount ?? 0),
       computedAt: new Date(),
     };
-    await db
+    await executor
       .insert(categoryDailyStats)
       .values(values)
       .onConflictDoUpdate({
@@ -268,19 +250,19 @@ async function upsertCategoryDailyStats(dateStr: string, rows: any[]) {
 // ────────────────────────────────────────────────────────────
 // HOURLY AGGREGATE
 // ────────────────────────────────────────────────────────────
-async function computeHourlyAggregate(start: Date, end: Date) {
-  return db
+async function computeHourlyAggregate(start: Date, end: Date, executor: SnapshotDatabase = db) {
+  return executor
     .select({
-      hour: sql<number>`EXTRACT(HOUR FROM ${orders.createdAt})::int`,
+      hour: sql<number>`EXTRACT(HOUR FROM (${orders.createdAt} AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Baku')::int`,
       ordersCount: sql<number>`COUNT(DISTINCT ${orders.id})`,
       revenue: sql<string>`COALESCE(SUM(${orders.total}), 0)`,
     })
     .from(orders)
-    .where(and(gte(orders.createdAt, start), lt(orders.createdAt, end)))
-    .groupBy(sql`EXTRACT(HOUR FROM ${orders.createdAt})`);
+    .where(and(gte(orders.createdAt, start), lt(orders.createdAt, end), inArray(orders.status, [...REVENUE_STATUSES])))
+    .groupBy(sql`EXTRACT(HOUR FROM (${orders.createdAt} AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Baku')`);
 }
 
-async function upsertHourlySalesStats(dateStr: string, rows: any[]) {
+async function upsertHourlySalesStats(dateStr: string, rows: any[], executor: SnapshotDatabase = db) {
   for (const r of rows) {
     const values = {
       snapshotDate: dateStr,
@@ -289,7 +271,7 @@ async function upsertHourlySalesStats(dateStr: string, rows: any[]) {
       revenue: String(r.revenue ?? '0'),
       computedAt: new Date(),
     };
-    await db
+    await executor
       .insert(hourlySalesStats)
       .values(values)
       .onConflictDoUpdate({
@@ -537,6 +519,6 @@ export async function getCouponUsageTotals(startDate: string, endDate: string) {
     })
     .from(couponUsage)
     .innerJoin(orders, eq(couponUsage.orderId, orders.id))
-    .where(and(gte(orders.createdAt, new Date(startDate)), lt(orders.createdAt, new Date(endDate))));
+    .where(and(gte(orders.createdAt, dayRange(startDate).start), lt(orders.createdAt, dayRange(endDate).start), inArray(orders.status, [...REVENUE_STATUSES])));
   return row;
 }

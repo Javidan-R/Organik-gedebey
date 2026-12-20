@@ -1,9 +1,12 @@
-// src/lib/utils/variant-utils.ts
-import { db } from '@/lib/db';
+import { db, type DB } from '@/lib/db';
 import { products, productVariants } from '@/lib/db/schema';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, inArray } from 'drizzle-orm';
+import { productOffer } from '@/lib/commerce/product-offer';
+import { groupBy } from '@/lib/utils/groupBy';
 
 export interface ResolvedVariant {
+  productName: string;
+  variantName: string | null;
   variantId: string;
   productId: string;
   price: number;
@@ -14,88 +17,70 @@ export interface ResolvedVariant {
   isProductFallback: boolean;
 }
 
-export async function resolveVariant(
-  productId: string,
-  variantId: string | null | undefined
-): Promise<ResolvedVariant> {
-  const isUuid =
-    variantId &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(variantId);
+type ProductRow = typeof products.$inferSelect;
+type VariantRow = typeof productVariants.$inferSelect;
 
-  if (isUuid) {
-    const variant = await db.query.productVariants.findFirst({
-      where: eq(productVariants.id, variantId),
-      with: { product: true },
-    });
-    if (variant) {
-      return {
-        variantId: variant.id,
-        productId: variant.productId,
-        price: parseFloat(variant.basePrice || '0'),
-        stock: variant.stock || 0,
-        costPrice: variant.costPrice ? parseFloat(variant.costPrice) : undefined,
-        unit: variant.unit || 'ədəd',
-        isDefault: variant.isDefault || false,
-        isProductFallback: false,
-      };
-    }
+function resolveProductVariant(
+  product: ProductRow | undefined,
+  variants: VariantRow[],
+  variantId: string | null | undefined,
+  quotedAt: Date,
+): ResolvedVariant {
+  if (!product) throw new Error('Məhsul tapılmadı');
+  const selectedId = variantId && variantId !== 'default' ? variantId : undefined;
+  if (selectedId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(selectedId)) {
+    throw new Error('Variant formatı düzgün deyil');
   }
-
-  const defaultVariant = await db.query.productVariants.findFirst({
-    where: and(eq(productVariants.productId, productId), eq(productVariants.isDefault, true)),
-    with: { product: true },
-  });
-
-  if (defaultVariant) {
-    return {
-      variantId: defaultVariant.id,
-      productId: defaultVariant.productId,
-      price: parseFloat(defaultVariant.basePrice || '0'),
-      stock: defaultVariant.stock || 0,
-      costPrice: defaultVariant.costPrice ? parseFloat(defaultVariant.costPrice) : undefined,
-      unit: defaultVariant.unit || 'ədəd',
-      isDefault: true,
-      isProductFallback: false,
-    };
+  const offer = productOffer({
+    ...product,
+    discountValue: Number(product.discountValue ?? 0),
+    variants: variants.map(variant => ({ ...variant, price: Number(variant.basePrice), stock: variant.stock ?? 0 })),
+  }, selectedId, quotedAt);
+  if (!offer.variant) throw new Error('Seçilmiş variant tapılmadı');
+  if (!Number.isFinite(Number(offer.variant.basePrice)) || Number(offer.variant.basePrice) < 0) {
+    throw new Error('Variant qiyməti düzgün deyil');
   }
-
-  const anyVariant = await db.query.productVariants.findFirst({
-    where: eq(productVariants.productId, productId),
-    with: { product: true },
-    orderBy: (variants, { asc }) => [asc(variants.createdAt)],
-  });
-
-  if (anyVariant) {
-    return {
-      variantId: anyVariant.id,
-      productId: anyVariant.productId,
-      price: parseFloat(anyVariant.basePrice || '0'),
-      stock: anyVariant.stock || 0,
-      costPrice: anyVariant.costPrice ? parseFloat(anyVariant.costPrice) : undefined,
-      unit: anyVariant.unit || 'ədəd',
-      isDefault: anyVariant.isDefault || false,
-      isProductFallback: false,
-    };
-  }
-
-  const product = await db.query.products.findFirst({
-    where: eq(products.id, productId),
-  });
-
-  if (!product) {
-    throw new Error(`Product ${productId} not found`);
-  }
-
   return {
-    variantId: productId,
+    productName: product.name,
+    variantName: offer.variant.name ?? null,
+    variantId: offer.variant.id,
     productId: product.id,
-    price: parseFloat(product.basePrice || '0'),
-    stock: 0,
-    costPrice: product.costPrice ? parseFloat(product.costPrice) : undefined,
-    unit: product.unit || 'ədəd',
-    isDefault: true,
-    isProductFallback: true,
+    price: offer.price,
+    stock: offer.stock,
+    costPrice: offer.variant.costPrice != null ? Number(offer.variant.costPrice) : undefined,
+    unit: offer.variant.unit || product.unit || 'ədəd',
+    isDefault: Boolean(offer.variant.isDefault),
+    isProductFallback: false,
   };
+}
+
+export async function loadVariantResolver(productIds: readonly string[], database: Pick<DB, 'query'> = db) {
+  const ids = [...new Set(productIds)];
+  const [productRows, variantRows] = ids.length ? await Promise.all([
+    database.query.products.findMany({ where: and(inArray(products.id, ids), eq(products.archived, false)) }),
+    database.query.productVariants.findMany({
+      where: inArray(productVariants.productId, ids),
+      orderBy: (rows, { asc }) => [asc(rows.createdAt), asc(rows.id)],
+    }),
+  ]) : [[], []];
+  const productById = new Map(productRows.map(product => [product.id, product]));
+  const variantsByProduct = groupBy(variantRows, variant => variant.productId);
+  const quotedAt = new Date();
+  const resolved = new Map<string, ResolvedVariant>();
+
+  return (productId: string, variantId?: string | null) => {
+    const key = `${productId}:${variantId === 'default' ? '' : variantId ?? ''}`;
+    const cached = resolved.get(key);
+    if (cached) return cached;
+    const variant = resolveProductVariant(productById.get(productId), variantsByProduct.get(productId) ?? [], variantId, quotedAt);
+    resolved.set(key, variant);
+    return variant;
+  };
+}
+
+export async function resolveVariant(productId: string, variantId: string | null | undefined): Promise<ResolvedVariant> {
+  const resolve = await loadVariantResolver([productId]);
+  return resolve(productId, variantId);
 }
 
 export function validateStock(variant: ResolvedVariant, requestedQty: number): boolean {

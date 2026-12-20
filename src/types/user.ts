@@ -7,7 +7,7 @@ import { z } from 'zod'
 // ENUMS
 // ============================================
 
-export type UserRole = 'CUSTOMER' | 'COURIER' | 'WAREHOUSE_STAFF' | 'MANAGER' | 'ADMIN' | 'SUPERADMIN'
+export type UserRole = 'CUSTOMER' | 'COURIER' | 'WAREHOUSE_STAFF' | 'SELLER' | 'MANAGER' | 'ADMIN' | 'SUPERADMIN'
 export type UserStatus = 'active' | 'blocked' | 'all'
 
 // ============================================
@@ -85,7 +85,7 @@ export const createUserSchema = z.object({
   phone: z.string().optional(),
   firstName: z.string().min(1, 'Ad mütləqdir'),
   lastName: z.string().min(1, 'Soyad mütləqdir'),
-  role: z.enum(['CUSTOMER', 'COURIER', 'WAREHOUSE_STAFF', 'MANAGER', 'ADMIN']),
+  role: z.enum(['CUSTOMER', 'COURIER', 'WAREHOUSE_STAFF', 'SELLER', 'MANAGER', 'ADMIN']),
   password: z.string().min(6, 'Şifrə ən azı 6 simvol olmalıdır'),
   isActive: z.boolean().default(true),
 })
@@ -95,7 +95,7 @@ export const updateUserSchema = z.object({
   phone: z.string().optional(),
   firstName: z.string().min(1, 'Ad mütləqdir').optional(),
   lastName: z.string().min(1, 'Soyad mütləqdir').optional(),
-  role: z.enum(['CUSTOMER', 'COURIER', 'WAREHOUSE_STAFF', 'MANAGER', 'ADMIN', 'SUPERADMIN']).optional(),
+  role: z.enum(['CUSTOMER', 'COURIER', 'WAREHOUSE_STAFF', 'SELLER', 'MANAGER', 'ADMIN', 'SUPERADMIN']).optional(),
   isActive: z.boolean().optional(),
 })
 
@@ -105,7 +105,7 @@ export const blockUserSchema = z.object({
 })
 
 export const updateRoleSchema = z.object({
-  role: z.enum(['CUSTOMER', 'COURIER', 'WAREHOUSE_STAFF', 'MANAGER', 'ADMIN', 'SUPERADMIN']),
+  role: z.enum(['CUSTOMER', 'COURIER', 'WAREHOUSE_STAFF', 'SELLER', 'MANAGER', 'ADMIN', 'SUPERADMIN']),
   reason: z.string().optional(),
 })
 

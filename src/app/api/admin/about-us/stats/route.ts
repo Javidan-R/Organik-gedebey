@@ -5,6 +5,7 @@ import { aboutUsStats } from '@/lib/db/schema';
 import { eq, asc } from 'drizzle-orm';
 import { z } from 'zod';
 import { requireAdminAuth, AuthError } from '@/lib/auth';
+import { logger } from '@/lib/logger';
 
 const statSchema = z.object({
   label: z.string().min(1),
@@ -22,14 +23,14 @@ export async function GET(request: NextRequest) {
     const stats = await db
       .select()
       .from(aboutUsStats)
-      .orderBy(asc(aboutUsStats.displayOrder));
+      .orderBy(asc(aboutUsStats.displayOrder), asc(aboutUsStats.id));
 
     return NextResponse.json(stats);
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('GET /admin/about-us/stats error:', error);
+    logger.error('GET /admin/about-us/stats error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }
@@ -58,7 +59,7 @@ export async function POST(request: NextRequest) {
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: 'Validasiya xətası', details: error.issues }, { status: 400 });
     }
-    console.error('POST /admin/about-us/stats error:', error);
+    logger.error('POST /admin/about-us/stats error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }

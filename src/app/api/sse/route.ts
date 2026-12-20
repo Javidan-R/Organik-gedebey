@@ -13,8 +13,8 @@ export async function GET(req: NextRequest) {
   const clientId = crypto.randomUUID();
   
   // Track active connections for admin monitoring
-  console.log(`[SSE] Client connected: ${clientId}`);
-  
+  // logger.info(`[SSE] Client connected: ${clientId}`);
+   
   const stream = new ReadableStream({
     start(controller) {
       // Send initial connection message
@@ -34,29 +34,15 @@ export async function GET(req: NextRequest) {
         controller.enqueue(encoder.encode(`event: ping\ndata: ${JSON.stringify(pingMsg)}\n\n`));
       }, 15000);
       
-      // Simulate real-time events (in production, this would connect to Redis Pub/Sub or database changes)
-      const eventInterval = setInterval(() => {
-        // Simulate random events for demo
-        const events: SSEEvent[] = [
-          { type: 'order', timestamp: Date.now(), data: { id: crypto.randomUUID(), status: 'new', total: Math.random() * 100 } },
-          { type: 'notification', timestamp: Date.now(), data: { message: 'Yeni sifariş alındı', type: 'info' } }
-        ];
-        
-        if (Math.random() > 0.7) { // 30% chance to send event
-          const event = events[Math.floor(Math.random() * events.length)];
-          controller.enqueue(encoder.encode(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`));
-        }
-      }, 5000);
-
       // Cleanup on disconnect
-      return () => {
+      const cleanup = () => {
         clearInterval(pingInterval);
-        clearInterval(eventInterval);
-        console.log(`[SSE] Client disconnected: ${clientId}`);
+
       };
+      req.signal.addEventListener('abort', cleanup, { once: true });
     },
     cancel() {
-      console.log(`[SSE] Stream cancelled: ${clientId}`);
+      // logger.warn(`[SSE] Stream cancelled: ${clientId}`);
     }
   });
 
@@ -66,7 +52,6 @@ export async function GET(req: NextRequest) {
       'Cache-Control': 'no-cache, no-transform',
       'Connection': 'keep-alive',
       'X-Accel-Buffering': 'no', // Disable nginx buffering
-      'Access-Control-Allow-Origin': '*', // CORS for development
     },
   });
 }

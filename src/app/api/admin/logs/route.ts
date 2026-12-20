@@ -6,6 +6,8 @@ import { requireAuth, AuthError } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { adminLogs, users } from '@/lib/db/schema'
 import { eq, desc, and, like, gte, lte, sql } from 'drizzle-orm'
+import { logger } from '@/lib/logger';
+import { parsePaginationParams } from '@/lib/validation';
 
 export async function GET(request: NextRequest) {
   try {
@@ -83,7 +85,7 @@ export async function GET(request: NextRequest) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status })
     }
-    console.error('Admin logs GET error:', error)
+    logger.error('Admin logs GET error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }

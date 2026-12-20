@@ -3,14 +3,18 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { products, categories, productImages, productVariants } from '@/lib/db/schema';
 import { eq, and, desc, or, gt, sql, SQL } from 'drizzle-orm';
+import { z } from 'zod';
+import { formatPublicProducts } from '@/lib/utils/productFormatter';
+import { logger } from '@/lib/logger';
 
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const limit = Math.min(Number(searchParams.get('limit')) || 20, 50);
-    const offset = Math.max(Number(searchParams.get('offset')) || 0, 0);
+    const parsed = z.object({ limit: z.coerce.number().int().min(1).max(50).default(20), offset: z.coerce.number().int().min(0).max(10000).default(0), days: z.coerce.number().int().min(1).max(90).default(7) }).safeParse(Object.fromEntries(searchParams));
+    if (!parsed.success) return NextResponse.json({ error: 'Sorğu parametrləri düzgün deyil' }, { status: 400 });
+    const { limit, offset } = parsed.data;
     const categorySlug = searchParams.get('categorySlug') || '';
-    const days = Number(searchParams.get('days')) || 7;
+    const days = parsed.data.days;
 
     const dateThreshold = new Date();
     dateThreshold.setDate(dateThreshold.getDate() - days);
@@ -20,7 +24,7 @@ export async function GET(req: NextRequest) {
       eq(products.archived, false),
       or(
         eq(products.isNewArrival, true),
-        gt(products.createdAt, dateThresholdISO)
+        gt(products.createdAt, dateThreshold)
       )!,
     ];
 
@@ -48,7 +52,7 @@ export async function GET(req: NextRequest) {
           category: { columns: { id: true, name: true, slug: true } },
           images: { orderBy: [productImages.displayOrder], limit: 3 },
           tags: { columns: { tag: true }, limit: 10 },
-          variants: { where: eq(productVariants.isDefault, true), limit: 1 },
+          variants: { orderBy: [desc(productVariants.isDefault)] },
         },
         orderBy: [desc(products.createdAt)],
         limit,
@@ -67,36 +71,16 @@ export async function GET(req: NextRequest) {
         })
       : [];
 
-    const normalizedProducts = freshProducts.map(product => ({
-      ...product,
-      basePrice: typeof product.basePrice === 'string'
-        ? parseFloat(product.basePrice)
-        : (product.basePrice ?? 0),
-      images: product.images?.map(img => ({
-        id: img.id,
-        url: img.url,
-        alt: img.altText || product.name,
-        displayOrder: img.displayOrder,
-      })) || [],
-      tags: product.tags?.map(t => t.tag) || [],
-      variants: product.variants?.map(v => ({
-        ...v,
-        basePrice: typeof v.basePrice === 'string' ? parseFloat(v.basePrice) : (v.basePrice ?? 0),
-        costPrice: typeof v.costPrice === 'string' ? parseFloat(v.costPrice) : (v.costPrice ?? 0),
-      })) || [],
-      statusTags: product.isNewArrival
-        ? [...(product.tags?.map(t => t.tag).filter((t: string) => ['newArrival', 'featured', 'bestSeller'].includes(t)) || []), 'newArrival']
-        : product.tags?.map(t => t.tag).filter((t: string) => ['newArrival', 'featured', 'bestSeller'].includes(t)) || [],
-    }));
+    const normalizedProducts = formatPublicProducts(freshProducts);
 
     return NextResponse.json({
       products: normalizedProducts,
-      pagination: { total, limit, offset, hasMore: offset + limit < total },
+      pagination: { total: Number(total), limit, offset, nextOffset: offset + limit, hasMore: offset + limit < Number(total) },
       categories: freshCategories,
       meta: { dateThreshold: dateThresholdISO, daysConsidered: days },
-    });
+    }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
-    console.error('[API] GET /api/products/fresh error:', error instanceof Error ? error.message : error);
+    logger.error('[API] GET /api/products/fresh error:', error instanceof Error ? error.message : error);
     return NextResponse.json(
       { error: 'Server xətası', message: 'Təzə məhsulları yükləmək mümkün olmadı' },
       { status: 500 }

@@ -1,6 +1,6 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { INPUT_BASE } from "../products/ProductEditModal";
+import { INPUT_BASE } from "../products/productEditorFields";
 
 function EditableList({
   label,
@@ -20,14 +20,14 @@ function EditableList({
     if (!v) return;
     onChange([v, ...items]);
     setDraft('');
-  }; 
+  };
 
   const removeItem = (idx: number) => {
     onChange(items.filter((_, i) => i !== idx));
   };
 
   return (
-    <div className="space-y-2 rounded-2xl border border-gray-100 bg-gray-50 p-3">
+    <div className="space-y-2 rounded-2xl border border-ui-line bg-gray-50 p-3">
       <p className="text-xs font-semibold text-gray-700">{label}</p>
       <div className="flex gap-2">
         <input
@@ -56,7 +56,7 @@ function EditableList({
         {items.map((it, idx) => (
           <li
             key={idx}
-            className="flex items-start justify-between rounded-xl bg-white px-2 py-1 shadow-sm"
+            className="flex items-start justify-between rounded-ui-sm bg-ui-surface px-2 py-1 shadow-ui"
           >
             <span className="mr-2 flex-1">{it}</span>
             <button

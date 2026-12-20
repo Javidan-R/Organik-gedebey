@@ -35,7 +35,7 @@ export function getTierProgress(points: number): {
   return {
     tier,
     nextThreshold: nextTier.minPoints,
-    progressPercent: Math.min(100, Math.round((progress / range) * 100)),
+    progressPercent: range > 0 ? Math.min(100, Math.max(0, Math.round((progress / range) * 100))) : 100,
   }
 }
 

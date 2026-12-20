@@ -6,9 +6,10 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, AuthError } from '@/lib/auth';
-import { resolveDashboardRangeFromSearchParams } from '@/lib/dashboard/dateRanges';
+import { DashboardRangeError, resolveDashboardRangeFromSearchParams } from '@/lib/dashboard/dateRanges';
 import { getKpiComparison, getRevenueTimeseries, getCouponUsageTotals } from '@/lib/db/repositories/analyticsRepository';
 import { getCachedOrCompute, ttlForRange } from '@/lib/cache/dashboardCache';
+import { logger } from '@/lib/logger';
 
 export async function GET(request: NextRequest) {
   try {
@@ -16,7 +17,7 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = new URL(request.url);
     const range = resolveDashboardRangeFromSearchParams(searchParams);
-
+ 
     const cacheKey = `dashboard:summary:${range.key}:${range.startDate}:${range.endDate}`;
     const ttl = ttlForRange(range.endDate);
 
@@ -31,10 +32,11 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ range, ...data, cached });
   } catch (error) {
+    if (error instanceof DashboardRangeError) return NextResponse.json({ error: error.message }, { status: 400 });
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('[dashboard/summary] GET error:', error);
+    logger.error('[dashboard/summary] GET error:', { error });
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }

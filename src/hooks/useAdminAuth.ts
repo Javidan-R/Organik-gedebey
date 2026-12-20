@@ -1,54 +1,29 @@
-// src/hooks/useAdminAuth.ts
 'use client';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { adminFetch } from '@/lib/fetch-admin';
 
-import { useState, useEffect, useCallback } from 'react';
-
-interface AdminUser {
-  id: string;
-  email: string;
-  name: string;
-  role: string;
-  isActive: boolean;
-  isBlocked: boolean;
-  avatarUrl?: string | null;
-  lastLoginAt?: string | null;
+export interface AdminUser {
+  id: string; email: string; name: string; firstName: string; lastName: string;
+  role: string; isActive: boolean; isBlocked: boolean;
+  avatarUrl?: string | null; lastLoginAt?: string | null;
 }
+const key = ['admin', 'session'] as const;
 
-export function useAdminAuth() {
-  const [user, setUser] = useState<AdminUser | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const fetchUser = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch('/api/admin/me', { credentials: 'include' });
-      if (!res.ok) {
-        setUser(null);
-        setError('Auth required');
-        setLoading(false);
-        return;
-      }
-      const data = await res.json();
-      setUser(data.user || null);
-    } catch (err) {
-      setUser(null);
-      setError('Network error');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchUser();
-  }, [fetchUser]);
-
-  const logout = useCallback(async () => {
-    await fetch('/api/admin/logout', { method: 'POST', credentials: 'include' });
-    setUser(null);
-    window.location.href = '/admin/login';
-  }, []);
-
-  return { user, loading, error, logout, refetch: fetchUser };
+/** Shared by the layout and navigation: a single current-session request. */
+export function useAdminAuth({ fresh = false }: { fresh?: boolean } = {}) {
+  const client = useQueryClient();
+  const query = useQuery({
+    queryKey: key,
+    queryFn: async ({ signal }) => (await adminFetch<{ user: AdminUser }>('/api/admin/me', { signal, cache: 'no-store' })).user,
+    staleTime: fresh ? 0 : 60_000, refetchOnMount: fresh ? 'always' : true, retry: false, refetchOnWindowFocus: true,
+  });
+  const logout = async () => {
+    await adminFetch('/api/admin/logout', { method: 'POST' });
+    await client.cancelQueries();
+    client.clear();
+    window.location.replace('/admin/login');
+  };
+  const status = query.error && 'status' in query.error ? Number(query.error.status) : undefined;
+  return { user: status === 401 || status === 403 ? null : query.data ?? null,
+    loading: query.isPending, checking: query.isFetching, status, error: query.error?.message ?? null, logout, refetch: query.refetch };
 }

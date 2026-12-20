@@ -8,6 +8,7 @@ import {
   ReactNode,
   memo,
   forwardRef,
+  useId,
 } from 'react';
 
 type InputType =
@@ -56,12 +57,12 @@ export type InputProps = BaseProps &
   };
 
 const TW = {
-  base: 'w-full rounded-2xl border-2 bg-white text-slate-900 shadow-sm outline-none transition-all duration-200 text-base font-medium placeholder:text-slate-500',
+  base: 'w-full rounded-ui border-2 bg-ui-surface text-ui-ink shadow-ui outline-none transition-all duration-200 text-base font-medium placeholder:text-ui-muted',
   padding: 'px-4 py-3',
   paddingLeftIcon: 'pl-11',
   paddingRightIcon: 'pr-11',
   paddingLeftPrefix: 'pl-16',
-  normal: 'border-slate-300 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-200/70 hover:border-emerald-300',
+  normal: 'border-ui-line focus:border-ui-brand focus:ring-4 focus:ring-ui-brand/20 hover:border-ui-brand/60',
   error: 'border-rose-400 focus:border-rose-500 focus:ring-rose-200/70 hover:border-rose-400',
   disabled: 'bg-slate-100 text-slate-500 cursor-not-allowed opacity-70',
   readOnly: 'bg-slate-50 text-slate-700 cursor-default',
@@ -95,10 +96,15 @@ export const Input = memo(
         title,
         rows,
         type = 'text',
+        id,
         ...rest
       },
       ref
     ) => {
+      const generatedId = useId();
+      const inputId = id || generatedId;
+      const messageId = `${inputId}-message`;
+      const description = [rest['aria-describedby'], error || helper ? messageId : null].filter(Boolean).join(' ') || undefined;
       const handleChange = (
         e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
       ) => {
@@ -127,11 +133,20 @@ export const Input = memo(
         .filter(Boolean)
         .join(' ');
 
+      // Union ref (input | textarea) — hər iki elementə eyni callback ref
+      const setRef = (node: HTMLInputElement | HTMLTextAreaElement | null) => {
+        if (typeof ref === 'function') ref(node as HTMLInputElement);
+        else if (ref) (ref as { current: HTMLInputElement | HTMLTextAreaElement | null }).current = node;
+      };
+
       const inputElement = rows ? (
         <textarea
           {...(rest as TextareaNativeAttrs)}
-          ref={ref as any}
-          id={name}
+          ref={setRef}
+          id={inputId}
+          required={required}
+          aria-invalid={error ? true : rest['aria-invalid']}
+          aria-describedby={description}
           name={name}
           rows={rows}
           value={value?.toString() ?? ''}
@@ -145,8 +160,11 @@ export const Input = memo(
       ) : (
         <input
           {...(rest as InputNativeAttrs)}
-          ref={ref as any}
-          id={name}
+          ref={setRef}
+          id={inputId}
+          required={required}
+          aria-invalid={error ? true : rest['aria-invalid']}
+          aria-describedby={description}
           name={name}
           type={type}
           value={value?.toString() ?? ''}
@@ -162,9 +180,9 @@ export const Input = memo(
       return (
         <div className={`flex flex-col space-y-1.5 ${containerClassName}`}>
           {label && (
-            <label htmlFor={name} className={TW.label}>
+            <label htmlFor={inputId} className={TW.label}>
               {label}
-              {required && <span className="text-rose-500 ml-1">*</span>}
+              {required && <span aria-hidden="true" className="text-rose-500 ml-1">*</span>}
             </label>
           )}
 
@@ -184,8 +202,8 @@ export const Input = memo(
             {suffix && <div className={TW.suffixButton}>{suffix}</div>}
           </div>
 
-          {helper && <p className="text-xs text-slate-500">{helper}</p>}
-          {error && <p className="text-xs text-rose-600">{error}</p>}
+          {helper && !error && <p id={messageId} className="text-xs text-slate-500">{helper}</p>}
+          {error && <p id={messageId} role="alert" className="text-xs text-rose-600">{error}</p>}
         </div>
       );
     }

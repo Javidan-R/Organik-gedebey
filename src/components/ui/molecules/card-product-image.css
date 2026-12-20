@@ -1,0 +1,103 @@
+.card-product-image {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  background-color: #eae3d4;
+}
+
+/* Dərinlik: incə iç kontur + alt kölgə — şəkli "qabarıq" göstərir */
+.card-product-image::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 1px rgba(32, 57, 44, .07),
+    inset 0 -22px 30px -20px rgba(32, 57, 44, .22),
+    inset 0 14px 24px -18px rgba(255, 248, 233, .5);
+}
+
+.card-product-media:focus-visible {
+  outline: 2px solid #f3d295;
+  outline-offset: -4px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .card-product-image { animation: product-photo-enter 380ms ease-out both; }
+  .card-product-image img {
+    transition:
+      transform 620ms cubic-bezier(.22, .72, .27, 1),
+      filter 620ms cubic-bezier(.22, .72, .27, 1);
+  }
+  .card-product-media:active .card-product-image img { transform: scale(1.045); }
+  .card-product-price { animation: product-price-enter 240ms ease-out both; }
+  .card-product-confirmation { animation: product-confirm-enter 340ms cubic-bezier(.18, .84, .32, 1.2) both; }
+
+  @media (hover: hover) and (pointer: fine) {
+    /* "Dalğavari" hiss — cinematic zoom + cüzi yellənmə + rəng dərinləşməsi */
+    .card-product:hover .card-product-media .card-product-image img,
+    .card-product-media:hover .card-product-image img {
+      transform: scale(1.1) rotate(.7deg);
+      filter: saturate(1.07) brightness(1.03) contrast(1.02);
+    }
+  }
+}
+
+@keyframes product-photo-enter {
+  from { opacity: .55; transform: scale(1.03); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes product-price-enter {
+  from { opacity: .66; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes product-confirm-enter {
+  from { opacity: .45; transform: scale(.7); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+/* Feed and basket cards use the same interactive surface. */
+.card-product:focus-within { border-color: #b8a67f; }
+.card-product-quick {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  z-index: 15;
+  min-height: 44px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .card-product { transition: transform 240ms ease-out, box-shadow 240ms ease-out; }
+  .card-product:active { transform: scale(.985); }
+  .card-product-badge { animation: product-confirm-enter 300ms ease-out both; }
+
+  @media (hover: hover) and (pointer: fine) {
+    .card-product:hover { transform: translateY(-3px); }
+  }
+}
+
+.storefront-palette .card-product-image {
+  background-color: var(--color-yaylaq-linen);
+  animation-duration: var(--sf-duration);
+}
+.storefront-palette .card-product-image img,
+.storefront-palette .card-product,
+.storefront-palette :is(.card-product-price, .card-product-confirmation, .card-product-badge) {
+  transition-duration: var(--sf-duration);
+  animation-duration: var(--sf-duration);
+}
+.storefront-palette .card-product-media:focus-visible {
+  outline-color: var(--sf-accent);
+}
+.storefront-palette[data-shadows='false'] .card-product-image::after {
+  box-shadow: none;
+}
+.storefront-palette[data-hover-effects='false'] .card-product-media:is(:hover, :active) .card-product-image img {
+  transform: none;
+  filter: none;
+}

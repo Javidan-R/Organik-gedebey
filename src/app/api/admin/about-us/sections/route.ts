@@ -5,6 +5,7 @@ import { aboutUsSections } from '@/lib/db/schema';
 import { eq, asc, and } from 'drizzle-orm';
 import { z } from 'zod';
 import { requireAdminAuth, AuthError } from '@/lib/auth';
+import { logger } from '@/lib/logger';
 
 const sectionSchema = z.object({
   title: z.string().min(1),
@@ -17,7 +18,7 @@ const sectionSchema = z.object({
   sectionType: z.enum(['hero', 'story', 'values', 'regions', 'team', 'cta']),
   metadata: z.any().optional(),
 });
-
+ 
 export async function GET(request: NextRequest) {
   try {
     await requireAdminAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
@@ -25,14 +26,14 @@ export async function GET(request: NextRequest) {
     const sections = await db
       .select()
       .from(aboutUsSections)
-      .orderBy(asc(aboutUsSections.displayOrder));
+      .orderBy(asc(aboutUsSections.displayOrder), asc(aboutUsSections.id));
 
     return NextResponse.json(sections);
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('GET /admin/about-us/sections error:', error);
+    logger.error('GET /admin/about-us/sections error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }
@@ -61,7 +62,7 @@ export async function POST(request: NextRequest) {
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: 'Validasiya xətası', details: error.issues }, { status: 400 });
     }
-    console.error('POST /admin/about-us/sections error:', error);
+    logger.error('POST /admin/about-us/sections error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }

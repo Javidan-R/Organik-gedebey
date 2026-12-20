@@ -1,12 +1,13 @@
-// src/components/admin/products/ProductCard.tsx
 'use client';
 
 import Image from 'next/image';
-import { memo, useMemo, useState, useCallback } from 'react';
+import toast from 'react-hot-toast';
+import { memo, useMemo, useState, useCallback, type CSSProperties } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   XCircle,
   Percent,
+  Star,
   List,
   Layers,
   Clock,
@@ -33,31 +34,20 @@ import {
   isDiscountActive,
   productDisplayPrice,
   minPrice,
+  avgRating,
   variantFinalPrice,
 } from '@/lib/calc';
 import { Button } from '@/components/atoms/button';
 import { ProductCardProps, ProductImage } from '@/types/products';
-import { currency } from '@/helpers';
-import { DeleteConfirmToast } from '../molecules/Deleteconfirmtoast';
-
-// ─── TƏHLÜKƏSİZ ŞƏKİL URL-I ──────────────────────────────────
-const safeImageUrl = (url: string | undefined | null): string => {
-  if (!url) return '/placeholder.png';
-  try {
-    new URL(url);
-    return url;
-  } catch {
-    return url.startsWith('/') ? url : '/placeholder.png';
-  }
-};
-
+import { safeImageUrl, currency } from '@/helpers';
+import {DeleteConfirmToast} from "@/components/admin/molecules/DeleteConfirmToast"
 // ─── COLOUR PALETTE ──────────────────────────────────────────────
 const PROFIT_COLORS = {
   positive: { bg: 'bg-emerald-50 border-emerald-200', text: 'text-emerald-700', line: 'bg-emerald-500' },
-  negative: { bg: 'bg-red-50 border-red-200', text: 'text-red-700', line: 'bg-red-500' },
-  stockLow: { bg: 'bg-amber-50 border-amber-200', text: 'text-amber-700', line: 'bg-amber-500' },
-  stockOut: { bg: 'bg-red-50 border-red-200', text: 'text-red-700', line: 'bg-red-500' },
-  neutral: { bg: 'bg-slate-50 border-slate-200', text: 'text-slate-600', line: 'bg-slate-300' },
+  negative:  { bg: 'bg-red-50 border-red-200',        text: 'text-red-700',     line: 'bg-red-500'     },
+  stockLow:  { bg: 'bg-amber-50 border-amber-200',    text: 'text-amber-700',   line: 'bg-amber-500'   },
+  stockOut:  { bg: 'bg-red-50 border-red-200',        text: 'text-red-700',     line: 'bg-red-500'     },
+  neutral:   { bg: 'bg-slate-50 border-slate-200',    text: 'text-slate-600',   line: 'bg-slate-300'   },
 };
 
 // ─── METRIC BADGE ────────────────────────────────────────────────
@@ -70,14 +60,7 @@ interface MetricBadgeProps {
   isLargeValue?: boolean;
 }
 
-const MetricBadge = memo<MetricBadgeProps>(({
-  label,
-  value,
-  icon: Icon,
-  colorClass,
-  iconColorClass,
-  isLargeValue = false,
-}) => (
+const MetricBadge = memo<MetricBadgeProps>(({ label, value, icon: Icon, colorClass, iconColorClass, isLargeValue = false }) => (
   <div className={`rounded-xl p-2.5 border transition-all duration-200 ${colorClass} hover:shadow-md`}>
     <p className={`text-[10px] font-semibold flex items-center gap-1 mb-1 ${iconColorClass}`}>
       <Icon className="h-3 w-3" />
@@ -99,7 +82,7 @@ const ProfitLine = memo(({ margin, isProfitable }: { margin: string; isProfitabl
     <div className="mt-3 pt-3 border-t border-slate-100">
       <div className="flex items-center justify-between mb-1">
         <p className={`flex items-center gap-1 text-[11px] font-semibold ${text}`}>
-          <Scale className="h-3 w-3" /> Profit Marjası
+          <Scale className="h-3 w-3" /> Orta Profit Marjası
         </p>
         <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded-md ${text} ${isProfitable ? 'bg-emerald-100' : 'bg-red-100'}`}>
           {margin}%
@@ -131,23 +114,14 @@ interface MobileMenuProps {
 }
 
 const MobileActionMenu = memo<MobileMenuProps>(({
-  isOpen,
-  onClose,
-  isArchived,
-  hasSlug,
-  slug,
-  onEdit,
-  onArchive,
-  onDelete,
+  isOpen, onClose, isArchived, hasSlug, slug, onEdit, onArchive, onDelete,
 }) => (
   <AnimatePresence>
     {isOpen && (
       <>
         <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 z-40 bg-black/20 backdrop-blur-sm"
+          initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+          className="fixed inset-0 z-40"
           onClick={onClose}
         />
         <motion.div
@@ -155,7 +129,7 @@ const MobileActionMenu = memo<MobileMenuProps>(({
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.9, y: -8 }}
           transition={{ type: 'spring', stiffness: 320, damping: 24 }}
-          className="absolute right-2 top-12 z-50 min-w-[180px] rounded-2xl bg-white shadow-[0_8px_40px_rgba(0,0,0,0.18)] ring-1 ring-slate-900/8 overflow-hidden"
+          className="absolute right-2 top-12 z-50 min-w-[180px] rounded-ui bg-ui-surface shadow-[0_8px_40px_rgba(0,0,0,0.18)] ring-1 ring-slate-900/8 overflow-hidden"
         >
           {hasSlug && (
             <a
@@ -208,19 +182,22 @@ const EnhancedProductCardBase = ({
   unarchiveProduct,
   deleteProduct,
   viewMode = 'grid',
+  index = 0,
 }: ProductCardProps) => {
+
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [justDeleted, setJustDeleted] = useState(false);
 
   // ── Calculations ─────────────────────────────────────────────
-  const stock = productTotalStock(p);
-  const lowStock = stock < (p.minStock ?? 5);
-  const discount = isDiscountActive(p);
-  const price = productDisplayPrice(p);
+  const stock        = productTotalStock(p);
+  const lowStock     = stock < (p.minStock ?? 5);
+  const discount     = isDiscountActive(p);
+  const price        = productDisplayPrice(p);
   const regularPrice = minPrice(p);
-  const isArchived = p.archived ?? false;
-  const hasSlug = !!p.slug;
+  const rating       = avgRating(p);
+  const isArchived   = p.archived ?? false;
+  const hasSlug      = !!p.slug;
 
   const productAgeDays = useMemo(() => {
     const days = Math.floor((Date.now() - new Date(p.createdAt).getTime()) / 86_400_000);
@@ -228,48 +205,41 @@ const EnhancedProductCardBase = ({
   }, [p.createdAt]);
 
   const financialMetrics = useMemo(() => {
-    let totalCost = 0;
-    let potentialRevenue = 0;
-    let totalStockQty = 0;
-
+    let totalCost = 0, potentialRevenue = 0, totalStockQty = 0;
     for (const v of p.variants ?? []) {
       const qty = v.stock ?? 0;
-      totalStockQty += qty;
-      totalCost += (v.costPrice ?? p.costPrice ?? 0) * qty;
+      totalStockQty   += qty;
+      totalCost       += (v.costPrice ?? p.costPrice ?? 0) * qty;
       potentialRevenue += variantFinalPrice(p, v) * qty;
     }
-
     const potentialProfit = potentialRevenue - totalCost;
     const profitMargin = potentialRevenue > 0
       ? ((potentialProfit / potentialRevenue) * 100).toFixed(1)
       : '0.0';
-
-    return {
-      totalStockQty,
-      totalCost,
-      potentialRevenue,
-      potentialProfit,
-      profitMargin,
-      isProfitable: potentialProfit >= 0,
-    };
+    return { totalStockQty, totalCost, potentialRevenue, potentialProfit, profitMargin, isProfitable: potentialProfit >= 0 };
   }, [p]);
 
   const primaryImage = (Array.isArray(p.images) ? p.images[0] : null) as ProductImage | null;
-  const imageUrl = safeImageUrl(primaryImage?.url || primaryImage?.src || null);
+  const imageUrl     = safeImageUrl(primaryImage);
   const categoryName = categoryMap[p.categoryId] || 'Naməlum';
 
   let stockColorSet = PROFIT_COLORS.neutral;
   if (lowStock && stock > 0) stockColorSet = PROFIT_COLORS.stockLow;
-  if (stock === 0) stockColorSet = PROFIT_COLORS.stockOut;
+  if (stock === 0)            stockColorSet = PROFIT_COLORS.stockOut;
 
   // ── Delete handlers ──────────────────────────────────────────
   const requestDelete = useCallback(() => setShowDeleteConfirm(true), []);
 
-  const confirmDelete = useCallback(() => {
-    setShowDeleteConfirm(false);
+  const confirmDelete = useCallback(async () => {
+    if (justDeleted) return;
     setJustDeleted(true);
-    setTimeout(() => deleteProduct?.(p.id), 350);
-  }, [deleteProduct, p.id]);
+    try {
+      await deleteProduct?.(p.id);
+      setShowDeleteConfirm(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Məhsul silinmədi');
+    } finally { setJustDeleted(false); }
+  }, [deleteProduct, p.id, justDeleted]);
 
   const cancelDelete = useCallback(() => setShowDeleteConfirm(false), []);
 
@@ -318,10 +288,7 @@ const EnhancedProductCardBase = ({
           </span>
         )}
         {tags.map((t, index) => (
-          <span
-            key={index}
-            className="inline-flex items-center gap-0.5 rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-600"
-          >
+          <span key={index} className="inline-flex items-center gap-0.5 rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-600">
             <Tag className="h-2.5 w-2.5" /> {t}
           </span>
         ))}
@@ -366,8 +333,8 @@ const EnhancedProductCardBase = ({
         isLargeValue
       />
       <MetricBadge
-        label="Stok"
-        value={`${financialMetrics.totalStockQty} ədəd`}
+        label="Stok Vahidi"
+        value={`${financialMetrics.totalStockQty} əd`}
         icon={Layers}
         colorClass={stockColorSet.bg}
         iconColorClass={stockColorSet.text}
@@ -404,19 +371,14 @@ const EnhancedProductCardBase = ({
 
         <motion.article
           layout
+          style={{ '--admin-i': index % 8 } as CSSProperties}
           initial={{ opacity: 0, y: 10 }}
-          animate={
-            justDeleted
-              ? { opacity: 0, x: -40, scale: 0.95 }
-              : { opacity: 1, y: 0 }
-          }
+          animate={justDeleted ? { opacity: 0, x: -40, scale: 0.95 } : { opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -10 }}
           whileHover={{ boxShadow: '0 10px 30px rgba(0,0,0,0.09)' }}
           transition={{ type: 'spring', stiffness: 300, damping: 25 }}
-          className={`group relative overflow-hidden rounded-2xl border bg-white shadow-sm transition-all duration-300 ${
-            isArchived
-              ? 'border-slate-300 opacity-60'
-              : 'border-slate-200 hover:border-emerald-300'
+          className={`admin-product-card admin-card-enter group relative overflow-hidden rounded-2xl border bg-white shadow-sm transition-all duration-300 ${
+            isArchived ? 'border-slate-300 opacity-60' : 'border-slate-200 hover:border-emerald-300'
           }`}
         >
           {renderArchivedOverlay()}
@@ -425,14 +387,10 @@ const EnhancedProductCardBase = ({
           <div className="sm:hidden">
             <div className="flex items-start gap-3 p-3">
               {/* Thumbnail */}
-              <div className="relative h-20 w-20 flex-shrink-0 overflow-hidden rounded-xl bg-slate-50">
+              <div className="relative h-20 w-20 flex-shrink-0 overflow-hidden rounded-ui-sm bg-ui-tint">
                 <Image
-                  src={imageUrl}
-                  alt={p.name ?? 'Məhsul'}
-                  fill
-                  quality={70}
-                  sizes="80px"
-                  className="object-cover"
+                  src={imageUrl} alt={p.name ?? 'Məhsul'} fill quality={70}
+                  sizes="80px" className="object-cover"
                 />
                 {renderBadges()}
               </div>
@@ -446,7 +404,7 @@ const EnhancedProductCardBase = ({
                   {/* Mobile ⋮ menu */}
                   <div className="relative flex-shrink-0">
                     <button
-                      onClick={() => setMobileMenuOpen((v) => !v)}
+                      onClick={() => setMobileMenuOpen(v => !v)}
                       className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors"
                     >
                       <MoreVertical className="h-4 w-4" />
@@ -458,21 +416,23 @@ const EnhancedProductCardBase = ({
                       hasSlug={hasSlug}
                       slug={p.slug ?? ''}
                       onEdit={() => setEditingProduct(p)}
-                      onArchive={() =>
-                        isArchived ? unarchiveProduct(p.id) : archiveProduct(p.id)
-                      }
+                      onArchive={() => isArchived ? unarchiveProduct(p.id) : archiveProduct(p.id)}
                       onDelete={requestDelete}
                     />
                   </div>
                 </div>
 
-                {/* Category + stock */}
+                {/* Category + stats */}
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-[10px] text-slate-500">
                   <span className="flex items-center gap-0.5 text-emerald-600 font-medium">
                     <List className="h-3 w-3" /> {categoryName}
                   </span>
+                  <span className="flex items-center gap-0.5">
+                    <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                    {rating.toFixed(1)}
+                  </span>
                   <span className={`flex items-center gap-0.5 font-semibold ${stockColorSet.text}`}>
-                    <Layers className="h-3 w-3" /> {financialMetrics.totalStockQty} ədəd
+                    <Layers className="h-3 w-3" /> {financialMetrics.totalStockQty} əd
                   </span>
                 </div>
               </div>
@@ -487,7 +447,7 @@ const EnhancedProductCardBase = ({
                 {financialMetrics.isProfitable ? '↑' : '↓'} {currency(financialMetrics.potentialProfit, 0)}
               </span>
               <span className="text-blue-700">{currency(financialMetrics.potentialRevenue, 0)} gəlir</span>
-              <span className="ml-auto text-slate-400">Marja: {financialMetrics.profitMargin}%</span>
+              <span className="ml-auto text-slate-400">Marjа: {financialMetrics.profitMargin}%</span>
             </div>
           </div>
 
@@ -496,12 +456,8 @@ const EnhancedProductCardBase = ({
             {/* Image */}
             <div className="relative w-36 flex-shrink-0 overflow-hidden rounded-l-2xl bg-slate-50">
               <Image
-                src={imageUrl}
-                alt={p.name ?? 'Məhsul'}
-                fill
-                quality={70}
-                sizes="144px"
-                className="object-cover transition-transform duration-300 group-hover:scale-105"
+                src={imageUrl} alt={p.name ?? 'Məhsul'} fill quality={70}
+                sizes="144px" className="object-cover transition-transform duration-300 group-hover:scale-105"
               />
               {renderBadges()}
             </div>
@@ -510,12 +466,14 @@ const EnhancedProductCardBase = ({
             <div className="flex flex-1 flex-col p-4 min-w-0">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <h3 className="text-base font-bold text-slate-900 truncate mb-1">
-                    {p.name}
-                  </h3>
+                  <h3 className="text-base font-bold text-slate-900 truncate mb-1">{p.name}</h3>
                   <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500">
                     <span className="flex items-center gap-1 text-emerald-600 font-medium">
                       <List className="h-3 w-3" /> {categoryName}
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                      {rating.toFixed(1)} ({p.reviews?.length ?? 0})
                     </span>
                     <span className="flex items-center gap-1 text-slate-400">
                       <Clock className="h-3 w-3" /> {productAgeDays} gün
@@ -532,13 +490,10 @@ const EnhancedProductCardBase = ({
                   <span className={financialMetrics.isProfitable ? 'text-emerald-700' : 'text-red-700'}>
                     {currency(financialMetrics.potentialProfit, 0)} mənfəət
                   </span>
-                  <span className="text-blue-700">{financialMetrics.totalStockQty} ədəd</span>
+                  <span className="text-blue-700">{financialMetrics.totalStockQty} vahid</span>
                 </div>
                 <div className="w-32">
-                  <ProfitLine
-                    margin={financialMetrics.profitMargin}
-                    isProfitable={financialMetrics.isProfitable}
-                  />
+                  <ProfitLine margin={financialMetrics.profitMargin} isProfitable={financialMetrics.isProfitable} />
                 </div>
               </div>
             </div>
@@ -558,15 +513,13 @@ const EnhancedProductCardBase = ({
               )}
               <button
                 onClick={() => setEditingProduct(p)}
-                className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-800 transition shadow-sm"
+                className="flex h-9 w-9 items-center justify-center rounded-ui-sm border border-ui-line bg-ui-surface text-ui-muted hover:bg-slate-100 hover:text-slate-800 transition shadow-ui"
                 title="Redaktə et"
               >
                 <Edit3 className="h-4 w-4" />
               </button>
               <button
-                onClick={() =>
-                  isArchived ? unarchiveProduct(p.id) : archiveProduct(p.id)
-                }
+                onClick={() => isArchived ? unarchiveProduct(p.id) : archiveProduct(p.id)}
                 className={`flex h-9 w-9 items-center justify-center rounded-xl border transition shadow-sm ${
                   isArchived
                     ? 'border-indigo-200 bg-indigo-50 text-indigo-600 hover:bg-indigo-600 hover:text-white'
@@ -576,6 +529,7 @@ const EnhancedProductCardBase = ({
               >
                 {isArchived ? <RotateCcw className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
               </button>
+              {/* ── DELETE BUTTON ── */}
               <motion.button
                 whileHover={{ scale: 1.08 }}
                 whileTap={{ scale: 0.92 }}
@@ -606,19 +560,14 @@ const EnhancedProductCardBase = ({
 
       <motion.article
         layout
+        style={{ '--admin-i': index % 8 } as CSSProperties}
         initial={{ opacity: 0, scale: 0.9, y: 15 }}
-        animate={
-          justDeleted
-            ? { opacity: 0, scale: 0.85, y: -20 }
-            : { opacity: 1, scale: 1, y: 0 }
-        }
+        animate={justDeleted ? { opacity: 0, scale: 0.85, y: -20 } : { opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.9, y: 15 }}
         whileHover={{ y: -6, boxShadow: '0 22px 50px rgba(0,0,0,0.13)' }}
         transition={{ type: 'spring', stiffness: 280, damping: 20 }}
-        className={`group relative flex flex-col overflow-hidden rounded-2xl border bg-white shadow-lg transition-all duration-300 ${
-          isArchived
-            ? 'border-slate-300 opacity-60'
-            : 'border-slate-200 hover:border-emerald-300'
+        className={`admin-product-card admin-card-enter group relative flex flex-col overflow-hidden rounded-2xl border bg-white shadow-lg transition-all duration-300 ${
+          isArchived ? 'border-slate-300 opacity-60' : 'border-slate-200 hover:border-emerald-300'
         }`}
       >
         {renderArchivedOverlay()}
@@ -626,10 +575,7 @@ const EnhancedProductCardBase = ({
         {/* Image */}
         <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-50">
           <Image
-            src={imageUrl}
-            alt={p.name ?? 'Məhsul'}
-            fill
-            quality={85}
+            src={imageUrl} alt={p.name ?? 'Məhsul'} fill quality={85}
             sizes="(max-width: 768px) 100vw, (max-width: 1200px) 33vw, 25vw"
             className="object-cover transition-transform duration-500 group-hover:scale-105"
           />
@@ -640,7 +586,7 @@ const EnhancedProductCardBase = ({
           <div className="absolute top-2.5 left-2.5 sm:hidden">
             <div className="relative">
               <button
-                onClick={() => setMobileMenuOpen((v) => !v)}
+                onClick={() => setMobileMenuOpen(v => !v)}
                 className="flex h-8 w-8 items-center justify-center rounded-full bg-white/80 backdrop-blur-sm text-slate-600 shadow-sm"
               >
                 <MoreVertical className="h-4 w-4" />
@@ -652,9 +598,7 @@ const EnhancedProductCardBase = ({
                 hasSlug={hasSlug}
                 slug={p.slug ?? ''}
                 onEdit={() => setEditingProduct(p)}
-                onArchive={() =>
-                  isArchived ? unarchiveProduct(p.id) : archiveProduct(p.id)
-                }
+                onArchive={() => isArchived ? unarchiveProduct(p.id) : archiveProduct(p.id)}
                 onDelete={requestDelete}
               />
             </div>
@@ -677,10 +621,13 @@ const EnhancedProductCardBase = ({
             {renderPriceBlock()}
           </div>
 
-          {/* Stats row (reytingsiz) */}
+          {/* Stats row */}
           <div className="flex items-center justify-between text-[11px] text-slate-600 mb-2 border-b border-slate-100 pb-2">
             <span className={`flex items-center gap-1 font-semibold ${stockColorSet.text}`}>
-              <Layers className="h-3.5 w-3.5" /> {financialMetrics.totalStockQty} ədəd
+              <Layers className="h-3.5 w-3.5" /> {financialMetrics.totalStockQty} vahid
+            </span>
+            <span className="flex items-center gap-1 text-amber-500">
+              <Star className="h-3.5 w-3.5 fill-amber-400" /> {rating.toFixed(1)}
             </span>
             <span className="flex items-center gap-1 text-slate-400">
               <Clock className="h-3.5 w-3.5" /> {productAgeDays} gün
@@ -692,14 +639,12 @@ const EnhancedProductCardBase = ({
           {/* Financials */}
           <div className="mt-auto pt-3">
             {renderFinancialMetrics()}
-            <ProfitLine
-              margin={financialMetrics.profitMargin}
-              isProfitable={financialMetrics.isProfitable}
-            />
+            <ProfitLine margin={financialMetrics.profitMargin} isProfitable={financialMetrics.isProfitable} />
           </div>
 
           {/* ── Action buttons (desktop) ── */}
           <div className="mt-4 hidden sm:flex gap-2 border-t border-slate-100 pt-3">
+            {/* Edit */}
             <Button
               type="button"
               variant="secondary"
@@ -709,6 +654,7 @@ const EnhancedProductCardBase = ({
               <Edit3 className="h-3.5 w-3.5" /> Redaktə
             </Button>
 
+            {/* View in storefront */}
             {hasSlug && (
               <a
                 href={`/products/${p.slug}`}
@@ -721,10 +667,9 @@ const EnhancedProductCardBase = ({
               </a>
             )}
 
+            {/* Archive / Unarchive */}
             <button
-              onClick={() =>
-                isArchived ? unarchiveProduct(p.id) : archiveProduct(p.id)
-              }
+              onClick={() => isArchived ? unarchiveProduct(p.id) : archiveProduct(p.id)}
               className={`flex h-9 w-9 items-center justify-center rounded-xl border transition shadow-sm ${
                 isArchived
                   ? 'border-indigo-200 bg-indigo-50 text-indigo-600 hover:bg-indigo-600 hover:text-white'
@@ -735,6 +680,7 @@ const EnhancedProductCardBase = ({
               {isArchived ? <RotateCcw className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
             </button>
 
+            {/* ── DELETE ── */}
             <motion.button
               whileHover={{ scale: 1.08 }}
               whileTap={{ scale: 0.92 }}

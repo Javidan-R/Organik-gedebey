@@ -1,10 +1,11 @@
 // src/components/admin/products/VariantSelector.tsx
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
-import { resolveVariant, type ResolvedVariant } from '@/lib/utils/variant-utils';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import type { ResolvedVariant } from '@/lib/utils/variant-utils';
+import { useProduct } from '@/hooks/useProducts';
 import { Input, Select, Button, Tooltip } from '@/components/atoms';
-import { Plus, Trash2, Package, Layers } from 'lucide-react';
+import { Plus, Trash2, Package, Layers, Check } from 'lucide-react';
 
 interface VariantSelectorProps {
   productId: string;
@@ -21,76 +22,29 @@ export function VariantSelector({
   onVariantChange,
   onVariantAdd,
   onVariantRemove,
-  disabled = false,
+  disabled = false, 
 }: VariantSelectorProps) {
-  const [variants, setVariants] = useState<ResolvedVariant[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [selected, setSelected] = useState<ResolvedVariant | null>(null);
-
-  // Load variants
-  useEffect(() => {
-    async function loadVariants() {
-      setLoading(true);
-      try {
-        const { db } = await import('@/lib/db');
-        const { productVariants } = await import('@/lib/db/schema');
-        const { eq } = await import('drizzle-orm');
-
-        const variantsData = await db.query.productVariants.findMany({
-          where: eq(productVariants.productId, productId),
-          with: { product: true },
-        });
-
-        const resolved = variantsData.map((v) => ({
-          variantId: v.id,
-          productId: v.productId,
-          price: parseFloat(v.basePrice || '0'),
-          stock: v.stock || 0,
-          costPrice: v.costPrice ? parseFloat(v.costPrice) : undefined,
-          unit: v.unit || 'ədəd',
-          isDefault: v.isDefault || false,
-          isProductFallback: false,
-        }));
-
-        setVariants(resolved);
-
-        // Find selected variant
-        if (selectedVariantId) {
-          const found = resolved.find((v) => v.variantId === selectedVariantId);
-          if (found) {
-            setSelected(found);
-            onVariantChange(found);
-          }
-        } else {
-          // Select default variant
-          const defaultVariant = resolved.find((v) => v.isDefault) || resolved[0];
-          if (defaultVariant) {
-            setSelected(defaultVariant);
-            onVariantChange(defaultVariant);
-          }
-        }
-      } catch (error) {
-        console.error('Error loading variants:', error);
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    if (productId) {
-      loadVariants();
-    }
-  }, [productId, selectedVariantId, onVariantChange]);
+  const productQuery = useProduct(productId);
+  const variants = useMemo<ResolvedVariant[]>(() => (productQuery.data?.variants ?? []).map(variant => ({
+    variantId: variant.id, productId,
+    productName: productQuery.data?.name ?? '', variantName: variant.name,
+    price: variant.price, stock: variant.stock, costPrice: variant.costPrice,
+    unit: variant.unit ?? 'ədəd', isDefault: variant.isDefault ?? false, isProductFallback: false,
+  })), [productQuery.data, productId]);
+  const selected = selectedVariantId ? variants.find(variant => variant.variantId === selectedVariantId) ?? null : null;
+  const loading = !!productId && productQuery.isPending;
 
   const handleSelect = useCallback(
     (variantId: string) => {
       const variant = variants.find((v) => v.variantId === variantId);
       if (variant) {
-        setSelected(variant);
         onVariantChange(variant);
       }
     },
     [variants, onVariantChange]
   );
+
+  if (productQuery.isError) return <div role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-800">Variantlar yüklənmədi. <button type="button" onClick={() => void productQuery.refetch()} className="underline">Yenidən cəhd et</button></div>;
 
   if (loading) {
     return (
@@ -116,6 +70,7 @@ export function VariantSelector({
 
   return (
     <div className="space-y-4">
+      {!selected && <p role="status" className="text-xs text-amber-700">{selectedVariantId ? 'Əvvəlki variant mövcud deyil. Yeni variant seçin.' : 'Məhsul variantını seçin.'}</p>}
       <div className="flex items-center justify-between">
         <label className="text-sm font-semibold text-slate-700 flex items-center gap-2">
           <Layers className="h-4 w-4 text-emerald-600" />
@@ -135,10 +90,11 @@ export function VariantSelector({
           const isLowStock = stock > 0 && stock <= 5;
 
           return (
-            <button
+            <div
               key={variant.variantId}
-              onClick={() => handleSelect(variant.variantId)}
-              disabled={disabled}
+              role="button" tabIndex={disabled ? -1 : 0} aria-disabled={disabled} aria-pressed={isSelected}
+              onKeyDown={event => { if (!disabled && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); handleSelect(variant.variantId); } }}
+              onClick={() => { if (!disabled) handleSelect(variant.variantId); }}
               className={`relative rounded-xl border-2 p-3 text-left transition-all ${
                 isSelected
                   ? 'border-emerald-500 bg-emerald-50 shadow-md'
@@ -150,13 +106,13 @@ export function VariantSelector({
                   <p className="font-bold text-slate-800">
                     {variant.isDefault ? (
                       <span className="flex items-center gap-1">
-                        {variant.variantId.slice(0, 8)}
+                        {variant.variantName || variant.variantId.slice(0, 8)}
                         <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
                           Əsas
                         </span>
                       </span>
                     ) : (
-                      variant.variantId.slice(0, 8)
+                      variant.variantName || variant.variantId.slice(0, 8)
                     )}
                   </p>
                   <p className="text-xs text-slate-500">
@@ -183,6 +139,8 @@ export function VariantSelector({
 
               {onVariantRemove && !variant.isDefault && (
                 <button
+                  type="button"
+                  disabled={disabled}
                   onClick={(e) => {
                     e.stopPropagation();
                     onVariantRemove(variant.variantId);
@@ -193,7 +151,7 @@ export function VariantSelector({
                   <Trash2 className="h-3 w-3" />
                 </button>
               )}
-            </button>
+            </div>
           );
         })}
       </div>

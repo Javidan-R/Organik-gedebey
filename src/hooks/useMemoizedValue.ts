@@ -1,51 +1,22 @@
-import { useMemo, useRef } from 'react';
+import { useState, type DependencyList } from 'react';
 
-/**
- * Custom hook for memoized values with deep comparison
- * Useful when the value is an object or array
- */ 
-export function useMemoizedValue<T>(factory: () => T, deps: React.DependencyList): T {
-  const valueRef = useRef<T | null>(null);
-  const depsRef = useRef<string>(JSON.stringify(deps));
-
-  // Check if dependencies have changed (deep comparison)
-  const currentDepsString = JSON.stringify(deps);
-  const hasDepsChanged = currentDepsString !== depsRef.current;
-
-  if (hasDepsChanged || valueRef.current === null) {
-    valueRef.current = factory();
-    depsRef.current = currentDepsString;
+export function useMemoizedValue<T>(factory: () => T, deps: DependencyList): T {
+  const [cached, setCached] = useState(() => ({ deps, value: factory() }));
+  if (cached.deps.length === deps.length && deps.every((dep, index) => Object.is(dep, cached.deps[index]))) {
+    return cached.value;
   }
-
-  return valueRef.current;
+  const value = factory();
+  setCached({ deps, value });
+  return value;
 }
 
-/**
- * Custom hook for memoized value with shallow comparison
- * Similar to useMemo but with better performance for simple cases
- */
 export function useShallowMemo<T>(value: T): T {
-  const ref = useRef(value);
-  
-  if (ref.current !== value) {
-    ref.current = value;
-  }
-  
-  return ref.current;
+  return value;
 }
 
-/**
- * Custom hook for memoized value with custom comparison function
- */
-export function useMemoizedCompare<T>(
-  value: T,
-  compare: (prev: T, next: T) => boolean
-): T {
-  const ref = useRef(value);
-  
-  if (!compare(ref.current, value)) {
-    ref.current = value;
-  }
-  
-  return ref.current;
+export function useMemoizedCompare<T>(value: T, compare: (previous: T, next: T) => boolean): T {
+  const [previous, setPrevious] = useState(() => value);
+  if (Object.is(previous, value) || compare(previous, value)) return previous;
+  setPrevious(() => value);
+  return value;
 }

@@ -1,12 +1,15 @@
 // components/ui/molecules/CategoryCard.tsx
 "use client";
 
-import { motion } from "framer-motion";
+import Link from "next/link";
+import { motion } from "@/lib/motion";
 import { Sparkles, Star } from "lucide-react";
-import Image from "next/image";
+import Image from "@/components/StorefrontImage";
 import { memo } from "react";
 import type { Category } from "@/lib/types";
-import type { CategoryMeta, BadgeType } from "@/lib/category-metadata";
+import type { LucideIcon } from 'lucide-react';
+type BadgeType = 'premium' | 'seasonal' | 'halal' | 'fresh' | 'select' | 'best' | 'local' | 'import' | 'natural' | 'organic' | 'handmade' | 'special' | 'mountain' | 'gedebey';
+type CategoryMeta = { icon: LucideIcon; bg: string; gradient: string; color: string; badge?: BadgeType; seasonalEmoji?: string };
  
 /* ================================================================
    Alt komponentlər
@@ -44,7 +47,7 @@ Emoji.displayName = 'Emoji';
 const Count = memo(({ count }: { count: number }) => {
   if (count <= 0) return null;
   return (
-    <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 inline-flex items-center gap-0.5 rounded-full bg-white border-2 border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700 shadow-md">
+    <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 inline-flex items-center gap-0.5 rounded-full bg-ui-surface border-2 border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700 shadow-ui-raised">
       <Sparkles className="w-2.5 h-2.5 text-emerald-500" />
       {count > 99 ? "99+" : count}
     </span>
@@ -72,33 +75,20 @@ interface CategoryCardProps {
 }
 
 export const CategoryCard = memo(({ 
-  category, meta, index, variant = 'scroll', isFeatured, className = '' 
+  category, meta, variant = 'scroll', isFeatured, className = ''
 }: CategoryCardProps) => {
   const Icon = meta.icon;
   const count = category._count?.products ?? 0;
   const isScroll = variant === 'scroll';
 
-  const cardVariants = {
-    hidden: { opacity: 0, y: 30, scale: 0.95 },
-    visible: {
-      opacity: 1, y: 0, scale: 1,
-      transition: { delay: Math.min(index * 0.04, 0.4), type: "spring", stiffness: 120, damping: 16 },
-    },
-  };
-
   const iconSize = isScroll ? 'w-16 h-16 sm:w-[72px] sm:h-[72px] md:w-20 md:h-20' : 'w-14 h-14';
   const iconInner = isScroll ? 'w-7 h-7 sm:w-8 sm:h-8 md:w-9 md:h-9' : 'w-6 h-6';
 
   return (
-    <motion.a
-      href={`/category/${category.slug}`}
-      variants={cardVariants}
-      initial="hidden"
-      whileInView="visible"
-      viewport={{ once: true, margin: "-20px" }}
-      whileHover={{ y: -4, scale: 1.03 }}
-      whileTap={{ scale: 0.96 }}
-      className={`group relative flex flex-col items-center text-center cursor-pointer snap-start shrink-0 ${
+    <Link
+      prefetch={false}
+      href={`/categories/${category.slug}`}
+      className={`group relative flex flex-col items-center text-center cursor-pointer motion-safe:transition-transform motion-safe:hover:-translate-y-1 motion-safe:active:scale-95 snap-start shrink-0 ${
         isScroll ? 'w-[100px] sm:w-[120px] md:w-[140px]' : ''
       } ${className}`}
     >
@@ -109,12 +99,12 @@ export const CategoryCard = memo(({
         
         {category.image ? (
           <div className="relative w-full h-full rounded-full overflow-hidden">
-            <Image src={category.image} alt={category.name} fill className="object-cover p-1 rounded-full group-hover:scale-110 transition-transform duration-500" />
+            <Image src={category.image} alt="" fill sizes={isScroll ? "(max-width: 639px) 64px, (max-width: 767px) 72px, 80px" : "56px"} className="object-cover p-1 rounded-full group-hover:scale-110 transition-transform duration-500" />
           </div>
         ) : (
-          <motion.div whileHover={{ rotate: [0, -8, 8, 0] }} transition={{ duration: 0.5 }}>
+          <div>
             <Icon className={`${iconInner} ${meta.color} transition-transform duration-300 group-hover:scale-110`} strokeWidth={1.8} />
-          </motion.div>
+          </div>
         )}
 
         {/* Üst elementlər */}
@@ -131,7 +121,7 @@ export const CategoryCard = memo(({
       {count > 0 && (
         <span className="text-[10px] sm:text-[11px] text-stone-400 mt-0.5">{count} məhsul</span>
       )}
-    </motion.a>
+    </Link>
   );
 });
 CategoryCard.displayName = 'CategoryCard';

@@ -3,6 +3,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { NotificationService } from '@/lib/services/notificationService';
+import { logger } from '@/lib/logger';
 
 export async function DELETE(
   request: NextRequest,
@@ -11,7 +12,7 @@ export async function DELETE(
   try {
     const { id } = await params;
     const { user } = await requireAuth(request, [
-      'ADMIN', 'SUPERADMIN', 'MANAGER', 'WAREHOUSE_STAFF',
+      'ADMIN', 'SUPERADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'SELLER',
     ]);
 
     const deleted = await NotificationService.dismiss(user.id, id);
@@ -21,7 +22,7 @@ export async function DELETE(
         { error: 'Bildiriş tapılmadı və ya silinmə icazəniz yoxdur' },
         { status: 404 }
       );
-    }
+    } 
 
     return NextResponse.json(
       { success: true },
@@ -35,7 +36,7 @@ export async function DELETE(
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('[Notifications API] Dismiss error:', error);
+    logger.error('[Notifications API] Dismiss error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }

@@ -8,11 +8,11 @@ import { logger } from '@/lib/logger';
 
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+  { params }: { params: Promise<{ id: string }> }
+) { 
   try {
     await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
-    const { id } = params;
+    const { id } = await params;
 
     // Basketin mövcudluğunu yoxla
     const [existing] = await db
@@ -55,7 +55,7 @@ export async function POST(
         { status: error.status }
       );
     }
-    logger.error(`[Basket ${params.id} unarchive]`, error);
+    logger.error(`[Basket ${(await params).id} unarchive]`, error as any);
     return NextResponse.json(
       { error: 'Server xətası baş verdi' },
       { status: 500 }

@@ -1,0 +1,67 @@
+/* InstagramStoryRing — Instagram "story" halqası effekti.
+   Quraşdırma: <InstagramStoryRing viewed={false}>{children}</InstagramStoryRing>
+   viewed=false → fırlanan spektr halqa; viewed=true → neytral boz halqa. */
+
+.ring {
+  position: relative;
+  display: inline-flex;
+  padding: 3px;
+  border-radius: var(--isr-radius, 18px);
+  background: conic-gradient(
+    from 210deg,
+    #feda75 0%,
+    #fa7e1e 18%,
+    #d62976 38%,
+    #962fbf 55%,
+    #4f5bd5 75%,
+    #feda75 100%
+  );
+  isolation: isolate;
+}
+
+/* Aktiv (izlənilməmiş) story — yüngül sheen süpürməsi */
+.ring[data-active='true']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, .38) 48%, transparent 62%);
+  background-size: 250% 100%;
+  animation: isr-sheen 3.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.ring[data-viewed='true'] {
+  background: #c9c9c9;
+}
+
+/* Dairəvi variant (avatar üçün) */
+.ring[data-shape='circle'] {
+  border-radius: 999px;
+}
+.ring[data-shape='circle'][data-active='true']::after {
+  border-radius: inherit;
+}
+
+.inner {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: block;
+  height: 100%;
+  overflow: hidden;
+  border-radius: calc(var(--isr-radius, 18px) - 3px);
+  background: var(--sf-surface, #fff);
+}
+.ring[data-shape='circle'] .inner {
+  border-radius: 999px;
+}
+
+@keyframes isr-sheen {
+  0%, 55% { background-position: 130% 0; }
+  100% { background-position: -130% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ring[data-active='true']::after { animation: none; }
+}

@@ -20,7 +20,7 @@ export default function ROISimulator({
   discount,
   setDiscount,
   salesIncrease,
-  setSalesIncrease,
+  setSalesIncrease, 
   result,
   formatCurrency,
 }: ROISimulatorProps) {
@@ -29,7 +29,7 @@ export default function ROISimulator({
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.4, delay: 0.15 }}
-      className="p-5 rounded-2xl bg-white shadow-sm border border-slate-200"
+      className="p-5 rounded-ui bg-ui-surface shadow-ui border border-ui-line"
     >
       <h3 className="text-md font-bold text-slate-800 flex items-center gap-2 mb-4">
         <Percent className="w-4 h-4 text-indigo-600" />
@@ -42,7 +42,7 @@ export default function ROISimulator({
             label="Endirim faizi (%)"
             type="number"
             value={discount}
-            onChange={(e) => setDiscount(Number(e.target.value))}
+            onChange={(e) => setDiscount(Number(e))}
             min={0}
             max={100}
             icon={<Percent className="w-3 h-3" />}
@@ -53,7 +53,7 @@ export default function ROISimulator({
             label="Gözlənilən satış artımı (%)"
             type="number"
             value={salesIncrease}
-            onChange={(e) => setSalesIncrease(Number(e.target.value))}
+            onChange={(e) => setSalesIncrease(Number(e))}
             min={0}
             icon={<TrendingUp className="w-3 h-3" />}
           />

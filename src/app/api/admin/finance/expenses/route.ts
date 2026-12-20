@@ -3,16 +3,19 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth, AuthError } from '@/lib/auth'
+import { requireCsrf } from '@/lib/csrf'
 import { db } from '@/lib/db'
 import { expenses } from '@/lib/db/schema'
 import { eq, gte, lte, sql, desc, and, like } from 'drizzle-orm'
 import { z } from 'zod'
+import { logger } from '@/lib/logger';
+import { parsePaginationParams } from '@/lib/validation';
 
 const createExpenseSchema = z.object({
   category: z.enum(['SUPPLIES', 'DELIVERY', 'RENT', 'UTILITIES', 'SALARIES', 'MARKETING', 'OTHER']),
-  description: z.string().min(5, 'Təsvir ən az 5 simvol olmalıdır'),
-  amount: z.string().min(1, 'Məbləğ tələb olunur'),
-  date: z.string().optional(),
+  description: z.string().trim().min(5, 'Təsvir ən az 5 simvol olmalıdır').max(1000),
+  amount: z.string().regex(/^\d{1,8}(?:\.\d{1,2})?$/).refine(value => Number(value) > 0),
+  date: z.iso.date().optional(),
   paymentMethod: z.string().optional(),
   receiptUrl: z.string().url().optional().or(z.literal('')),
 })
@@ -22,8 +25,18 @@ export async function GET(request: NextRequest) {
     await requireAuth(request, ['ADMIN', 'MANAGER', 'SUPERADMIN'])
     
     const { searchParams } = new URL(request.url)
-    const page = parseInt(searchParams.get('page') || '1')
-    const limit = parseInt(searchParams.get('limit') || '50')
+    if (searchParams.get('view') === 'summary') {
+      // The timestamp is stored in UTC without a timezone by the database driver.
+      const day = sql<string>`((${expenses.date} AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Baku')::date::text`;
+      const rows = await db.select({
+        date: day,
+        category: expenses.category,
+        amount: sql<string>`sum(${expenses.amount})`,
+      }).from(expenses).groupBy(day, expenses.category);
+      return NextResponse.json({ rows });
+    }
+
+    const { page, limit } = parsePaginationParams(searchParams)
     const category = searchParams.get('category')
     const dateFrom = searchParams.get('dateFrom')
     const dateTo = searchParams.get('dateTo')
@@ -43,10 +56,10 @@ export async function GET(request: NextRequest) {
 
     const offset = (page - 1) * limit
 
-    const expensesData = await (db.query as any).expenses.findMany({
+    const expensesData = await db.query.expenses.findMany({
       where: conditions.length > 0 ? and(...conditions) : undefined,
       with: {
-        createdByUser: {
+        createdBy: {
           columns: {
             id: true,
             firstName: true,
@@ -55,7 +68,7 @@ export async function GET(request: NextRequest) {
           },
         },
       },
-      orderBy: [desc(expenses.date)],
+      orderBy: [desc(expenses.date), desc(expenses.id)],
       limit,
       offset,
     })
@@ -66,8 +79,8 @@ export async function GET(request: NextRequest) {
       .where(conditions.length > 0 ? and(...conditions) : undefined)
     const count = Number(totalResult[0]?.count ?? 0)
 
-    // Calculate totals by category
-    const categoryTotals = await db
+    // The finance table obtains its totals from the grouped summary.
+    const categoryTotals = searchParams.get('includeTotals') === 'false' ? undefined : await db
       .select({
         category: expenses.category,
         total: sql<string>`COALESCE(SUM(CAST(${expenses.amount} AS DECIMAL)), '0')`,
@@ -91,15 +104,14 @@ export async function GET(request: NextRequest) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status })
     }
-    console.error('Finance expenses GET error:', error)
+    logger.error('Finance expenses GET error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
-    await requireAuth(request, ['ADMIN', 'MANAGER', 'SUPERADMIN'])
-    
+    await requireCsrf(request)
     const session = await requireAuth(request, ['ADMIN', 'MANAGER', 'SUPERADMIN'])
     const userId = session.user?.id
 
@@ -127,7 +139,7 @@ export async function POST(request: NextRequest) {
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: 'Validasiya xətası', details: error.issues }, { status: 400 })
     }
-    console.error('Finance expenses POST error:', error)
+    logger.error('Finance expenses POST error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }

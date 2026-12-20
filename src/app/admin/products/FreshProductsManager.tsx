@@ -1,6 +1,7 @@
 // src/app/admin/products/FreshProductsManager.tsx
 'use client';
 
+import type { ProductStatus } from '@/types/products';
 import { useState, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { Sparkles, Clock, Search } from 'lucide-react';
@@ -54,8 +55,8 @@ const toggleUpcoming = useCallback((id: string, isUpcoming: boolean) => {
   const product = products.find(p => p.id === id);
   if (!product) return;
 
-  const statusTags = isUpcoming
-    ? [...new Set([...(product.statusTags || []), 'upcoming'])]
+  const statusTags: ProductStatus[] = isUpcoming
+    ? [...new Set([...(product.statusTags || []), 'upcoming' as const])]
     : (product.statusTags || []).filter(t => t !== 'upcoming');
 
   // ✅ DÜZƏLİŞ: statusTags faktiki olaraq ötürülür
@@ -66,7 +67,7 @@ const bulkSetUpcoming = useCallback(() => {
   selectedIds.forEach(id => {
     const product = products.find(p => p.id === id);
     if (!product) return;
-    const statusTags = [...new Set([...(product.statusTags || []), 'upcoming'])];
+    const statusTags = [...new Set([...(product.statusTags || []), 'upcoming' as const])];
     // ✅ DÜZƏLİŞ: statusTags faktiki olaraq ötürülür
     updateProduct({ ...product, statusTags });
   });
@@ -82,7 +83,7 @@ const bulkSetUpcoming = useCallback(() => {
             Təzə Məhsulların İdarə Edilməsi
           </h2>
           <p className="text-sm text-slate-500 mt-1">
-            "Təzə Gəldi" səhifəsində görünən məhsulları idarə edin
+            “Təzə Gəldi” səhifəsində görünən məhsulları idarə edin
           </p>
         </div>
       </div>
@@ -136,7 +137,7 @@ const bulkSetUpcoming = useCallback(() => {
       </div>
 
       {/* Products List */}
-      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+      <div className="bg-ui-surface rounded-ui border border-ui-line overflow-hidden">
         {filteredProducts.length === 0 ? (
           <div className="text-center py-12">
             <p className="text-slate-500 font-bold">Məhsul tapılmadı</p>

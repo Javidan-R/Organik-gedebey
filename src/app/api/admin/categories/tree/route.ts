@@ -1,7 +1,7 @@
 // src/app/api/admin/categories/tree/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAuth, AuthError } from '@/lib/auth-helpers';
+import { requireAuth, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { categories } from '@/lib/db/schema';
 import { eq, desc, and } from 'drizzle-orm';

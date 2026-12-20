@@ -11,7 +11,8 @@ import {
 } from '@/lib/db/schema';
 import { eq, and, gte, lte, sql, inArray, sum, count, avg, desc } from 'drizzle-orm';
 import { requireAuth, AuthError } from '@/lib/auth';
-
+import { logger } from '@/lib/logger';
+ 
 // ─── Köməkçi: Tarix aralığını hesabla ─────────────────────────────────
 function getDateRange(period: string, start?: string, end?: string): { startDate: Date; endDate: Date; previousStart: Date; previousEnd: Date } {
   const now = new Date();
@@ -258,7 +259,7 @@ export async function GET(request: NextRequest) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('[dashboard] GET error:', error);
+    logger.error('[dashboard] GET error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }

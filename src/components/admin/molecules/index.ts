@@ -2,7 +2,7 @@
 export { AdvancedHighlights } from './AdvancedHighlights';
 export { default as AiInsightPanel } from './AiInsightPanel';
 export { default as BasicTab } from './BasicTab';
-export { DeleteConfirmToast } from './Deleteconfirmtoast';
+export { DeleteConfirmToast } from './DeleteConfirmToast';
 export { default as InventorySummary } from './InventorySummary';
 export { default as LabelsTab } from './LabelsTab';
 export { default as OrdersPageSkeleton } from './OrdersPageSkeleton';

@@ -17,7 +17,7 @@ const colorMap: Record<Accent, { bg: string; text: string }> = {
 };
 
 const DEFAULT: Accent = 'emerald';
-
+ 
 export function StatCard({
   icon,
   label,
@@ -38,7 +38,7 @@ export function StatCard({
     <motion.div
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      className="rounded-3xl border border-slate-100 bg-white px-4 py-4 shadow-md shadow-slate-50 md:px-5 md:py-5"
+      className="rounded-ui-lg border border-ui-line bg-ui-surface px-4 py-4 shadow-ui-raised shadow-slate-50 md:px-5 md:py-5"
     >
       <div className={`mb-2 inline-flex h-9 w-9 items-center justify-center rounded-2xl ${bg} ${text}`}>
         {icon}

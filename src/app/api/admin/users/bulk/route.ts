@@ -7,7 +7,8 @@ import { db } from '@/lib/db'
 import { users, notifications } from '@/lib/db/schema'
 import { inArray } from 'drizzle-orm'
 import { z } from 'zod'
-
+import { logger } from '@/lib/logger';
+ 
 const bulkActionSchema = z.object({
   action: z.enum(['block', 'unblock', 'delete', 'activate']),
   userIds: z.array(z.string().uuid()).min(1, 'Ən azı bir istifadəçi seçilməlidir'),
@@ -126,7 +127,7 @@ export async function POST(request: NextRequest) {
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: 'Validasiya xətası', details: error.issues }, { status: 400 })
     }
-    console.error('Bulk users POST error:', error)
+    logger.error('Bulk users POST error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }

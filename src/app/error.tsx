@@ -15,7 +15,7 @@ export default function GlobalError({
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50 p-6">
-      <div className="max-w-md w-full bg-white rounded-2xl shadow-lg border border-gray-100 p-8 text-center">
+      <div className="max-w-md w-full bg-ui-surface rounded-ui shadow-lg border border-ui-line p-8 text-center">
         <h2 className="text-2xl font-bold text-red-600 mb-3">Xəta baş verdi</h2>
         <p className="text-gray-600 mb-6">
           Gözlənilməz bir problem yarandı. Zəhmət olmasa yenidən cəhd edin.

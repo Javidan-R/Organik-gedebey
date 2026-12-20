@@ -1,52 +1,56 @@
-// src/hooks/usePusher.ts
 'use client';
 
 import { useEffect, useRef, useCallback } from 'react';
-import Pusher from 'pusher-js';
+import Pusher, { type Channel } from 'pusher-js';
 
 const pusherKey = process.env.NEXT_PUBLIC_PUSHER_KEY;
 const pusherCluster = process.env.NEXT_PUBLIC_PUSHER_CLUSTER || 'eu';
 
+type Connection = {
+  client: Pusher;
+  channels: Map<string, { channel: Channel; subscribers: number }>;
+};
+
 export function usePusher(userId: string | null) {
-  const pusherRef = useRef<Pusher | null>(null);
-  const channelsRef = useRef<Map<string, any>>(new Map());
+  const connection = useRef<Connection | null>(null);
 
   useEffect(() => {
     if (!userId || !pusherKey) return;
-
-    // Pusher client initialize et
-    if (!pusherRef.current) {
-      pusherRef.current = new Pusher(pusherKey, {
-        cluster: pusherCluster,
-        authEndpoint: '/api/pusher/auth',
-        forceTLS: true,
-      });
-    }
+    const client = new Pusher(pusherKey, { cluster: pusherCluster, authEndpoint: '/api/pusher/auth', forceTLS: true });
+    const channels: Connection['channels'] = new Map();
+    connection.current = { client, channels };
 
     return () => {
-      // Cleanup
-      channelsRef.current.forEach((channel, name) => {
-        channel.unbind_all();
-        pusherRef.current?.unsubscribe(name);
-      });
-      channelsRef.current.clear();
-      pusherRef.current?.disconnect();
-      pusherRef.current = null;
+      for (const [name, entry] of channels) {
+        entry.channel.unbind_all();
+        client.unsubscribe(name);
+      }
+      channels.clear();
+      client.disconnect();
+      connection.current = null;
     };
   }, [userId]);
 
-  const subscribe = useCallback((channelName: string, eventName: string, callback: (data: any) => void) => {
-    if (!pusherRef.current) return () => {};
+  const subscribe = useCallback(<Payload,>(name: string, event: string, callback: (data: Payload) => void) => {
+    const active = connection.current;
+    if (!active) return () => {};
+    const { client, channels } = active;
+    const entry = channels.get(name) ?? { channel: client.subscribe(name), subscribers: 0 };
+    const listener = (data: Payload) => callback(data);
+    entry.channel.bind(event, listener);
+    entry.subscribers += 1;
+    channels.set(name, entry);
 
-    const channel = pusherRef.current.subscribe(channelName);
-    channel.bind(eventName, callback);
-
-    channelsRef.current.set(channelName, channel);
-
+    let subscribed = true;
     return () => {
-      channel.unbind(eventName, callback);
-      pusherRef.current?.unsubscribe(channelName);
-      channelsRef.current.delete(channelName);
+      if (!subscribed || channels.get(name) !== entry) return;
+      subscribed = false;
+      entry.channel.unbind(event, listener);
+      entry.subscribers -= 1;
+      if (entry.subscribers === 0) {
+        channels.delete(name);
+        client.unsubscribe(name);
+      }
     };
   }, []);
 

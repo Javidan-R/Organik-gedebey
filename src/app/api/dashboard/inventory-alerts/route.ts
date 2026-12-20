@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { getLowStockVariants, getOutOfStockVariants } from '@/lib/db/repositories/analyticsRepository';
 import { getCachedOrCompute } from '@/lib/cache/dashboardCache';
+import { logger } from '@/lib/logger';
 
 export async function GET(request: NextRequest) {
   try {
@@ -17,7 +18,7 @@ export async function GET(request: NextRequest) {
     const { data, cached } = await getCachedOrCompute('dashboard:inventory-alerts', 30, async () => {
       const [lowStock, outOfStock] = await Promise.all([getLowStockVariants(), getOutOfStockVariants()]);
       return { lowStock, outOfStock };
-    });
+    }); 
 
     return NextResponse.json({
       lowStockCount: data.lowStock.length,
@@ -30,7 +31,7 @@ export async function GET(request: NextRequest) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('[dashboard/inventory-alerts] GET error:', error);
+    logger.error('[dashboard/inventory-alerts] GET error:', { error });
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }

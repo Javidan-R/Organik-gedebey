@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { products } from "@/lib/db/schema";
 import { and, eq, gte, or, desc } from "drizzle-orm";
+import { logger } from '@/lib/logger';
 
 export async function GET() {
   try {
@@ -19,7 +20,7 @@ export async function GET() {
           or(
             eq(products.isNewArrival, true),
             gte(products.createdAt, twoDaysAgo) // ← Date obyekti
-          )
+          ) 
         )
       )
       .orderBy(desc(products.createdAt));
@@ -29,7 +30,7 @@ export async function GET() {
       total: list.length 
     });
   } catch (error) {
-    console.error("Fresh today error:", error);
+    logger.error("Fresh today error:", error);
     return NextResponse.json(
       { error: "Server xətası" },
       { status: 500 }

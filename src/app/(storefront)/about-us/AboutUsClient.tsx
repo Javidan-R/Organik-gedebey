@@ -1,364 +1,621 @@
-// src/app/(storefront)/about-us/AboutUsClient.tsx
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
-import { motion, useScroll, useTransform } from 'framer-motion';
-import Image from 'next/image';
+import React, { useRef, useState } from 'react';
+import { motion, useScroll, useTransform, useSpring, useReducedMotion } from '@/lib/motion';
+import Image from '@/components/StorefrontImage';
+import Link from 'next/link';
 import {
-  Sparkles, Leaf, Award, Heart, ChevronRight,
-  MapPin, Users, TrendingUp, Shield, Zap, ArrowRight, Globe
+  Sparkles,
+  Leaf,
+  Heart,
+  ChevronDown,
+  MapPin,
+  Mountain,
+  SunMedium,
+  CheckCircle2,
+  Compass,
+  Droplet,
+  Trees,
+  CloudSun,
+  Flame,
+  Wind,
+  Clock,
+  ArrowRight,
+  BookOpen,
+  Award,
+  ShieldCheck,
+  Feather,
+  Flower2,
 } from 'lucide-react';
+import './yaylaq-about.css';
 import type { Section, Region, Stat } from './page';
 
-function EmptyState({ message = 'Hələ məlumat yoxdur' }: { message?: string }) {
-  return (
-    <div className="flex flex-col items-center justify-center py-20 text-center">
-      <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mb-4">
-        <Leaf className="w-8 h-8 text-slate-400" />
-      </div>
-      <p className="text-slate-500 text-lg">{message}</p>
-    </div>
-  );
-}
-
-const iconMap: Record<string, React.ComponentType<any>> = {
-  Users, Globe, Award, Zap, Leaf, Heart, Shield, TrendingUp,
-};
-
-// Client‑only random star generator (hydrasiyaya uyğun)
-function useClientDimensions() {
-  const [winSize, setWinSize] = useState({ w: 1200, h: 800 });
-  useEffect(() => {
-    const handleResize = () => setWinSize({ w: window.innerWidth, h: window.innerHeight });
-    handleResize();
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
-  return winSize;
-}
-
-function useRandomStars(count: number, width: number, height: number) {
-  return useMemo(() => {
-    return Array.from({ length: count }, () => ({
-      x: Math.random() * width,
-      y: Math.random() * height,
-      duration: 3 + Math.random() * 2,
-      delay: Math.random() * 2,
-    }));
-  }, [count]);
-}
-
-export function AboutUsClient({
-  sections,
-  regions,
-  stats,
-}: {
+interface AboutUsClientProps {
   sections: Section[];
   regions: Region[];
   stats: Stat[];
-}) {
-  const { scrollY } = useScroll();
-  const heroOpacity = useTransform(scrollY, [0, 500], [1, 0]);
-  const heroScale = useTransform(scrollY, [0, 500], [1, 0.8]);
-  const heroY = useTransform(scrollY, [0, 500], [0, 200]);
+}
 
-  const heroSection = sections.find((s) => s.sectionType === 'hero');
-  const storySection = sections.find((s) => s.sectionType === 'story');
-  const valuesSection = sections.find((s) => s.sectionType === 'values');
-  const ctaSection = sections.find((s) => s.sectionType === 'cta');
+// ─── 1. KƏNDİN 4 FƏSLİ (DƏRİN VƏ GENİŞ HEKAYƏLƏR) ──────────────────────────
+const DETAILED_SEASONS = [
+  {
+    season: 'Yaz Fəsli',
+    period: 'Aprel – May',
+    title: 'Dağların Oyanışı və İlk Şəfalı Çiçəklər',
+    quote: '«Qar əriyər, torpaq nəfəs alar, bulaqlar dağların nəğməsini oxuyar...»',
+    desc: 'Murovdağın ətəklərində qarlar əriyib saf çaylara qarışanda Gədəbəy torpağı qış yuxusundan ayılır. Alp çəmənliklərində ilk bənövşələr, zəfəranlar və yabanı kəklikotular cücərir. Bu dövr torpağın ən bakir və mineral baxımından ən zəngin vaxtıdır. Fermerlərimiz babalarından qalan adətlə torpağa əl vurur, bağ-bağatda yaz təmizliyi başlayır. Arılar pətəklərdən çıxaraq təbiətin ilk şəfalı nektarını toplamağa başlayır. Heç bir texnika təbiətin bu incə oyanışına müdaxilə etmir.',
+    tradition: 'Bulaq başı ritualları və yabanı yaz göyərtilərinin (çiriş, qulançar, quşəppəyi) toplanması.',
+    gradient: 'from-emerald-700 to-teal-600',
+    image: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?q=80&w=1200&auto=format&fit=crop',
+    tag: 'Təbiətin Bakir Çağı',
+  },
+  {
+    season: 'Yay Fəsli',
+    period: 'İyun – Avqust',
+    title: 'Alp Alaçıqlarına Köç və Min Bir Çiçək Balı',
+    quote: '«Yaylaq elə bir məkandır ki, orada buludlar başının üstündən yox, ayağının altından keçər...»',
+    desc: 'İsti yay günlərində aran istisindən uzaqlaşan kənd camaatı 2200 metr yüksəklikdəki sərin yaylaqlara köç edir. Ağ kətan çadırlar və alaçıqlar qurulur. İnəklər və qoyunlar min bir dərdə dəva olan alp kəklikotusu, dağ yoncası və yabanı yovşanla bəslənir. Südün tərkibi vitaminlə dolur, taxta nehrələrdə kərə yağı çalxalanır. Arıçılar pətəkləri ən uca qayalıqlara çıxarır ki, arılar sivilizasiyadan uzaq, saf dağ çiçəklərindən bal süzsün. Bu bal sadəcə qida deyil, min illərin şəfalı məlhəmidir.',
+    tradition: 'Taxta nehrədə kərə yağı çalxalanması və səhər tezdən qaymaq yığımı.',
+    gradient: 'from-amber-500 to-yellow-600',
+    image: 'https://images.unsplash.com/photo-1500382017468-9049fed747ef?q=80&w=1200&auto=format&fit=crop',
+    tag: 'Bərəkətin Zirvəsi',
+  },
+  {
+    season: 'Payız Fəsli',
+    period: 'Sentyabr – Noyabr',
+    title: 'Torpağın Səxavəti, Qara Gil Küplər və Doşab Qazanları',
+    quote: '«Torpağa verdiyin sevgi payızda süfrənə bərəkət olaraq qayıdar...»',
+    desc: 'Payız dağlarda rənglərin möhtəşəm simfoniyasıdır. Meşələr qızılı və qırmızı rənglərə bürünür. Məşhur Gədəbəy qırmızı kartofu torpaqdan xüsusi ehtiramla yığılır. Kənd qadınları həyətlərdə odun ocaqları qalayır; qara tut və yabanı meşə meyvələri mis qazanlarda saatlarla qaynadılaraq şəfalı doşablara çevrilir. Pendirlər xüsusi daş quyularda basdırılmış gil küplərə və motallara doldurulur ki, qışa qədər özünəməxsus kəskin ləzzətini tapsın.',
+    tradition: 'Odun ocağında mis qazanlarda şəkərsiz təbii bəhməz və doşab bişirilməsi.',
+    gradient: 'from-orange-600 to-amber-700',
+    image: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?q=80&w=1200&auto=format&fit=crop',
+    tag: 'Torpağın Mükafatı',
+  },
+  {
+    season: 'Qış Fəsli',
+    period: 'Dekabr – Mart',
+    title: 'Bəyaz Sükut, Od Ocağı və Şəfalı Samovar Çayları',
+    quote: '«Kənd evində ocaq yanırsa, süfrədə təbii bal varsa, qış ən gözəl nağıldır...»',
+    desc: 'Qışda Murov dağları qalın ağ örpəyə bürünür, dərələrə səssizlik çökür. Bu sükutda kənd evləri həyatın və ailə birliyinin mərkəzinə çevrilir. Peçlərdə quru palıd və fıstıq odunları çırtıldayır. Yaydan yığılıb qurudulmuş kəklikotu, itburnu, yabanı nanə samovarda dəmlənir. Süfrələrə kənd motal pendiri, nehrə yağı və kəhrəba rəngli dağ balı düzülür. Qış kəndlinin torpağa hörmətlə dincəlməyə imkan verdiyi, gələcək yaz üçün güc topladığı müqəddəs zamandır.',
+    tradition: 'Təndir çörəyinin bişirilməsi və ocaq başında köhnə dastan və kənd rəvayətlərinin danışılması.',
+    gradient: 'from-sky-700 to-indigo-900',
+    image: 'https://images.unsplash.com/photo-1517299321609-52687d1bc55a?q=80&w=1200&auto=format&fit=crop',
+    tag: 'Sükut və Ruhun Dincəlməsi',
+  },
+];
 
-  const winSize = useClientDimensions();
-  const stars = useRandomStars(20, winSize.w, winSize.h);
+// ─── 2. ƏNƏNƏVİ KƏND SƏNƏTKARLIĞI VƏ ƏL ƏMƏYİ ──────────────────────────────
+const VILLAGE_CRAFTS = [
+  {
+    title: 'Cökə Ağacından Yonulmuş Nehrələr',
+    subtitle: 'Metalın toxunmadığı saf kərə yağı',
+    desc: 'Bizim kəndlərdə nehrə sadəcə qab deyil, ailə yadigarıdır. Yaşlı ustalar tərəfindən dağ cökəsindən oyulan nehrələr südün təbii xüsusiyyətlərini qoruyur. Təmiz dağ qaymağı bu taxta qablarda saatlarla əllə çalxalanır. Nəticədə alınan sarı yağın içində təbii süd damcıları və dağ çiçəklərinin ətri qalır.',
+    icon: Trees,
+    accent: 'border-amber-300',
+  },
+  {
+    title: 'Qədim Dağ Arıçılığı və Təbii Şan',
+    subtitle: 'Heç bir şəkər və kimyəvi qatqı olmadan',
+    desc: 'Yaylaq arıçılığı sənaye üsullarını qətiyyətlə rədd edir. Arı ailələrimiz dağ kəklikotusu, pişikotu və sarı çobanyastığı ilə örtülmüş qayalıq dərələrdə yerləşdirilir. Arıya şərbət və ya kimyəvi gücləndirici verilmir; bal yalnız arının öz zəhməti və dağın səxavəti ilə hasilə gəlir.',
+    icon: Sparkles,
+    accent: 'border-emerald-300',
+  },
+  {
+    title: 'Daş Quyularda Motal Pendiri Məbədi',
+    subtitle: 'Aylarla torpağın sərinliyində yetişən dad',
+    desc: 'Motal pendirinin sirri onun yetişmə mühitindədir. Qoyun südü təbii mayalanır, sonra təmiz dağ yarpızı və kəklikotu ilə qatışdırılaraq xüsusi təbii dərilərə yığılır. Bu motallar kənd həyətlərindəki qədim daş quyularda aylarla sərinlikdə yetişdirilir. Zaman bu pendirə əvəzolunmaz kəskinlik və dərin ləzzət verir.',
+    icon: Mountain,
+    accent: 'border-teal-300',
+  },
+  {
+    title: 'Köz Üstündə Mis Qazanlar və Bəhməz',
+    subtitle: 'Nənələrimizin ənənəvi şirəçəkmə sənəti',
+    desc: 'Payızda bağlardan dərələn qara tut və yabanı meyvələr əllə sıxılır, duru şirə qədim üsulla təmiz ağ torpaqla mayalanır və günlərlə iri mis qazanlarda zəif köz üstündə qatılaşana qədər qaynayır. İçində bir qram belə şəkər olmayan bu doşab təbii vitamin anbarıdır.',
+    icon: Flame,
+    accent: 'border-rose-300',
+  },
+];
+
+// ─── 3. FERMERLƏRİMİZİN MANİFESTİ (TƏBİƏT ANDI) ─────────────────────────────
+const MANIFESTO_POINTS = [
+  {
+    title: 'Torpağın Müqəddəsliyi',
+    desc: 'Biz torpağı istismar etmirik, onunla bir ailə kimi yaşayırıq. Heç bir sintetik dərman, kimyəvi zəhər və süni gübrə bizim əkin sahələrimizə və yaylaqlarımıza daxil ola bilməz.',
+  },
+  {
+    title: 'Sonsuz Təravət Hörməti',
+    desc: 'Bizim üçün qida fabrik məhsulu deyil, canlı enerjidir. Məhsul dağda necə təzə və təbiidsə, süfrənizə də eynilə o cür saf çatmalıdır.',
+  },
+  {
+    title: 'Əcdadların Yolu',
+    desc: 'Biz nənə və babalarımızın qoyduğu mayalama, saxlama və yetişdirmə qaydalarını müasir tələskənliyə qurban vermirik. Ləzzət təbiətin tələb etdiyi vaxtda yetişməlidir.',
+  },
+  {
+    title: 'Kənd İnsanına Dəstək',
+    desc: 'Hər bağlama dağ kəndində yaşayan zəhmətkeş bir ailənin halal əməyidir. Biz kənd ilə şəhər arasında səmimi, vicdanlı və etibarlı bir könül körpüsüyük.',
+  },
+];
+
+export function AboutUsClient({ sections, regions, stats }: AboutUsClientProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [activeSeasonTab, setActiveSeasonTab] = useState(0);
+
+  // Scroll və Parallaks effekti
+  const { scrollYProgress } = useScroll({
+    target: containerRef,
+    offset: ['start start', 'end end'],
+  });
+
+  const smoothProgress = useSpring(scrollYProgress, { stiffness: 80, damping: 20 });
+  const heroParallax = useTransform(smoothProgress, [0, 0.3], [0, 100]);
+  const reduced = useReducedMotion();
+
+  const heroSection = sections.find((s) => s.sectionType === 'hero') || sections[0];
+  const storySection = sections.find((s) => s.sectionType === 'story') || sections[1];
+  const valuesSection = sections.find((s) => s.sectionType === 'values') || sections[2];
+  const ctaSection = sections.find((s) => s.sectionType === 'cta') || sections[3];
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-sky-50 via-white to-emerald-50/30 overflow-x-hidden">
-      {/* Hero */}
-      <motion.section
-        style={{ opacity: heroOpacity, scale: heroScale, y: heroY }}
-        className="relative min-h-screen flex items-center justify-center overflow-hidden"
-      >
-        <div className="absolute inset-0 bg-gradient-to-br from-emerald-700 via-teal-700 to-sky-800">
-          <div className="absolute inset-0 bg-black/30" />
-          {stars.map((star, i) => (
-            <motion.div
-              key={i}
-              className="absolute w-2 h-2 bg-white/30 rounded-full"
-              style={{ left: star.x, top: star.y }}
-              animate={{ y: [0, -100, 0], opacity: [0.3, 0.6, 0.3] }}
-              transition={{ duration: star.duration, repeat: Infinity, delay: star.delay }}
+    <div
+      ref={containerRef}
+      className="yaylaq-about relative min-h-screen bg-[#FAF7F2] text-slate-900 selection:bg-emerald-800 selection:text-white"
+    >
+      {/* ─── 1. BÖLMƏ: HERO (Dağların Zirvəsi və Yaylaq Əzəməti) ───────────── */}
+      <section className="yaylaq-about-hero">
+        {/* Parallaks Dağ Zirvəsi Şəkli */}
+        <motion.div style={{ y: reduced ? 0 : heroParallax }} className="yaylaq-about-landscape">
+          <Image
+            src={heroSection?.imageUrl || '/images/home/yaylaq-meadow.jpg'}
+            alt=""
+            fill
+            priority
+            sizes="100vw"
+            className="object-cover object-center"
+          />
+          {/* Dağ meşəsi və duman çalarları */}
+          <div className="yaylaq-about-shade" />
+        </motion.div>
+
+        {/* Dağ Relyefi SVG */}
+        <div className="absolute inset-x-0 bottom-0 pointer-events-none -z-10 opacity-35">
+          <svg viewBox="0 0 1440 320" fill="none" className="w-full h-auto">
+            <path
+              d="M0,192L60,181.3C120,171,240,149,360,160C480,171,600,213,720,218.7C840,224,960,192,1080,170.7C1200,149,1320,139,1380,133.3L1440,128L1440,320L1380,320C1320,320,1200,320,1080,320C960,320,840,320,720,320C600,320,480,320,360,320C240,320,120,320,60,320L0,320Z"
+              fill="#064e3b"
             />
-          ))}
+          </svg>
         </div>
 
-        <div className="relative z-10 text-center px-4 max-w-5xl mx-auto">
-          <motion.div initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8 }}>
-            <motion.div
-              animate={{ rotate: [0, 360] }}
-              transition={{ duration: 20, repeat: Infinity, ease: 'linear' }}
-              className="inline-flex items-center justify-center w-24 h-24 bg-white/20 backdrop-blur-xl rounded-full mb-8 border border-white/30"
-            >
-              <Leaf className="w-12 h-12 text-white" />
-            </motion.div>
-            {heroSection ? (
-              <>
-                <h1 className="text-5xl md:text-7xl font-extrabold text-white mb-6 leading-tight">
-                  {heroSection.title}
-                  <br />
-                  <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-200 to-yellow-300">
-                    {heroSection.subtitle}
-                  </span>
-                </h1>
-                <p className="text-xl md:text-2xl text-white/90 mb-8 max-w-3xl mx-auto leading-relaxed">
-                  {heroSection.description}
-                </p>
-              </>
-            ) : (
-              <EmptyState message="Hero bölməsi yüklənmədi" />
-            )}
-          </motion.div>
-        </div>
+        {/* Təbii İşıq Hissəcikləri */}
+        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[700px] h-[350px] bg-amber-400/15 rounded-full blur-[140px] pointer-events-none -z-10" />
 
         <motion.div
-          animate={{ y: [0, 10, 0] }}
-          transition={{ duration: 2, repeat: Infinity }}
-          className="absolute bottom-8 left-1/2 -translate-x-1/2 text-white/70"
+          className="yaylaq-about-lead relative z-10 space-y-5"
         >
-          <div className="flex flex-col items-center gap-2">
-            <span className="text-sm font-medium">Aşağı sürüşdürün</span>
-            <ChevronRight className="w-6 h-6 rotate-90" />
-          </div>
-        </motion.div>
-      </motion.section>
+          {/* Lokasiya Bədci */}
+          <motion.div
+            initial={false}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.6 }}
+            className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-emerald-300 text-xs sm:text-sm font-bold shadow-lg"
+          >
+            <Compass className="w-4 h-4 text-amber-300 animate-spin-slow" />
+            <span>Yaylaq · Təbii dağ məhsulları</span>
+          </motion.div>
 
-      {/* Stats */}
-      {stats.length > 0 ? (
-        <section className="py-20 px-4 bg-white relative overflow-hidden">
-          <div className="absolute inset-0 bg-gradient-to-r from-sky-50/50 via-transparent to-amber-50/50" />
-          <div className="max-w-7xl mx-auto relative">
+          {/* Əsas Başlıq */}
+          <motion.h1
+            initial={false}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.7, delay: 0.1 }}
+            className="text-4xl sm:text-6xl md:text-7xl font-black text-white tracking-tight leading-[1.08]"
+          >
+            {heroSection?.title || 'Dağlardan başlayan hekayə'} <br />
+            <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-300 via-amber-200 to-teal-200">
+              {heroSection?.subtitle || 'Süfrənizə gələn dadlar'}
+            </span>
+          </motion.h1>
+
+          {/* İzah */}
+          <motion.p
+            initial={false}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.7, delay: 0.2 }}
+            className="text-base sm:text-xl text-slate-200 max-w-2xl mx-auto leading-relaxed font-normal"
+          >
+            {heroSection?.description}
+          </motion.p>
+
+          {/* Keçid Düymələri */}
+          <motion.div
+            initial={false}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.6, delay: 0.3 }}
+            className="flex flex-wrap items-center justify-start gap-3 pt-2"
+          >
+            <a
+              href="#deep-story"
+              className="inline-flex items-center gap-2.5 px-8 py-4 rounded-2xl bg-gradient-to-r from-emerald-700 to-teal-800 hover:from-emerald-600 hover:to-teal-700 text-white font-black text-sm sm:text-base shadow-xl shadow-emerald-950/40 hover:scale-105 active:scale-95 transition-all cursor-pointer"
+            >
+              <span>Hekayəmizi Oxu</span>
+              <ArrowRight className="w-4 h-4" />
+            </a>
+            <a
+              href="#seasons-section"
+              className="inline-flex items-center gap-2 px-7 py-4 rounded-2xl bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 text-white font-bold text-sm sm:text-base transition-all"
+            >
+              <span>Yaylaqda 4 Fəsil</span>
+              <ChevronDown className="w-4 h-4" />
+            </a>
+          </motion.div>
+        </motion.div>
+      </section>
+
+      {/* ─── 2. BÖLMƏ: STATİSTİKA VƏ DAĞ QÜRURU ───────────────────────────── */}
+      <section className="relative -mt-12 sm:-mt-16 z-20 max-w-7xl mx-auto px-4 sm:px-6">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6 bg-ui-surface border border-emerald-100 rounded-ui-lg p-6 sm:p-8 shadow-xl shadow-emerald-950/5">
+          {stats.map((stat, idx) => (
             <motion.div
-              initial={{ opacity: 0, y: 50 }}
+              key={stat.id || idx}
+              initial={{ opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
-              transition={{ duration: 0.6 }}
-              className="grid grid-cols-2 md:grid-cols-4 gap-8"
+              transition={{ duration: 0.4, delay: idx * 0.1 }}
+              className="flex flex-col items-center text-center p-3 rounded-2xl hover:bg-emerald-50/40 transition-colors"
             >
-              {stats.map((stat, index) => {
-                const Icon = iconMap[stat.icon || 'Sparkles'] || Sparkles;
-                return (
-                  <motion.div
-                    key={stat.id}
-                    initial={{ opacity: 0, scale: 0.8 }}
-                    whileInView={{ opacity: 1, scale: 1 }}
-                    viewport={{ once: true }}
-                    transition={{ duration: 0.5, delay: index * 0.1 }}
-                    className="text-center group"
-                  >
-                    <motion.div whileHover={{ y: -5 }} className="inline-flex items-center justify-center w-20 h-20 bg-gradient-to-br from-emerald-500 to-teal-600 rounded-2xl mb-4 shadow-lg group-hover:shadow-xl transition-all duration-300">
-                      <Icon className="w-10 h-10 text-white" />
-                    </motion.div>
-                    <motion.h3
-                      initial={{ scale: 0 }}
-                      whileInView={{ scale: 1 }}
-                      viewport={{ once: true }}
-                      transition={{ duration: 0.5, delay: index * 0.1 + 0.2, type: 'spring' }}
-                      className="text-4xl md:text-5xl font-extrabold text-gray-800 mb-2"
-                    >
-                      {stat.value}
-                    </motion.h3>
-                    <p className="text-lg font-semibold text-emerald-700 mb-1">{stat.label}</p>
-                    {stat.description && <p className="text-sm text-gray-500">{stat.description}</p>}
-                  </motion.div>
-                );
-              })}
-            </motion.div>
-          </div>
-        </section>
-      ) : (
-        <EmptyState message="Statistikalar yüklənmədi" />
-      )}
-
-      {/* Story */}
-      {storySection ? (
-        <section className="py-24 px-4 bg-gradient-to-br from-gray-50 to-emerald-50/30">
-          <div className="max-w-7xl mx-auto">
-            <motion.div
-              initial={{ opacity: 0, x: -50 }}
-              whileInView={{ opacity: 1, x: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.8 }}
-              className="grid lg:grid-cols-2 gap-16 items-center"
-            >
-              <div>
-                <motion.div initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ duration: 0.6, delay: 0.2 }}>
-                  <span className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-100 text-emerald-700 rounded-full text-sm font-semibold mb-6">
-                    <Sparkles className="w-4 h-4" />
-                    Bizim Hekayəmiz
-                  </span>
-                  <h2 className="text-4xl md:text-5xl font-extrabold text-gray-800 mb-6 leading-tight">{storySection.title}</h2>
-                  {storySection.subtitle && <p className="text-xl text-emerald-600 mb-6 font-semibold">{storySection.subtitle}</p>}
-                  <p className="text-lg text-gray-600 leading-relaxed mb-8">{storySection.description}</p>
-                </motion.div>
-                <div className="flex flex-wrap gap-4">
-                  {regions.map((region, index) => (
-                    <motion.div key={region.id} initial={{ opacity: 0, scale: 0.8 }} whileInView={{ opacity: 1, scale: 1 }} viewport={{ once: true }} transition={{ duration: 0.4, delay: index * 0.1 }} whileHover={{ scale: 1.05, y: -2 }} className="px-4 py-2 bg-white rounded-full shadow-md border border-emerald-100 text-sm font-semibold text-gray-700 cursor-pointer">
-                      {region.name}
-                    </motion.div>
-                  ))}
-                </div>
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-emerald-700 to-teal-600 flex items-center justify-center text-white mb-3 shadow-md shadow-emerald-800/20">
+                <Mountain className="w-6 h-6" />
               </div>
-              {storySection.imageUrl && (
-                <motion.div initial={{ opacity: 0, scale: 0.9 }} whileInView={{ opacity: 1, scale: 1 }} viewport={{ once: true }} transition={{ duration: 0.8 }} className="relative aspect-[4/3]">
-                  <div className="absolute inset-0 bg-gradient-to-br from-emerald-400 to-teal-500 rounded-3xl transform rotate-3 opacity-20" />
-                  <Image src={storySection.imageUrl} alt="Bizim hekayəmiz" fill className="relative rounded-3xl shadow-2xl object-cover" sizes="(max-width: 1024px) 100vw, 50vw" />
-                  <motion.div animate={{ rotate: [0, 5, -5, 0] }} transition={{ duration: 6, repeat: Infinity }} className="absolute -top-6 -right-6 w-24 h-24 bg-gradient-to-br from-amber-400 to-orange-500 rounded-2xl shadow-xl flex items-center justify-center">
-                    <Award className="w-12 h-12 text-white" />
-                  </motion.div>
-                </motion.div>
+              <span className="text-2xl sm:text-4xl font-black text-slate-900 tracking-tight">
+                {stat.value}
+              </span>
+              <span className="text-xs sm:text-sm font-bold text-emerald-800 mt-1">
+                {stat.label}
+              </span>
+              {stat.description && (
+                <span className="text-[11px] sm:text-xs text-slate-500 mt-0.5 max-w-[200px]">
+                  {stat.description}
+                </span>
               )}
             </motion.div>
-          </div>
-        </section>
-      ) : (
-        <EmptyState message="Hekayə bölməsi yüklənmədi" />
-      )}
+          ))}
+        </div>
+      </section>
 
-      {/* Regions – Şəkillər ön planda */}
-      {regions.length > 0 ? (
-        <section className="py-24 px-4 bg-white">
-          <div className="max-w-7xl mx-auto">
-            <motion.div initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ duration: 0.6 }} className="text-center mb-16">
-              <span className="inline-flex items-center gap-2 px-4 py-2 bg-amber-100 text-amber-700 rounded-full text-sm font-semibold mb-4">
-                <MapPin className="w-4 h-4" />
-                Regionlarımız
-              </span>
-              <h2 className="text-4xl md:text-5xl font-extrabold text-gray-800 mb-4">Azərbaycanın Münbit Torpaqları</h2>
-              <p className="text-xl text-gray-600 max-w-2xl mx-auto">Yaylaq – ən təzə məhsullar birbaşa fermerlərdən</p>
+      {/* ─── 3. BÖLMƏ: BİZİM DƏRİN HEKAYƏMİZ (Torpağın Yaddaşı) ────────────── */}
+      <section id="deep-story" className="py-24 sm:py-32 px-4 sm:px-6 max-w-7xl mx-auto">
+        <div className="grid lg:grid-cols-12 gap-12 sm:gap-16 items-center">
+          
+          {/* Şəkil və Təbiət Detalı */}
+          <motion.div
+            initial={{ opacity: 0, x: -40 }}
+            whileInView={{ opacity: 1, x: 0 }}
+            viewport={{ once: true }}
+            transition={{ duration: 0.7 }}
+            className="lg:col-span-6 relative"
+          >
+            <div className="relative aspect-[4/3] rounded-3xl overflow-hidden shadow-2xl border-4 border-white">
+              <Image
+                src={storySection?.imageUrl || 'https://images.unsplash.com/photo-1542838132-92c53300491e?q=80&w=1200&auto=format&fit=crop'}
+                alt="Yaylaqda Həyat"
+                fill
+                sizes="(max-width: 1024px) 100vw, 50vw"
+                className="object-cover hover:scale-105 transition-transform duration-700"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-transparent to-transparent" />
+              <div className="absolute bottom-6 left-6 right-6 text-white space-y-1">
+                <span className="text-xs font-bold uppercase tracking-wider bg-emerald-700/90 backdrop-blur-xs px-3 py-1 rounded-full">
+                  Əsrlərin İrsi
+                </span>
+                <p className="text-base sm:text-lg font-bold">
+                  Torpağın səsinə qulaq asan zəhmətkeş əllər
+                </p>
+              </div>
+            </div>
+
+            {/* Yan Mini Vurğu */}
+            <motion.div
+              initial={{ scale: 0.85, opacity: 0 }}
+              whileInView={{ scale: 1, opacity: 1 }}
+              viewport={{ once: true }}
+              transition={{ duration: 0.5, delay: 0.2 }}
+              className="absolute -bottom-8 -right-4 sm:-right-8 bg-ui-surface rounded-ui p-4 sm:p-5 shadow-2xl border border-emerald-100 max-w-[260px] flex items-center gap-3.5"
+            >
+              <div className="w-12 h-12 rounded-xl bg-amber-500/15 flex items-center justify-center text-amber-600 shrink-0">
+                <Flame className="w-6 h-6 text-amber-500" />
+              </div>
+              <div>
+                <p className="text-xs font-black text-slate-800">Qədim Ocaq Başı</p>
+                <p className="text-[11px] text-slate-500">Nəsillərdən qalan ənənəvi təcrübə</p>
+              </div>
             </motion.div>
-            <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
-              {regions.map((region, index) => (
-                <motion.div
-                  key={region.id}
-                  initial={{ opacity: 0, y: 50 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true }}
-                  transition={{ duration: 0.6, delay: index * 0.1 }}
-                  whileHover={{ y: -10 }}
-                  className="group relative overflow-hidden rounded-3xl shadow-xl bg-white"
+          </motion.div>
+
+          {/* Dərin Esse və İzah */}
+          <motion.div
+            initial={{ opacity: 0, x: 40 }}
+            whileInView={{ opacity: 1, x: 0 }}
+            viewport={{ once: true }}
+            transition={{ duration: 0.7 }}
+            className="lg:col-span-6 space-y-6"
+          >
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-extrabold uppercase tracking-wide">
+              <BookOpen className="w-3.5 h-3.5 text-emerald-700" />
+              <span>Kökümüz və Hekayəmiz</span>
+            </div>
+
+            <h2 className="text-3xl sm:text-5xl font-black text-slate-900 tracking-tight leading-tight">
+              {storySection?.title || 'Dağların Qoynunda Başlayan Hekayəmiz'}
+            </h2>
+
+            {storySection?.subtitle && (
+              <p className="text-lg sm:text-xl font-bold text-emerald-800">
+                {storySection.subtitle}
+              </p>
+            )}
+
+            <div className="space-y-4 text-slate-700 text-base sm:text-lg leading-relaxed">
+              <p>
+                Yaylaq sadəcə bir coğrafi məkan deyil, min illərdir təbiətlə insan arasında pozulmayan müqəddəs bir müqavilədir. Gədəbəyin dumanlı meşələri, sıldırım qayaları və dəniz səviyyəsindən 2200 metr yüksəklikdəki alp çəmənlikləri hər zaman öz təravətini qoruyub saxlamışdır.
+              </p>
+              <p>
+                Bizim yolumuz dağ kəndlərinin unudulmaqda olan qədim təsərrüfat ənənələrini qorumaq eşqi ilə başladı. Sənayeləşmiş dünyada süni dadlandırıcılardan, geni dəyişdirilmiş toxumlardan və kimyəvi qoruyuculardan uzaq qalaraq, təbiətin min bir dərdə dəva olan əsl ləzzətlərini şəhər süfrələrinə qaytarmaq istədik.
+              </p>
+              <p>
+                Hər səhər şeh düşən alp çiçəkləri ilə qidalanan arılarımızın balında, taxta nehrələrdə zəhmətlə çalxalanan kərə yağında və daş quyularda aylarla nəfəs alan motal pendirində məhz bu təmiz torpağın nəfəsi var.
+              </p>
+            </div>
+          </motion.div>
+        </div>
+      </section>
+
+      {/* ─── 4. BÖLMƏ: KƏNDİN 4 FƏSLİ (İnteraktiv Zaman Xətti) ───────────────── */}
+      <section id="seasons-section" className="py-24 bg-gradient-to-b from-[#132E22] via-[#0C2017] to-slate-950 text-white relative">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 relative z-10">
+          
+          <div className="text-center max-w-3xl mx-auto space-y-3 mb-16">
+            <span className="text-amber-400 font-extrabold text-xs uppercase tracking-widest">
+              Zamanın Ahəngi
+            </span>
+            <h2 className="text-3xl sm:text-5xl font-black tracking-tight">
+              Yaylaqda Zaman Necə Axır?
+            </h2>
+            <p className="text-slate-300 text-sm sm:text-base">
+              Yaylaqda saatlar mexaniki əqrəblərlə deyil, təbiətin və günəşin ritmi ilə ölçülür.
+            </p>
+
+            {/* Fəsil Düymələri */}
+            <div className="flex items-center justify-center gap-2 pt-6 flex-wrap">
+              {DETAILED_SEASONS.map((s, idx) => (
+                <button
+                  key={s.season}
+                  onClick={() => setActiveSeasonTab(idx)}
+                  className={`px-6 py-2.5 rounded-full text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                    activeSeasonTab === idx
+                      ? 'bg-amber-400 text-slate-950 shadow-lg shadow-amber-400/20 scale-105'
+                      : 'bg-white/10 text-white hover:bg-white/20'
+                  }`}
                 >
-                  {/* Şəkil mütləq göstərilir – yoxdursa placeholder */}
-                  <div className="relative h-64 overflow-hidden">
-                    {region.imageUrl ? (
-                      <Image
-                        src={region.imageUrl}
-                        alt={region.name}
-                        fill
-                        className="object-cover transition-transform duration-700 group-hover:scale-110"
-                        sizes="(max-width: 768px) 100vw, 33vw"
-                      />
-                    ) : (
-                      <div className="w-full h-full bg-gradient-to-br from-emerald-100 to-teal-100 flex items-center justify-center">
-                        <MapPin className="w-12 h-12 text-emerald-400" />
-                      </div>
-                    )}
-                    {/* Gradient overlay */}
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-transparent" />
-                  </div>
-                  <div className="p-6 relative">
-                    <h3 className="text-2xl font-bold text-gray-800 mb-2">{region.name}</h3>
-                    {region.description && (
-                      <p className="text-gray-600 mb-4 line-clamp-3">{region.description}</p>
-                    )}
-                    {region.featuredProducts?.length ? (
-                      <div className="flex flex-wrap gap-2 mt-4">
-                        {region.featuredProducts.slice(0, 5).map((product, i) => (
-                          <span key={i} className="px-3 py-1 bg-emerald-50 text-emerald-700 rounded-full text-xs font-semibold">
-                            {product}
-                          </span>
-                        ))}
-                        {region.featuredProducts.length > 5 && (
-                          <span className="px-3 py-1 bg-gray-100 text-gray-600 rounded-full text-xs font-semibold">
-                            +{region.featuredProducts.length - 5}
-                          </span>
-                        )}
-                      </div>
-                    ) : (
-                      <p className="text-sm text-gray-400">Məhsullar tezliklə</p>
-                    )}
-                  </div>
-                </motion.div>
+                  {s.season}
+                </button>
               ))}
             </div>
           </div>
-        </section>
-      ) : (
-        <EmptyState message="Region məlumatı yüklənmədi" />
-      )}
 
-      {/* Values */}
-      {valuesSection ? (
-        <section className="py-24 px-4 relative overflow-hidden">
-          {valuesSection.imageUrl ? (
-            <div className="absolute inset-0">
-              <Image src={valuesSection.imageUrl} alt="Dəyərlərimiz" fill className="object-cover" />
-              <div className="absolute inset-0 bg-gradient-to-br from-sky-600/90 via-teal-600/90 to-emerald-700/90" />
+          {/* Aktiv Fəsil Kartı */}
+          <div className="grid lg:grid-cols-12 gap-10 items-center bg-white/[0.04] border border-white/10 rounded-3xl p-6 sm:p-12 backdrop-blur-md">
+            <div className="lg:col-span-7 space-y-5">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold">
+                <span>{DETAILED_SEASONS[activeSeasonTab].tag}</span>
+                <span>•</span>
+                <span className="text-amber-300">{DETAILED_SEASONS[activeSeasonTab].period}</span>
+              </div>
+
+              <h3 className="text-3xl sm:text-4xl font-black text-white leading-tight">
+                {DETAILED_SEASONS[activeSeasonTab].title}
+              </h3>
+
+              <p className="italic text-amber-200/90 text-sm sm:text-base border-l-2 border-amber-400 pl-3">
+                {DETAILED_SEASONS[activeSeasonTab].quote}
+              </p>
+
+              <p className="text-slate-300 text-base sm:text-lg leading-relaxed">
+                {DETAILED_SEASONS[activeSeasonTab].desc}
+              </p>
+
+              <div className="pt-2 p-4 rounded-2xl bg-white/[0.03] border border-white/10">
+                <span className="text-xs font-bold uppercase text-amber-400 tracking-wider block mb-1">
+                  Bu Fəslin Kənd Adəti:
+                </span>
+                <p className="text-xs sm:text-sm text-slate-300">
+                  {DETAILED_SEASONS[activeSeasonTab].tradition}
+                </p>
+              </div>
             </div>
-          ) : (
-            <div className="absolute inset-0 bg-gradient-to-br from-sky-600 via-teal-600 to-emerald-700" />
-          )}
-          <div className="absolute inset-0">
-            {stars.map((star, i) => (
-              <motion.div key={i} className="absolute w-1 h-1 bg-white/20 rounded-full" style={{ left: star.x, top: star.y }} animate={{ y: [0, -50, 0], opacity: [0.2, 0.5, 0.2] }} transition={{ duration: star.duration, repeat: Infinity, delay: star.delay }} />
+
+            <div className="lg:col-span-5 relative aspect-4/3 rounded-2xl overflow-hidden border-2 border-white/10 shadow-2xl">
+              <Image
+                src={DETAILED_SEASONS[activeSeasonTab].image}
+                alt={DETAILED_SEASONS[activeSeasonTab].title}
+                fill
+                sizes="(max-width: 1024px) 100vw, 40vw"
+                className="object-cover transition-transform duration-700 hover:scale-105"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ─── 5. BÖLMƏ: ƏNƏNƏVİ KƏND SƏNƏTI VƏ ƏL ƏMƏYİ ───────────────────────── */}
+      <section className="py-24 sm:py-32 px-4 sm:px-6 max-w-7xl mx-auto">
+        <div className="text-center max-w-2xl mx-auto mb-16 space-y-3">
+          <span className="text-emerald-800 font-black text-xs uppercase tracking-widest">
+            Usta Əllər
+          </span>
+          <h2 className="text-3xl sm:text-5xl font-black text-slate-900 tracking-tight">
+            Nəsillərin Qoruduğu Əl Əməyi
+          </h2>
+          <p className="text-slate-600 text-sm sm:text-base">
+            Modern zavod xətlərindən fərqli olaraq, hər nemətimiz canlı təbiətin və əl əməyinin təbii şah əsəridir.
+          </p>
+        </div>
+
+        <div className="grid md:grid-cols-2 gap-8">
+          {VILLAGE_CRAFTS.map((craft, idx) => (
+            <motion.div
+              key={idx}
+              whileHover={{ y: -6 }}
+              className="bg-ui-surface rounded-ui-lg p-6 sm:p-8 border border-emerald-100 shadow-ui-raised hover:shadow-xl transition-all duration-300 flex flex-col justify-between"
+            >
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-800 flex items-center justify-center font-bold">
+                    <craft.icon className="w-6 h-6 text-emerald-700" />
+                  </div>
+                  <span className="text-xs font-bold text-amber-700 bg-amber-50 px-3 py-1 rounded-full border border-amber-200">
+                    Qədim Adət
+                  </span>
+                </div>
+
+                <h3 className="text-xl sm:text-2xl font-bold text-slate-900">
+                  {craft.title}
+                </h3>
+                <p className="text-xs sm:text-sm font-semibold text-emerald-700">
+                  {craft.subtitle}
+                </p>
+                <p className="text-slate-600 text-sm leading-relaxed">
+                  {craft.desc}
+                </p>
+              </div>
+
+              <div className="pt-4 mt-4 border-t border-slate-100 flex items-center gap-2 text-xs font-bold text-slate-400">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                <span>Qatqısız və Təbii Yolla</span>
+              </div>
+            </motion.div>
+          ))}
+        </div>
+      </section>
+
+      {/* ─── 6. BÖLMƏ: BÖLGƏLƏR VƏ MÜNBİT TORPAQLAR ─────────────────────────── */}
+      <section className="py-20 sm:py-28 bg-[#F4F1EA] px-4 sm:px-6">
+        <div className="max-w-7xl mx-auto">
+          <div className="text-center max-w-2xl mx-auto mb-14 space-y-3">
+            <span className="text-emerald-800 font-black text-xs uppercase tracking-widest">
+              Coğrafiyamız
+            </span>
+            <h2 className="text-3xl sm:text-5xl font-black text-slate-900 tracking-tight">
+              Təbiətin Seçdiyi Münbit Torpaqlar
+            </h2>
+            <p className="text-slate-600 text-sm sm:text-base">
+              Hər dağ silsiləsinin öz mikroiqlimi, öz bulaq suyu və yetişdirdiyi bərəkətli neməti var.
+            </p>
+          </div>
+
+          <div className="grid md:grid-cols-3 gap-8">
+            {regions.map((region, idx) => (
+              <motion.div
+                key={region.id || idx}
+                whileHover={{ y: -6 }}
+                className="bg-ui-surface rounded-ui-lg overflow-hidden border border-emerald-100 shadow-ui-raised hover:shadow-xl transition-all flex flex-col justify-between"
+              >
+                <div>
+                  <div className="relative h-56 w-full bg-slate-100 overflow-hidden">
+                    <Image
+                      src={region.imageUrl || 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?q=80&w=800&auto=format&fit=crop'}
+                      alt={region.name}
+                      fill
+                      sizes="(max-width: 768px) 100vw, 33vw"
+                      className="object-cover"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
+                    <div className="absolute bottom-4 left-4 right-4 text-white">
+                      <h3 className="text-xl font-black">{region.name}</h3>
+                    </div>
+                  </div>
+
+                  <div className="p-6 space-y-4">
+                    <p className="text-slate-600 text-xs sm:text-sm leading-relaxed">
+                      {region.description}
+                    </p>
+
+                    {region.featuredProducts && region.featuredProducts.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {region.featuredProducts.map((p, i) => (
+                          <span
+                            key={i}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 text-[11px] font-bold"
+                          >
+                            {p}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </motion.div>
             ))}
           </div>
-          <div className="max-w-7xl mx-auto relative">
-            <motion.div initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ duration: 0.6 }} className="text-center mb-16">
-              <span className="inline-flex items-center gap-2 px-4 py-2 bg-white/20 backdrop-blur-xl text-white rounded-full text-sm font-semibold mb-4"><Heart className="w-4 h-4" />Dəyərlərimiz</span>
-              <h2 className="text-4xl md:text-5xl font-extrabold text-white mb-4">{valuesSection.title}</h2>
-              {valuesSection.subtitle && <p className="text-xl text-white/90 max-w-2xl mx-auto">{valuesSection.subtitle}</p>}
-            </motion.div>
-            <motion.div initial={{ opacity: 0, y: 50 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ duration: 0.8 }} className="max-w-4xl mx-auto">
-              <p className="text-xl text-white/90 text-center leading-relaxed">{valuesSection.description}</p>
-            </motion.div>
-          </div>
-        </section>
-      ) : (
-        <EmptyState message="Dəyərlər bölməsi yüklənmədi" />
-      )}
+        </div>
+      </section>
 
-      {/* CTA */}
-      {ctaSection ? (
-        <section className="py-24 px-4 bg-white">
-          <div className="max-w-5xl mx-auto">
-            <motion.div initial={{ opacity: 0, scale: 0.9 }} whileInView={{ opacity: 1, scale: 1 }} viewport={{ once: true }} transition={{ duration: 0.8 }} className="relative rounded-3xl p-12 md:p-16 text-center overflow-hidden">
-              {ctaSection.imageUrl ? (
-                <div className="absolute inset-0">
-                  <Image src={ctaSection.imageUrl} alt="CTA" fill className="object-cover" />
-                  <div className="absolute inset-0 bg-gradient-to-br from-emerald-500/90 via-teal-500/90 to-sky-600/90" />
+      {/* ─── 7. BÖLMƏ: FERMERLƏRİN ANDI / MANİFEST ─────────────────────────── */}
+      <section className="py-24 px-4 sm:px-6 max-w-5xl mx-auto">
+        <div className="relative rounded-3xl bg-gradient-to-br from-emerald-900 via-teal-950 to-slate-950 text-white p-8 sm:p-16 overflow-hidden shadow-2xl">
+          <div className="relative z-10 space-y-8">
+            <div className="space-y-3">
+              <span className="px-3.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-black uppercase tracking-wider border border-emerald-500/30">
+                Fermerlərimizin Andı
+              </span>
+              <h2 className="text-3xl sm:text-5xl font-black tracking-tight leading-tight">
+                {valuesSection?.title || 'Təmiz Qida, Vicdanlı Əmək'}
+              </h2>
+              <p className="text-amber-200 text-sm sm:text-base font-semibold">
+                {valuesSection?.subtitle || 'Gələcək nəsillərə təmiz torpaq və sağlam genetik yaddaş qoymaq borcumuzdur.'}
+              </p>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-6 pt-2">
+              {MANIFESTO_POINTS.map((m, i) => (
+                <div key={i} className="p-4 rounded-2xl bg-white/[0.04] border border-white/10 space-y-2">
+                  <h4 className="text-base font-bold text-emerald-300 flex items-center gap-2">
+                    <Leaf className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>{m.title}</span>
+                  </h4>
+                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                    {m.desc}
+                  </p>
                 </div>
-              ) : (
-                <div className="absolute inset-0 bg-gradient-to-br from-emerald-500 via-teal-500 to-sky-600" />
-              )}
-              <div className="absolute inset-0">
-                {stars.map((star, i) => (
-                  <motion.div key={i} className="absolute w-2 h-2 bg-white/30 rounded-full" style={{ left: star.x, top: star.y }} animate={{ y: [0, -30, 0], opacity: [0.3, 0.6, 0.3] }} transition={{ duration: star.duration, repeat: Infinity, delay: star.delay }} />
-                ))}
-              </div>
-              <div className="relative">
-                <motion.div animate={{ rotate: [0, 360] }} transition={{ duration: 15, repeat: Infinity, ease: 'linear' }} className="inline-flex items-center justify-center w-20 h-20 bg-white/20 backdrop-blur-xl rounded-full mb-6"><Sparkles className="w-10 h-10 text-white" /></motion.div>
-                <h2 className="text-3xl md:text-5xl font-extrabold text-white mb-4">{ctaSection.title}</h2>
-                {ctaSection.subtitle && <p className="text-xl text-white/90 mb-6">{ctaSection.subtitle}</p>}
-                <p className="text-lg text-white/80 mb-8 max-w-2xl mx-auto">{ctaSection.description}</p>
-                <motion.a href="/products" whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} className="inline-flex items-center gap-2 px-8 py-4 bg-white text-emerald-700 rounded-full font-bold text-lg shadow-2xl cursor-pointer">
-                  İndi Sifariş Ver
-                  <ArrowRight className="w-5 h-5" />
-                </motion.a>
-              </div>
-            </motion.div>
+              ))}
+            </div>
           </div>
-        </section>
-      ) : (
-        <EmptyState message="Çağırış bölməsi yüklənmədi" />
-      )}
+        </div>
+      </section>
+
+      {/* ─── 8. BÖLMƏ: ÇAĞIRIŞ / MAĞAZAYA DƏVƏT ─────────────────────────────── */}
+      <section className="py-20 px-4 sm:px-6">
+        <div className="max-w-4xl mx-auto rounded-3xl bg-amber-500/10 border border-amber-200/80 p-8 sm:p-16 text-center space-y-6">
+          <div className="w-16 h-16 rounded-3xl bg-amber-500 text-slate-950 flex items-center justify-center mx-auto shadow-lg shadow-amber-500/30">
+            <Mountain className="w-8 h-8" />
+          </div>
+          <h2 className="text-3xl sm:text-5xl font-black text-slate-900 tracking-tight">
+            {ctaSection?.title || 'Kəndimizin Ətrini Evinizdə Hiss Edin'}
+          </h2>
+          <p className="text-slate-600 text-base sm:text-lg max-w-2xl mx-auto leading-relaxed">
+            {ctaSection?.description || 'Dağ çiçəklərinin balını, nənələrimizin nehrə yağını və təmiz kənd nemətlərini ailənizlə dadmaq üçün mağazamıza keçid edin.'}
+          </p>
+          <div className="pt-2">
+            <Link
+              href="/products"
+              className="inline-flex items-center gap-3 px-9 py-4 rounded-2xl bg-emerald-800 hover:bg-emerald-700 text-white font-black text-base shadow-xl shadow-emerald-900/30 hover:scale-105 active:scale-95 transition-all cursor-pointer"
+            >
+              <span>Yaylaq Nemətlərinə Bax</span>
+              <ArrowRight className="w-5 h-5" />
+            </Link>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

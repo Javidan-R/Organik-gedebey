@@ -1,24 +1,68 @@
 // src/components/admin/baskets/BasketEditModal.tsx
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { motion, AnimatePresence, Reorder } from 'framer-motion';
 import {
-  X, Plus, Trash2, Package, ShoppingBag, Save,
-  AlertCircle, DollarSign, Search, GripVertical,
-  Layers, Image, Gift, Tag, Star, TrendingUp, Leaf,
-  Upload, Camera, Eye, EyeOff, Link as LinkIcon,
+  X,
+  Plus,
+  Trash2,
+  Package,
+  ShoppingBag,
+  Save,
+  AlertCircle,
+  DollarSign,
+  Search,
+  GripVertical,
+  Layers,
+  Image as ImageIcon,
+  Gift,
+  Tag,
+  Star,
+  TrendingUp,
+  Leaf,
+  Upload,
+  Camera,
+  Eye,
+  EyeOff,
+  Link as LinkIcon,
   ExternalLink,
+  Grid,
+  List,
+  Filter,
+  ChevronDown,
+  Check,
+  Percent,
+  Calendar,
+  Sparkles,
+  Mountain,
+  Award,
+  Box,
+  Truck,
+  ShieldCheck,
+  Clock,
+  RotateCcw,
+  Zap,
+  Info,
+  SlidersHorizontal,
+  Flame,
+  ArrowRight,
 } from 'lucide-react';
 import { Button } from '@/components/atoms/button';
 import { Input } from '@/components/atoms/input';
 import { Textarea } from '@/components/atoms/textarea';
 import { useApp } from '@/lib/store';
-import { Basket, FormVariant, emptyFormVariant, toFormVariant } from '@/types/basket';
-import { formatCurrency } from '@/utils/product';
+import { basketVariantsWriteSchema } from '@/lib/validations/variantSchemas';
+import { Basket, FormVariant, emptyFormVariant, toFormVariant, BasketVariant, BasketProductComposition, BasketMedia } from '@/types/basket';
+import type { Product } from '@/types/products';
+import type { Category } from '@/types/category';
+import type { TableTemplate } from '@/lib/validations/tableTemplate';
+import { formatCurrency, safeImageUrl } from '@/utils/product';
 import toast from 'react-hot-toast';
+import { useAdminBasketTemplates } from '@/hooks/useBasketTemplates';
+import BasketPreview from './BasketPreview';
 
-// ─── Types ──────────────────────────────────────────────────────
+// ─── Tiplər və İnterfeyslər ───────────────────────────────────────────────
 interface BasketEditModalProps {
   open: boolean;
   onClose: () => void;
@@ -26,13 +70,18 @@ interface BasketEditModalProps {
   onSave: (basket: Partial<Basket>) => Promise<void>;
 }
 
-interface SelectedProduct {
+export interface SelectedProductItem {
+  id: string; // Kompozisiya sətrinin unikal ID-si
   productId: string;
-  variantId?: string | null;
+  productVariantId?: string | null;
+  basketVariantId?: string | null;
   quantity: number;
+  unit?: string;
+  displayOrder: number;
+  highlight?: boolean;
 }
 
-interface MediaItem {
+export interface BasketMediaItem {
   id: string;
   type: 'image' | 'video';
   url: string;
@@ -40,400 +89,667 @@ interface MediaItem {
   displayOrder: number;
 }
 
-// ─── Margin Calculator ──────────────────────────────────────────
-function calculateBasketMargin(
-  basket: Partial<Basket>,
-  selectedProducts: SelectedProduct[],
-  products: any[],
-  productPriceNow: (product: any, variant: any) => number
-) {
-  let totalCost = 0;
-  let totalRevenue = 0;
+export type ModalTabKey = 'general' | 'variants' | 'products' | 'media' | 'analytics' | 'seo';
 
-  if (selectedProducts.length > 0) {
-    for (const sp of selectedProducts) {
-      const product = products.find(p => p.id === sp.productId);
-      if (!product) continue;
-      const variant = sp.variantId
-        ? product.variants?.find((v: any) => v.id === sp.variantId)
-        : product.variants?.[0];
-      if (!variant) continue;
-      const price = productPriceNow(product, variant);
-      const cost = variant.costPrice ? Number(variant.costPrice) : 0;
-      const qty = sp.quantity || 1;
-      totalCost += cost * qty;
-      totalRevenue += price * qty;
-    }
-  } else {
-    const primaryVariant = basket.variants?.[0];
-    const price = primaryVariant
-      ? parseFloat(String(primaryVariant.price || '0'))
-      : 0;
-    totalCost = price * 0.6;
-    totalRevenue = price;
-  }
-
-  const profit = totalRevenue - totalCost;
-  const margin = totalRevenue > 0 ? (profit / totalRevenue) * 100 : 0;
-  return { totalRevenue, totalCost, profit, margin };
+// ─── Slug generator (az hərflər → latin) ───
+const AZ_TR: Record<string, string> = {
+  ə: 'e', ğ: 'g', ı: 'i', İ: 'i', ö: 'o', ü: 'u', ç: 'c', ş: 's',
+  Ə: 'e', Ğ: 'g', Ö: 'o', Ü: 'u', Ç: 'c', Ş: 's',
+};
+function slugifyAz(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[əğıöüçş]/g, (ch) => AZ_TR[ch] ?? ch)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80);
 }
 
-// ═══════════════════════════════════════════════════════════════
-// SUB-COMPONENT: ProductSelector
-// ═══════════════════════════════════════════════════════════════
-const ProductSelector = ({
+// ─── Dərin Maliyyə & Marja Kalkulyatoru ────────────────────────────────────
+function calculateComprehensiveMargin(
+  basket: Partial<Basket>,
+  selectedProducts: SelectedProductItem[],
+  variants: FormVariant[],
+  allProducts: Product[]
+) {
+  const lines = selectedProducts.map(item => {
+    const product = allProducts.find(p => p.id === item.productId);
+    const variant = item.productVariantId ? product?.variants?.find(v => v.id === item.productVariantId)
+      : product?.variants?.find(v => v.isDefault) ?? product?.variants?.[0];
+    const rawCost = variant?.costPrice ?? product?.costPrice;
+    const known = Boolean(product && variant && rawCost != null && Number.isFinite(Number(rawCost)));
+    return { scope: item.basketVariantId, cost: known ? (Number(rawCost) + Number(variant?.arrivalCost ?? 0)) * item.quantity : 0,
+      sale: Number(variant?.price ?? product?.basePrice ?? 0) * item.quantity,
+      weight: Number(variant?.weight ?? product?.weight ?? 0) * item.quantity, known };
+  });
+  const variantMargins = variants.map(v => {
+    const included = lines.filter(line => !line.scope || line.scope === v.id);
+    const price = Number(v.price) || 0;
+    const cost = included.reduce((sum, line) => sum + line.cost, 0);
+    return { id: v.id, variant: v.variant, price, cost, profit: price - cost,
+      marginPercent: price > 0 ? (price - cost) / price * 100 : 0,
+      complete: included.length > 0 && included.every(line => line.known) };
+  });
+  const primaryVariantMargin = variantMargins.find(v => v.variant === 'standard') ?? variantMargins[0]
+    ?? { price: 0, cost: 0, profit: 0, marginPercent: 0, complete: false };
+  const primaryId = variants.find(v => v.variant === 'standard')?.id ?? variants[0]?.id;
+  const primaryLines = lines.filter(line => !line.scope || line.scope === primaryId);
+  return { compositionTotalCost: primaryVariantMargin.cost,
+    compositionTotalSale: primaryLines.reduce((sum, line) => sum + line.sale, 0),
+    totalCalculatedWeight: primaryLines.reduce((sum, line) => sum + line.weight, 0),
+    variantMargins, primaryVariantMargin,
+  };
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// SUB-KOMPONENT 1: Kataloq Məhsul Seçicisi (Search & Grid/List)
+// ════════════════════════════════════════════════════════════════════════════
+const ProductCatalogSelector = ({
   products,
+  categories,
   onAddProduct,
+  alreadySelectedIds,
 }: {
-  products: any[];
-  onAddProduct: (productId: string, variantId: string | null, quantity: number) => void;
+  products: Product[];
+  categories: Category[];
+  onAddProduct: (productId: string, variantId: string | null, quantity: number, unit: string) => void;
+  alreadySelectedIds: Set<string>;
 }) => {
   const [search, setSearch] = useState('');
-  const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
-  const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
-  const [quantity, setQuantity] = useState(1);
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
+  const [activeProductId, setActiveProductId] = useState<string | null>(null);
+  const [activeVariantId, setActiveVariantId] = useState<string | null>(null);
+  const [qty, setQty] = useState<number>(1);
 
   const filtered = useMemo(() => {
-    if (!search.trim()) return [];
-    return products
-      .filter(p => p.name.toLowerCase().includes(search.toLowerCase()))
-      .slice(0, 10);
-  }, [search, products]);
+    let result = products.filter((p) => !p.archived);
 
-  const selectedProduct = useMemo(
-    () => products.find(p => p.id === selectedProductId),
-    [selectedProductId, products]
+    if (search.trim()) {
+      const q = search.toLowerCase();
+      result = result.filter(
+        (p) =>
+          p.name?.toLowerCase().includes(q) ||
+          p.originRegion?.toLowerCase().includes(q) ||
+          p.tags?.some((t: string | { tag?: string }) => (typeof t === 'string' ? t : t.tag || '').toLocaleLowerCase('az').includes(q))
+      );
+    }
+
+    if (selectedCategoryId) {
+      result = result.filter((p) => p.categoryId === selectedCategoryId);
+    }
+
+    return result.slice(0, 30);
+  }, [search, selectedCategoryId, products]);
+
+  const activeProduct = useMemo(
+    () => products.find((p) => p.id === activeProductId),
+    [activeProductId, products]
   );
 
-  const variants = selectedProduct?.variants || [];
+  const activeVariants = activeProduct?.variants || [];
 
   useEffect(() => {
-    setSelectedVariantId(null);
-  }, [selectedProductId]);
+    if (activeVariants.length > 0) {
+      setActiveVariantId(activeVariants[0].id);
+    } else {
+      setActiveVariantId(null);
+    }
+    setQty(1);
+  }, [activeProductId]);
 
-  const handleAdd = () => {
-    if (!selectedProductId) return;
-    onAddProduct(selectedProductId, selectedVariantId, quantity);
-    setSearch('');
-    setSelectedProductId(null);
-    setSelectedVariantId(null);
-    setQuantity(1);
+  const handleConfirmAdd = () => {
+    if (!activeProductId || !activeProduct) return;
+    const resolvedUnit =
+      activeVariants.find(v => v.id === activeVariantId)?.unit || activeProduct.unit || 'ədəd';
+    onAddProduct(activeProductId, activeVariantId, qty, resolvedUnit);
+    setActiveProductId(null);
+    setActiveVariantId(null);
+    setQty(1);
+    toast.success(`${activeProduct.name} səbətin tərkibinə əlavə edildi`);
   };
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-stretch gap-3 flex-wrap">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+    <div className="space-y-4 rounded-3xl bg-[#FAF8F5] p-5 border border-[#EBE3D5]">
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <div>
+          <h4 className="text-xs font-black uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+            <Sparkles className="w-4 h-4 text-emerald-600" /> Kataloqdan Kənd Məhsulu Seç
+          </h4>
+          <p className="text-[11px] text-slate-500">Məhsulun üzərinə toxunun, çeşid və sayını təyin edin</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setViewMode('list')}
+            className={`p-1.5 rounded-xl border transition ${
+              viewMode === 'list' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-500 border-slate-200'
+            }`}
+          >
+            <List className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('grid')}
+            className={`p-1.5 rounded-xl border transition ${
+              viewMode === 'grid' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-500 border-slate-200'
+            }`}
+          >
+            <Grid className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Axtarış və Kateqoriya Filtri */}
+      <div className="flex flex-col sm:flex-row items-center gap-3">
+        <div className="relative flex-1 w-full">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
-            placeholder="Məhsul axtar..."
+            placeholder="Məhsul adı, rayon və ya kateqoriya axtar..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 outline-none bg-white text-gray-700 placeholder-gray-400"
+            className="w-full pl-10 pr-4 py-2.5 bg-ui-surface border border-ui-line rounded-ui text-xs font-semibold focus:outline-none focus:border-emerald-600 focus:ring-4 focus:ring-emerald-50"
           />
           {search && (
-            <div className="absolute top-full mt-1 w-full bg-white border rounded-xl shadow-lg z-20 max-h-48 overflow-y-auto">
-              {filtered.length === 0 && (
-                <p className="p-3 text-sm text-gray-500">Məhsul tapılmadı</p>
-              )}
-              {filtered.map(p => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className={`w-full text-left px-4 py-2.5 text-sm hover:bg-emerald-50 ${
-                    selectedProductId === p.id ? 'bg-emerald-50 font-bold text-emerald-700' : ''
-                  }`}
-                  onClick={() => {
-                    setSelectedProductId(p.id);
-                    setSearch('');
-                  }}
-                >
-                  {p.name}
-                </button>
-              ))}
-            </div>
+            <button onClick={() => setSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">
+              <X className="w-3.5 h-3.5" />
+            </button>
           )}
         </div>
 
-        {selectedProduct && (
-          <div className="flex items-center gap-2">
-            {variants.length > 0 && (
-              <select
-                value={selectedVariantId || ''}
-                onChange={(e) => setSelectedVariantId(e.target.value || null)}
-                className="border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:border-emerald-500 bg-white text-gray-700"
-              >
-                <option value="">Standart variant</option>
-                {variants.map((v: any) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            <div className="flex items-center gap-1 bg-gray-50 rounded-xl p-1">
-              <button
-                type="button"
-                onClick={() => setQuantity(q => Math.max(1, q - 1))}
-                className="w-8 h-8 rounded-lg border border-gray-200 bg-white flex items-center justify-center hover:bg-gray-100"
-              >
-                −
-              </button>
-              <span className="w-8 text-center font-bold text-sm text-gray-700">{quantity}</span>
-              <button
-                type="button"
-                onClick={() => setQuantity(q => q + 1)}
-                className="w-8 h-8 rounded-lg border border-gray-200 bg-white flex items-center justify-center hover:bg-gray-100"
-              >
-                +
-              </button>
-            </div>
-            <Button type="button" size="sm" onClick={handleAdd} className="bg-emerald-600 hover:bg-emerald-700 whitespace-nowrap">
-              <Plus className="w-3.5 h-3.5 mr-1" /> Əlavə et
-            </Button>
-          </div>
-        )}
+        <select
+          value={selectedCategoryId}
+          onChange={(e) => setSelectedCategoryId(e.target.value)}
+          className="w-full sm:w-56 px-3 py-2.5 bg-ui-surface border border-ui-line rounded-ui text-xs font-bold text-slate-700 outline-none"
+        >
+          <option value="">Bütün kateqoriyalar</option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
       </div>
-      {selectedProduct && (
-        <div className="flex items-center gap-2 bg-emerald-50 rounded-xl px-3 py-2 text-sm text-emerald-700">
-          <Check className="w-4 h-4" />
-          <span className="font-semibold">{selectedProduct.name}</span>
-          <span className="text-emerald-500">seçildi</span>
-          <button
-            type="button"
-            onClick={() => setSelectedProductId(null)}
-            className="ml-auto text-emerald-400 hover:text-red-500"
+
+      {/* Aktiv Məhsul Seçim Barı (Quick Configure Action) */}
+      <AnimatePresence>
+        {activeProduct && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="overflow-hidden rounded-2xl bg-emerald-50 border border-emerald-200 p-4"
           >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-ui-sm bg-ui-surface overflow-hidden relative shrink-0 border border-emerald-100">
+                  <img
+                    src={safeImageUrl(activeProduct.images?.[0] || activeProduct.image)}
+                    alt=""
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-black text-emerald-950 truncate">{activeProduct.name}</p>
+                  <p className="text-[10px] text-emerald-700">
+                    Baza qiyməti: {Number(activeProduct.price || activeProduct.basePrice).toFixed(2)} AZN
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap">
+                {activeVariants.length > 0 && (
+                  <select
+                    value={activeVariantId || ''}
+                    onChange={(e) => setActiveVariantId(e.target.value || null)}
+                    className="bg-ui-surface border border-emerald-300 rounded-ui-sm px-2.5 py-1.5 text-xs font-bold text-emerald-900 outline-none"
+                  >
+                    {activeVariants.map(v => (
+                      <option key={v.id} value={v.id}>
+                        {v.name} ({Number(v.price).toFixed(2)} ₼)
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                <div className="flex items-center bg-ui-surface border border-emerald-300 rounded-ui-sm p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setQty((q) => Math.max(1, q - 1))}
+                    className="w-7 h-7 rounded-lg flex items-center justify-center font-black text-xs text-slate-700 hover:bg-slate-100"
+                  >
+                    -
+                  </button>
+                  <span className="w-8 text-center text-xs font-black text-slate-900">{qty}</span>
+                  <button
+                    type="button"
+                    onClick={() => setQty((q) => q + 1)}
+                    className="w-7 h-7 rounded-lg flex items-center justify-center font-black text-xs text-slate-700 hover:bg-slate-100"
+                  >
+                    +
+                  </button>
+                </div>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleConfirmAdd}
+                  className="bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-black"
+                >
+                  <Plus className="w-3.5 h-3.5 mr-1" /> Əlavə et
+                </Button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveProductId(null)}
+                  className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Məhsulların Qrid/List Görünüşü */}
+      <div className={viewMode === 'grid' ? 'grid grid-cols-2 sm:grid-cols-4 gap-2.5 max-h-[360px] overflow-y-auto pr-1' : 'space-y-1.5 max-h-[360px] overflow-y-auto pr-1'}>
+        {filtered.map((prod) => {
+          const isSelected = alreadySelectedIds.has(prod.id);
+          const isActive = activeProductId === prod.id;
+          const img = safeImageUrl(prod.images?.[0] || prod.image);
+
+          if (viewMode === 'grid') {
+            return (
+              <div
+                key={prod.id}
+                onClick={() => setActiveProductId(prod.id)}
+                className={`p-2.5 rounded-2xl border transition cursor-pointer flex flex-col justify-between ${
+                  isActive
+                    ? 'border-emerald-600 bg-emerald-50 ring-2 ring-emerald-500/20'
+                    : isSelected
+                    ? 'border-amber-300 bg-amber-50/50'
+                    : 'bg-white border-slate-200 hover:border-emerald-300'
+                }`}
+              >
+                <div className="relative aspect-square rounded-xl bg-slate-100 overflow-hidden mb-2">
+                  <img src={img} alt="" className="w-full h-full object-cover" />
+                  {isSelected && (
+                    <span className="absolute top-1.5 right-1.5 bg-amber-500 text-white p-0.5 rounded-full shadow">
+                      <Check className="w-3 h-3 stroke-[3]" />
+                    </span>
+                  )}
+                </div>
+                <div>
+                  <p className="text-[11px] font-black text-slate-900 truncate">{prod.name}</p>
+                  <p className="text-[10px] font-bold text-emerald-700 mt-0.5">
+                    {Number(prod.price || prod.basePrice).toFixed(2)} AZN
+                  </p>
+                </div>
+              </div>
+            );
+          }
+
+          return (
+            <div
+              key={prod.id}
+              onClick={() => setActiveProductId(prod.id)}
+              className={`p-2.5 rounded-2xl border transition cursor-pointer flex items-center justify-between gap-3 ${
+                isActive
+                  ? 'border-emerald-600 bg-emerald-50 ring-2 ring-emerald-500/20'
+                  : isSelected
+                  ? 'border-amber-300 bg-amber-50/40'
+                  : 'bg-white border-slate-200 hover:border-emerald-300'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-slate-100 overflow-hidden relative shrink-0">
+                  <img src={img} alt="" className="w-full h-full object-cover" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-black text-slate-900 truncate">{prod.name}</p>
+                  <p className="text-[10px] text-slate-500">
+                    {prod.originRegion || 'Gədəbəy'} • {prod.unit || 'ədəd'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3 shrink-0">
+                <span className="text-xs font-black text-emerald-800">
+                  {Number(prod.price || prod.basePrice).toFixed(2)} AZN
+                </span>
+                <div
+                  className={`w-7 h-7 rounded-xl flex items-center justify-center transition ${
+                    isSelected ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-500'
+                  }`}
+                >
+                  {isSelected ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 };
 
-// ═══════════════════════════════════════════════════════════════
-// SUB-COMPONENT: SelectedProductsList
-// ═══════════════════════════════════════════════════════════════
-const SelectedProductsList = ({
+// ════════════════════════════════════════════════════════════════════════════
+// SUB-KOMPONENT 2: Səbət Tərkib Siyahısı (Reorder & Quantity)
+// ════════════════════════════════════════════════════════════════════════════
+const SelectedCompositionList = ({
   items,
   products,
   onRemove,
-  onUpdate,
+  onUpdateQty,
+  onUpdateVariant,
+  onReorder,
+  variants,
+  onUpdateScope,
+  onToggleHighlight,
 }: {
-  items: SelectedProduct[];
-  products: any[];
-  onRemove: (index: number) => void;
-  onUpdate: (index: number, field: string, value: any) => void;
+  items: SelectedProductItem[];
+  variants: FormVariant[];
+  onUpdateScope: (idx: number, id: string | null) => void;
+  products: Product[];
+  onRemove: (idx: number) => void;
+  onUpdateQty: (idx: number, delta: number) => void;
+  onUpdateVariant: (idx: number, vId: string | null) => void;
+  onReorder: (newItems: SelectedProductItem[]) => void;
+  onToggleHighlight: (idx: number) => void;
 }) => {
   if (items.length === 0) {
     return (
-      <div className="text-center py-10 bg-gray-50 rounded-2xl border border-dashed border-gray-200">
-        <Package className="w-12 h-12 mx-auto mb-3 text-gray-300" />
-        <p className="text-sm text-gray-500">Hələ məhsul əlavə edilməyib</p>
-        <p className="text-xs text-gray-400 mt-1">
-          Yuxarıdakı axtarış panelindən məhsul seçin
-        </p>
+      <div className="p-8 rounded-ui-lg border-2 border-dashed border-[#E3D8C6] bg-ui-surface text-center space-y-2">
+        <Box className="w-10 h-10 text-slate-300 mx-auto" />
+        <p className="text-xs font-black text-slate-700 uppercase">Səbət Tərkibi Boşdur</p>
+        <p className="text-[11px] text-slate-400">Yuxarıdakı axtarışdan kənd məhsullarını toxunaraq əlavə edin.</p>
       </div>
     );
   }
 
+  // Dublikat və stok problemlərinin aşkarlanması
+  const seen = new Map<string, number>();
+  const duplicateKeys = new Set<string>();
+  for (const it of items) {
+    const key = `${it.productId}|${it.productVariantId ?? ''}|${it.basketVariantId ?? ''}`;
+    if (seen.has(key)) duplicateKeys.add(key);
+    seen.set(key, (seen.get(key) ?? 0) + 1);
+  }
+  const duplicateCount = duplicateKeys.size;
+  const stockIssues = items.filter((it) => {
+    const prod = products.find((p) => p.id === it.productId);
+    const v = it.productVariantId
+      ? prod?.variants?.find((x: { id?: string }) => x.id === it.productVariantId)
+      : prod?.variants?.find((x: { isDefault?: boolean }) => x.isDefault) ?? prod?.variants?.[0];
+    const stock = Number(v?.stock ?? prod?.stock);
+    return Number.isFinite(stock) && stock > 0 && it.quantity > stock;
+  }).length;
+
   return (
     <div className="space-y-2">
+      {(duplicateCount > 0 || stockIssues > 0) && (
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-[11px] font-bold text-amber-800">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          {duplicateCount > 0 && <span>{duplicateCount} dublikat sətir — eyni məhsulu bir sətirdə birləşdirin.</span>}
+          {stockIssues > 0 && <span>{stockIssues} sətirdə tələb olunan miqdar stokdan çoxdur.</span>}
+        </div>
+      )}
+    <Reorder.Group axis="y" values={items} onReorder={onReorder} className="space-y-2">
       {items.map((item, idx) => {
-        const product = products.find(p => p.id === item.productId);
-        const variant =
-          product?.variants?.find((v: any) => v.id === item.variantId) ||
-          product?.variants?.[0];
-        const price = variant ? Number(variant.price || 0) : 0;
-        const lineTotal = price * item.quantity;
+        const prod = products.find((p) => p.id === item.productId);
+        const resolvedVariant = item.productVariantId
+          ? prod?.variants?.find(v => v.id === item.productVariantId)
+          : prod?.variants?.[0];
+
+        const unitPrice = Number(resolvedVariant?.price ?? prod?.basePrice ?? prod?.price ?? 0);
+        const lineTotal = unitPrice * item.quantity;
+        const img = safeImageUrl(prod?.images?.[0] || prod?.image);
 
         return (
-          <motion.div
-            key={`${item.productId}-${idx}`}
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, x: 50 }}
-            className="flex items-center gap-3 bg-white border border-gray-200 rounded-2xl p-3 shadow-sm hover:shadow-md transition-shadow"
+          <Reorder.Item
+            key={item.id}
+            value={item}
+            className="flex items-center justify-between p-3 rounded-ui bg-ui-surface border border-slate-200/80 shadow-xs hover:shadow-md transition select-none"
           >
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 flex items-center justify-center flex-shrink-0">
-              <GripVertical className="w-4 h-4 text-emerald-400" />
+            <div className="flex items-center gap-3 min-w-0">
+              <GripVertical className="w-4 h-4 text-slate-300 cursor-grab active:cursor-grabbing shrink-0" />
+              <button
+                type="button"
+                onClick={() => onToggleHighlight(idx)}
+                title={item.highlight ? 'Ulduzlu məhsul — storefront-da seçilir' : 'Ulduzla işarələ — storefront-da “Ulduz məhsul” görünür'}
+                className={`shrink-0 transition-transform hover:scale-110 ${item.highlight ? 'text-amber-500' : 'text-slate-200 hover:text-amber-300'}`}
+              >
+                <Star className={`w-4 h-4 ${item.highlight ? 'fill-amber-400' : ''}`} />
+              </button>
+              <div className="w-10 h-10 rounded-xl bg-slate-100 overflow-hidden relative shrink-0">
+                <img src={img} alt="" className="w-full h-full object-cover" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-black text-slate-900 truncate">{prod?.name || 'Məhsul'}</p>
+                <div className="flex items-center gap-2 text-[10px] text-slate-500 mt-0.5">
+                  <span className="font-bold text-emerald-800">{unitPrice.toFixed(2)} AZN</span>
+                  <span>•</span>
+                  <span>{prod?.originRegion || 'Gədəbəy'}</span>
+                </div>
+              </div>
             </div>
 
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-bold text-gray-900 truncate">
-                {product?.name || 'Naməlum məhsul'}
-              </p>
-              <p className="text-xs text-gray-500">
-                {variant?.name || 'Standart'} · {formatCurrency(price)} × {item.quantity} ={' '}
-                <span className="font-semibold text-emerald-600">
-                  {formatCurrency(lineTotal)}
-                </span>
-              </p>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              {product?.variants?.length > 1 && (
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <select aria-label={`Paket tərkibi: ${prod?.name ?? 'Məhsul'}`} value={item.basketVariantId ?? ''} onChange={e => onUpdateScope(idx, e.target.value || null)} className="rounded-lg border border-ui-line bg-ui-tint p-2 text-xs">
+                <option value="">Bütün paketlərdə</option>
+                {variants.map(v => <option key={v.id ?? v._key} value={v.id}>{v.variant}</option>)}
+              </select>
+              {prod?.variants && prod.variants.length > 1 && (
                 <select
-                  value={item.variantId || ''}
-                  onChange={e => onUpdate(idx, 'variantId', e.target.value || null)}
-                  className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white hover:border-emerald-300 text-gray-700"
+                  value={item.productVariantId || ''}
+                  onChange={(e) => onUpdateVariant(idx, e.target.value || null)}
+                  className="bg-ui-tint border border-ui-line rounded-ui-sm px-2 py-1 text-[11px] font-bold text-slate-700 outline-none"
                 >
-                  <option value="">Standart</option>
-                  {product.variants.map((v: any) => (
+                  {prod.variants.map(v => (
                     <option key={v.id} value={v.id}>
                       {v.name}
                     </option>
                   ))}
                 </select>
               )}
-              <div className="flex items-center gap-1 bg-gray-50 rounded-lg p-0.5">
+
+              <div className="flex items-center bg-slate-100 rounded-xl p-0.5">
                 <button
                   type="button"
-                  onClick={() => onUpdate(idx, 'quantity', Math.max(1, item.quantity - 1))}
-                  className="w-7 h-7 rounded-md flex items-center justify-center text-xs hover:bg-white"
+                  onClick={() => onUpdateQty(idx, -1)}
+                  className="w-6 h-6 rounded-lg bg-white flex items-center justify-center font-black text-xs text-slate-700 shadow-xs"
                 >
-                  −
+                  -
                 </button>
-                <span className="w-6 text-center text-xs font-bold text-gray-700">
-                  {item.quantity}
-                </span>
+                <span className="w-7 text-center text-xs font-black text-slate-900">{item.quantity}</span>
                 <button
                   type="button"
-                  onClick={() => onUpdate(idx, 'quantity', item.quantity + 1)}
-                  className="w-7 h-7 rounded-md flex items-center justify-center text-xs hover:bg-white"
+                  onClick={() => onUpdateQty(idx, 1)}
+                  className="w-6 h-6 rounded-lg bg-white flex items-center justify-center font-black text-xs text-slate-700 shadow-xs"
                 >
                   +
                 </button>
               </div>
+
+              <span className="text-xs font-black text-slate-900 w-16 text-right">
+                {lineTotal.toFixed(2)} AZN
+              </span>
+
               <button
                 type="button"
                 onClick={() => onRemove(idx)}
-                className="p-1.5 text-red-400 hover:bg-red-50 rounded-lg transition-colors"
-                title="Məhsulu sil"
+                className="p-1.5 text-slate-300 hover:text-rose-500 transition"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
             </div>
-          </motion.div>
+          </Reorder.Item>
         );
       })}
+    </Reorder.Group>
     </div>
   );
 };
 
-// ═══════════════════════════════════════════════════════════════
-// SUB-COMPONENT: TabButton
-// ═══════════════════════════════════════════════════════════════
-const TabButton = ({
-  active,
-  onClick,
-  icon,
-  label,
-  count,
-}: {
-  active: boolean;
-  onClick: () => void;
-  icon: React.ReactNode;
-  label: string;
-  count?: number;
-}) => (
-  <button
-    type="button"
-    onClick={onClick}
-    className={`flex items-center gap-2 px-5 py-3 text-sm font-semibold rounded-2xl transition-all ${
-      active
-        ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-200'
-        : 'text-gray-600 hover:bg-gray-100'
-    }`}
-  >
-    {icon}
-    <span>{label}</span>
-    {count !== undefined && (
-      <span
-        className={`ml-1 px-2 py-0.5 rounded-full text-xs font-bold ${
-          active ? 'bg-white/20 text-white' : 'bg-gray-200 text-gray-500'
-        }`}
-      >
-        {count}
-      </span>
-    )}
-  </button>
-);
-
-// ═══════════════════════════════════════════════════════════════
-// MAIN COMPONENT
-// ═══════════════════════════════════════════════════════════════
+// ════════════════════════════════════════════════════════════════════════════
+// ƏSAS MODAL KOMPONENTİ
+// ════════════════════════════════════════════════════════════════════════════
 export default function BasketEditModal({
   open,
   onClose,
   basket,
   onSave,
 }: BasketEditModalProps) {
-  const { products, productPriceNow } = useApp();
+  const { products, categories, productPriceNow } = useApp();
+  const { data: templates } = useAdminBasketTemplates();
 
-  const [formData, setFormData] = useState<Partial<Basket>>({});
-  const [variants, setVariants] = useState<FormVariant[]>([
-    emptyFormVariant(),
-  ]);
-  const [selectedProducts, setSelectedProducts] = useState<SelectedProduct[]>(
-    []
-  );
+  const [activeTab, setActiveTab] = useState<ModalTabKey>('general');
   const [loading, setLoading] = useState(false);
+  const savingRef = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
   const [error, setError] = useState('');
-  const [activeTab, setActiveTab] = useState<
-    'general' | 'variants' | 'products' | 'media'
-  >('general');
   const [formTouched, setFormTouched] = useState(false);
 
-  // Media state
-  const [mediaItems, setMediaItems] = useState<MediaItem[]>([]);
+  // ─── Qısayollar: Ctrl/Cmd+S = yadda saxla, Esc = bağla (dəyişiklik yoxdursa) ───
+  const handleRequestClose = useCallback(() => {
+    if (loading || savingRef.current) return;
+    if (formTouched && !window.confirm('Dəyişikliklər itəcək. Redaktoru bağlamaq istədiyinizə əminsiniz?')) return;
+    onClose();
+  }, [loading, formTouched, onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        formRef.current?.requestSubmit();
+      } else if (e.key === 'Escape') {
+        handleRequestClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, handleRequestClose]);
+
+  // Formun Əsas Sahələri
+  const [formData, setFormData] = useState<Partial<Basket>>({
+    name: '',
+    slug: '',
+    tagline: '',
+    description: '',
+    type: 'custom',
+    servings: '2-4 nəfərlik',
+    unit: 'səbət',
+    origin: 'Gədəbəy',
+    freshness: 'Gündəlik təzə',
+    bestseller: false,
+    trending: false,
+    new: true,
+    stock: 20,
+    discount: 0,
+    isActive: true,
+    archived: false,
+
+
+
+
+
+  });
+
+  // Variantlar (Econom, Standard, Premium)
+  const [variants, setVariants] = useState<FormVariant[]>([emptyFormVariant()]);
+
+  // Səbət Məhsul Kompozisiyası (basketProducts)
+  const [selectedProducts, setSelectedProducts] = useState<SelectedProductItem[]>([]);
+
+  // Şəkillər və Media
+  const [mediaItems, setMediaItems] = useState<BasketMediaItem[]>([]);
   const [newMediaUrl, setNewMediaUrl] = useState('');
   const [newMediaType, setNewMediaType] = useState<'image' | 'video'>('image');
 
-  // ─── Initialize form ─────────────────────────────────────
+  // Məlumatların initialize edilməsi
   useEffect(() => {
     if (basket && Object.keys(basket).length > 1) {
-      setFormData(basket);
+      setFormData({
+        ...basket,
+        name: basket.name || '',
+        slug: basket.slug || '',
+        tagline: basket.tagline || '',
+        description: basket.description || '',
+        type: basket.type || 'custom',
+        origin: basket.origin || 'Gədəbəy',
+        stock: Number(basket.stock ?? 20),
+        discount: Number(basket.discount || 0),
+        isActive: basket.isActive !== undefined ? Boolean(basket.isActive) : true,
+        archived: Boolean(basket.archived),
+
+
+      });
+
       setVariants(
-        basket.variants?.length
-          ? basket.variants.map(toFormVariant)
-          : [emptyFormVariant()]
+        basket.variants?.length ? basket.variants.map(toFormVariant) : [emptyFormVariant()]
       );
+
       setSelectedProducts(
-        basket.products?.map(p => ({
+        (basket.products || []).map((p: BasketProductComposition, idx: number) => ({
+          id: p.id || `comp-${idx}-${Date.now()}`,
           productId: p.productId,
-          variantId: p.productVariantId || null,
-          quantity: parseFloat(String(p.quantity)) || 1,
-        })) || []
+          productVariantId: p.productVariantId || null,
+          basketVariantId: p.basketVariantId || null,
+          quantity: parseFloat(String(p.quantity || '1')) || 1,
+          unit: p.unit || 'ədəd',
+          displayOrder: idx,
+          highlight: Boolean(p.highlight),
+        }))
       );
+
       setMediaItems(
-        basket.media?.map(m => ({
-          id: m.id,
-          type: m.type as 'image' | 'video',
+        (basket.media || []).map((m: BasketMedia, idx: number) => ({
+          id: m.id || `med-${idx}`,
+          type: (m.type === 'video' ? 'video' : 'image') as 'image' | 'video',
           url: m.url,
-          altText: m.altText || undefined,
-          displayOrder: m.displayOrder || 0,
-        })) || []
+          altText: m.altText || '',
+          displayOrder: idx,
+        }))
       );
     } else {
       setFormData({
         name: '',
         slug: '',
+        tagline: 'Dağların təbii səhər yeməyi',
         description: '',
         type: 'custom',
-        stock: 0,
+        servings: '2-4 nəfərlik',
+        unit: 'səbət',
+        origin: 'Gədəbəy',
+        freshness: 'Gündəlik təzə',
+        bestseller: false,
+        trending: false,
+        new: true,
+        stock: 20,
         discount: 0,
         isActive: true,
         archived: false,
-        bestseller: false,
-        trending: false,
-        new: false,
-        lowStock: false,
-        isSeasonal: false,
+
+
+
+
+
       });
-      setVariants([emptyFormVariant()]);
+      setVariants([
+        {
+          ...emptyFormVariant(),
+          variant: 'standard',
+          price: '55.00',
+          stock: 0,
+          contents: ['Gədəbəy Dağ Balı (500q)', 'Motal Pendiri (400q)', 'Kənd Kərə Yağı (300q)'],
+          extras: ['Xüsusi Hədiyyəlik Qutu'],
+        },
+      ]);
       setSelectedProducts([]);
       setMediaItems([]);
     }
@@ -442,1022 +758,839 @@ export default function BasketEditModal({
     setFormTouched(false);
   }, [basket, open]);
 
-  // ─── Variant handlers ────────────────────────────────────
-  const addVariant = useCallback(() => {
-    const used = new Set(variants.map(v => v.variant));
-    const allTypes = ['econom', 'standard', 'premium'] as const;
-    const available = allTypes.find(t => !used.has(t));
-    if (!available) {
-      toast.error('Bütün variant növləri artıq əlavə edilib (econom, standard, premium)');
+  // Artıq seçilmiş məhsul ID-lərinin toplusu
+  const selectedProductIdsSet = useMemo(
+    () => new Set(selectedProducts.map((p) => p.productId)),
+    [selectedProducts]
+  );
+
+  // Dərin Maliyyə Təhlili
+  const marginMetrics = useMemo(
+    () => calculateComprehensiveMargin(formData, selectedProducts, variants, products),
+    [formData, selectedProducts, variants, products]
+  );
+
+  // ─── Tərkib Əməliyyatları ──────────────────────────────────────────────
+  const handleAddProduct = useCallback(
+    (productId: string, variantId: string | null, quantity: number, unit: string) => {
+      setSelectedProducts((prev) => [
+        ...prev,
+        {
+          id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          productId,
+          productVariantId: variantId,
+          quantity,
+          unit,
+          displayOrder: prev.length,
+        },
+      ]);
+      setFormTouched(true);
+    },
+    []
+  );
+
+  const handleRemoveProduct = useCallback((idx: number) => {
+    setSelectedProducts((prev) => prev.filter((_, i) => i !== idx));
+    setFormTouched(true);
+  }, []);
+
+  const handleUpdateProductQty = useCallback((idx: number, delta: number) => {
+    setSelectedProducts((prev) =>
+      prev.map((item, i) => (i === idx ? { ...item, quantity: Math.min(100, Math.min(100, Math.max(1, item.quantity + delta))) } : item))
+    );
+    setFormTouched(true);
+  }, []);
+
+  const handleUpdateProductVariant = useCallback((idx: number, vId: string | null) => {
+    setSelectedProducts((prev) =>
+      prev.map((item, i) => (i === idx ? { ...item, productVariantId: vId, unit: products.find(p => p.id === item.productId)?.variants?.find(v => v.id === vId)?.unit ?? item.unit } : item))
+    );
+    setFormTouched(true);
+  }, [products]);
+
+  // Each package uses its own composition and an explicit gross margin target.
+  const handleAutoCalculatePrices = useCallback(() => {
+    if (marginMetrics.variantMargins.some(v => !v.complete || v.cost <= 0)) {
+      toast.error('Hər paket üçün məhsul variantı və maya dəyəri daxil edin. Naməlum xərclə avtomatik qiymət hesablanmır.');
       return;
     }
-    setVariants(p => [...p, { ...emptyFormVariant(), variant: available }]);
+    const targets = { econom: 0.15, standard: 0.30, premium: 0.40 };
+    setVariants(prev => prev.map(v => {
+      const cost = marginMetrics.variantMargins.find(metric => metric.id === v.id)?.cost ?? 0;
+      return { ...v, price: (cost / (1 - targets[v.variant])).toFixed(2) };
+    }));
     setFormTouched(true);
+    toast.success('Qiymətlər paketlərin öz tərkibinə əsasən hesablandı: 15% / 30% / 40% ümumi marja.');
+  }, [marginMetrics.variantMargins]);
+
+  // ─── Şablon Seçimi ─────────────────────────────────────────────────────
+  const handleApplyTemplate = useCallback((template: TableTemplate) => {
+    const config = template.config || {};
+    const tProducts = config.products || [];
+
+    setSelectedProducts(
+      tProducts.map((tp, idx: number) => ({
+        id: `tpl-${Date.now()}-${idx}`,
+        productId: tp.productId,
+        productVariantId: tp.productVariantId || null,
+        quantity: Number(tp.quantity) || 1,
+        unit: tp.unit || 'ədəd',
+        displayOrder: idx,
+      }))
+    );
+
+    setFormData((prev) => ({
+      ...prev,
+      name: template.name,
+      description: template.description || prev.description,
+      type: template.type || prev.type,
+    }));
+
+    if (template.basePrice) {
+      setVariants([
+        {
+          ...(variants.find(v => v.variant === 'standard') ?? emptyFormVariant()),
+          variant: 'standard',
+          price: String(template.basePrice),
+          stock: 0,
+          contents: config.defaultContents || [],
+          extras: config.defaultExtras || [],
+        },
+      ]);
+    }
+
+    setFormTouched(true);
+    toast.success(`"${template.name}" şablonu səbətə tətbiq edildi`);
   }, [variants]);
 
-  const removeVariant = useCallback((index: number) => {
-    setVariants(p => (p.length > 1 ? p.filter((_, i) => i !== index) : p));
-    setFormTouched(true);
-  }, []);
-
-  const updateVariant = useCallback(
-    (index: number, field: keyof FormVariant, value: any) => {
-      setVariants(p => {
-        const updated = [...p];
-        updated[index] = { ...updated[index], [field]: value } as FormVariant;
-        return updated;
-      });
-      setFormTouched(true);
-    },
-    []
-  );
-
-  // ─── Product handlers ────────────────────────────────────
-  const addProduct = useCallback(
-    (productId: string, variantId: string | null, quantity: number) => {
-      setSelectedProducts(p => [...p, { productId, variantId, quantity }]);
-      setFormTouched(true);
-    },
-    []
-  );
-
-  const removeProduct = useCallback((index: number) => {
-    setSelectedProducts(p => p.filter((_, i) => i !== index));
-    setFormTouched(true);
-  }, []);
-
-  const updateProduct = useCallback(
-    (index: number, field: string, value: any) => {
-      setSelectedProducts(p => {
-        const updated = [...p];
-        (updated[index] as any)[field] = value;
-        return updated;
-      });
-      setFormTouched(true);
-    },
-    []
-  );
-
-  // ─── Form field handlers ───────────────────────────────────────
-  const handleFieldChange = useCallback(
-    (field: keyof Basket, value: any) => {
-      setFormData(prev => ({ ...prev, [field]: value }));
-      setFormTouched(true);
-    },
-    []
-  );
-
-  const handleNumberFieldChange = useCallback(
-    (field: keyof Basket, value: string) => {
-      setFormData(prev => ({ ...prev, [field]: parseInt(value, 10) || 0 }));
-      setFormTouched(true);
-    },
-    []
-  );
-
-  // ─── Media handlers ─────────────────────────────────────
-  const addMediaItem = () => {
+  // ─── Media Əməliyyatları ───────────────────────────────────────────────
+  const handleAddMedia = () => {
     if (!newMediaUrl.trim()) {
-      toast.error('URL daxil edin');
+      toast.error('Zəhmət olmasa şəkil və ya video URL daxil edin');
       return;
     }
-    const newItem: MediaItem = {
-      id: crypto.randomUUID(),
-      type: newMediaType,
-      url: newMediaUrl.trim(),
-      displayOrder: mediaItems.length,
-    };
-    setMediaItems(prev => [...prev, newItem]);
+    setMediaItems((prev) => [
+      ...prev,
+      {
+        id: `med-${Date.now()}`,
+        type: newMediaType,
+        url: newMediaUrl.trim(),
+        altText: formData.name || 'Səbət şəkli',
+        displayOrder: prev.length,
+      },
+    ]);
     setNewMediaUrl('');
     setFormTouched(true);
   };
 
-  const removeMediaItem = (id: string) => {
-    setMediaItems(prev => prev.filter(m => m.id !== id));
-    setFormTouched(true);
-  };
-
-  // ─── Margin ──────────────────────────────────────────────
-  const marginData = useMemo(
-    () =>
-      calculateBasketMargin(
-        formData,
-        selectedProducts,
-        products,
-        productPriceNow
-      ),
-    [formData, selectedProducts, products, productPriceNow]
-  );
-
-  // ─── Submit ──────────────────────────────────────────────
-  const handleSubmit = useCallback(
-    async (e: React.FormEvent) => {
-      e.preventDefault();
-      setLoading(true);
-      setError('');
-
-      try {
-        const variantTypes = variants.map(v => v.variant);
-        if (new Set(variantTypes).size !== variantTypes.length) {
-          throw new Error('Eyni növ variantdan yalnız bir dəfə əlavə edilə bilər');
-        }
-        if (!formData.name?.trim()) throw new Error('Səbət adı tələb olunur');
-        if (!formData.slug?.trim()) throw new Error('Slug tələb olunur');
-        if (
-          !formData.description?.trim() ||
-          formData.description.length < 10
-        ) {
-          throw new Error('Təsvir ən azı 10 simvol olmalıdır');
-        }
-
-        const preparedVariants = variants.map(v => ({
-          id: v.id || undefined,
-          variant: v.variant,
-          price: String(v.price || '0'),
-          originalPrice: v.originalPrice || undefined,
-          stock: Number(v.stock) || 0,
-          gift: v.gift || undefined,
-          contents: (v.contents || []).map((c: string) => ({
-            content: c,
-            displayOrder: 0,
-          })),
-          extras: (v.extras || []).map((e: string) => ({
-            extra: e,
-            displayOrder: 0,
-          })),
-        }));
-
-        const preparedProducts = selectedProducts
-          .filter(p => p.productId)
-          .map(p => ({
-            productId: p.productId,
-            productVariantId: p.variantId || null,
-            quantity: String(p.quantity || 1),
-            unit: 'əd',
-            displayOrder: 0,
-          }));
-
-        const preparedMedia = mediaItems.map(m => ({
-          type: m.type,
-          url: m.url,
-          altText: m.altText || '',
-          displayOrder: m.displayOrder,
-        }));
-
-        await onSave({
-          ...formData,
-          variants: preparedVariants as any,
-          products: preparedProducts as any,
-          media: preparedMedia as any,
-        });
-
-        toast.success('Səbət uğurla yadda saxlanıldı!');
-        onClose();
-      } catch (err: any) {
-        setError(err?.message || 'Səhv baş verdi');
-        toast.error(err?.message || 'Səhv baş verdi');
-      } finally {
-        setLoading(false);
-      }
-    },
-    [formData, variants, selectedProducts, mediaItems, onSave, onClose]
-  );
-
-  // ─── Close confirmation ─────────────────────────────────
-  const handleClose = useCallback(() => {
-    if (formTouched && basket && Object.keys(basket).length > 1) {
-      if (confirm('Dəyişikliklər itəcək. Çıxmaq istədiyinizə əminsiniz?')) {
-        onClose();
-      }
-    } else {
-      onClose();
+  // ─── Yadda Saxlama (Submit) ────────────────────────────────────────────
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingRef.current) return;
+    if (!formData.name?.trim()) {
+      toast.error('Səbətin adı mütləq daxil edilməlidir');
+      setActiveTab('general');
+      return;
     }
-  }, [formTouched, basket, onClose]);
+
+    savingRef.current = true;
+    setLoading(true);
+    setError('');
+
+    try {
+      const preparedVariants = variants.map((v) => ({
+        id: v.id || undefined,
+        variant: v.variant,
+        price: v.price,
+        updatedAt: v.updatedAt,
+        originalPrice: v.originalPrice ? String(v.originalPrice) : null,
+        stock: Number(v.stock) || 0,
+        gift: v.gift || null,
+        contents: (v.contents || []).map((c: string | { content?: string }) => (typeof c === 'string' ? c : c.content ?? '')),
+        extras: (v.extras || []).map((e: string | { extra?: string }) => (typeof e === 'string' ? e : e.extra ?? '')),
+      }));
+
+      const validatedVariants = basketVariantsWriteSchema.safeParse(preparedVariants);
+      if (!validatedVariants.success) {
+        setActiveTab('variants');
+        throw new Error(validatedVariants.error.issues.map(issue => issue.message).join('; '));
+      }
+      const preparedProducts = selectedProducts.map((p, idx) => ({
+        productId: p.productId,
+        productVariantId: p.productVariantId || null,
+        basketVariantId: p.basketVariantId || null,
+        quantity: String(p.quantity),
+        unit: p.unit || 'ədəd',
+        displayOrder: idx,
+        highlight: Boolean(p.highlight),
+      }));
+
+      const preparedMedia = mediaItems.map((m, idx) => ({
+        type: m.type,
+        url: m.url,
+        altText: m.altText || formData.name,
+        displayOrder: idx,
+      }));
+
+      await onSave({
+        ...formData,
+        variants: validatedVariants.data as unknown as Basket['variants'],
+        products: preparedProducts as unknown as Basket['products'],
+        media: preparedMedia as unknown as Basket['media'],
+      });
+
+      toast.success('Kənd səbəti uğurla yadda saxlanıldı!');
+      onClose();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Yadda saxlanılarkən xəta baş verdi';
+      setError(message);
+      toast.error(message);
+    } finally {
+      savingRef.current = false;
+      setLoading(false);
+    }
+  };
 
   if (!open) return null;
 
-  // ─── Render ──────────────────────────────────────────────
   return (
     <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-2 sm:p-4"
-        onClick={handleClose}
-      >
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 sm:p-4 backdrop-blur-sm">
         <motion.div
-          initial={{ scale: 0.95, opacity: 0, y: 20 }}
-          animate={{ scale: 1, opacity: 1, y: 0 }}
-          exit={{ scale: 0.95, opacity: 0, y: 20 }}
-          className="bg-white rounded-[2rem] shadow-2xl w-full max-w-6xl max-h-[95vh] overflow-hidden flex flex-col border border-emerald-100"
-          onClick={e => e.stopPropagation()}
+          initial={{ opacity: 0, scale: 0.96, y: 15 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.96, y: 15 }}
+          className="flex h-[94vh] w-full max-w-6xl flex-col rounded-[2.5rem] bg-ui-surface shadow-2xl border border-[#E8DFC8] overflow-hidden"
         >
-          {/* ── Header ─────────────────────────────────── */}
-          <div className="flex-shrink-0 px-6 py-5 border-b border-gray-200 flex items-center justify-between bg-gradient-to-r from-emerald-50 via-white to-white">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-green-600 flex items-center justify-center text-white shadow-lg shadow-emerald-200">
-                {basket && Object.keys(basket).length > 1 ? (
-                  <Tag className="w-6 h-6" />
-                ) : (
-                  <Plus className="w-6 h-6" />
-                )}
+          {/* ─── Modal Başlığı (Kənd Səbəti Hissiyyatı) ─── */}
+          <div className="flex items-center justify-between px-6 py-4.5 border-b border-[#E8DFC8] bg-[#FAF7F2]">
+            <div className="flex items-center gap-3.5">
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-600 to-green-700 text-white shadow-md shadow-emerald-700/20">
+                <ShoppingBag className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="text-xl font-bold text-gray-900">
-                  {basket && Object.keys(basket).length > 1
-                    ? 'Səbəti redaktə et'
-                    : 'Yeni səbət yarat'}
+                <h2 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight flex items-center gap-2">
+                  {basket?.id ? 'Kənd Səbətini Redaktə Et' : 'Yeni Tematik Kənd Səbəti Yarat'}
                 </h2>
-                <p className="text-sm text-gray-500">
-                  {basket && Object.keys(basket).length > 1
-                    ? `${(basket as Basket).name} üçün dəyişikliklər`
-                    : 'Premium məhsul səbəti dizayn edin'}
+                <p className="text-[11px] font-bold text-emerald-800">
+                  {formData.name || 'Ad təyin edilməyib'} • {formData.type?.toUpperCase()}
                 </p>
               </div>
             </div>
+
             <div className="flex items-center gap-2">
               {formTouched && (
-                <span className="text-xs text-amber-600 bg-amber-50 px-3 py-1 rounded-full font-medium">
-                  Dəyişiklik edildi
+                <span className="hidden sm:inline-flex text-[10px] font-black uppercase tracking-wider text-amber-700 bg-amber-100/80 px-2.5 py-1 rounded-full">
+                  Dəyişikliklər var
                 </span>
               )}
               <button
                 type="button"
-                onClick={handleClose}
-                className="p-2.5 hover:bg-gray-100 rounded-xl transition-colors"
+                onClick={handleRequestClose}
+                disabled={loading}
+                aria-label="Redaktoru bağla"
+                className="rounded-full p-2 text-slate-400 hover:bg-slate-200 transition"
               >
-                <X className="h-5 w-5 text-gray-500" />
+                <X className="w-5 h-5" />
               </button>
             </div>
           </div>
 
-          {/* ── Tab Navigation ─────────────────────────── */}
-          <div className="flex-shrink-0 px-6 py-3 bg-gray-50/80 border-b border-gray-200 flex items-center gap-2 overflow-x-auto">
-            <TabButton
-              active={activeTab === 'general'}
-              onClick={() => setActiveTab('general')}
-              icon={<Tag className="w-4 h-4" />}
-              label="Əsas məlumatlar"
-            />
-            <TabButton
-              active={activeTab === 'variants'}
-              onClick={() => setActiveTab('variants')}
-              icon={<Layers className="w-4 h-4" />}
-              label="Variantlar"
-              count={variants.length}
-            />
-            <TabButton
-              active={activeTab === 'products'}
-              onClick={() => setActiveTab('products')}
-              icon={<ShoppingBag className="w-4 h-4" />}
-              label="Məhsullar"
-              count={selectedProducts.length}
-            />
-            <TabButton
-              active={activeTab === 'media'}
-              onClick={() => setActiveTab('media')}
-              icon={<Image className="w-4 h-4" />}
-              label="Media"
-              count={mediaItems.length}
-            />
+          <div className="basket-editor-summary"><span><Box size={15} /><strong>{selectedProducts.length}</strong> kataloq məhsulu</span><span><Layers size={15} /><strong>{variants.length}</strong> paket variantı</span><span>Əsas paketin tərkib dəyəri <strong>{marginMetrics.compositionTotalSale.toFixed(2)} ₼</strong></span></div>
+          {/* ─── Tab Menyu ─── */}
+          <div className="flex border-b border-[#E8DFC8] px-6 gap-2 bg-[#FAF7F2] overflow-x-auto no-scrollbar text-xs font-black">
+            {[
+              { key: 'general', label: '1. Əsas Parametrlər', icon: Tag },
+              { key: 'products', label: `2. Tərkib Məhsulları (${selectedProducts.length})`, icon: Box },
+              { key: 'variants', label: `3. Paket Variantları (${variants.length})`, icon: Layers },
+              { key: 'media', label: `4. Şəkillər (${mediaItems.length})`, icon: ImageIcon },
+              { key: 'analytics', label: '5. Maya Dəyəri & Marja', icon: TrendingUp },
+            ].map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setActiveTab(tab.key as ModalTabKey)}
+                className={`flex items-center gap-2 py-3 px-3.5 border-b-2 transition whitespace-nowrap ${
+                  activeTab === tab.key
+                    ? 'border-emerald-700 text-emerald-900'
+                    : 'border-transparent text-slate-400 hover:text-slate-700'
+                }`}
+              >
+                <tab.icon className="w-4 h-4" /> {tab.label}
+              </button>
+            ))}
           </div>
 
-          {/* ── Form Content ───────────────────────────── */}
-          <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto">
-            {error && (
-              <div className="mx-6 mt-4 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl flex items-start gap-2">
-                <AlertCircle className="w-5 h-5 mt-0.5 flex-shrink-0" />
-                <span className="text-sm">{error}</span>
-              </div>
-            )}
-
-            <AnimatePresence mode="wait">
-              {/* ── GENERAL TAB ────────────────────── */}
-              {activeTab === 'general' && (
-                <motion.div
-                  key="general"
-                  initial={{ opacity: 0, x: -20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: -20 }}
-                  className="p-6 space-y-6"
-                >
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="text-sm font-semibold text-gray-700 mb-1.5 block">
-                        Səbət adı <span className="text-red-500">*</span>
-                      </label>
-                      <Input
-                        value={String(formData.name || '')}
-                        onChange={val => handleFieldChange('name', val)}
-                        required
-                        placeholder="Məs: Yaz səbəti, Premium meyvə dəsti..."
-                      />
-                    </div>
-                    <div>
-                      <label className="text-sm font-semibold text-gray-700 mb-1.5 block">
-                        Slug <span className="text-red-500">*</span>
-                      </label>
-                      <Input
-                        value={String(formData.slug || '')}
-                        onChange={val => handleFieldChange('slug', val)}
-                        required
-                        placeholder="yaz-sebeti"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-sm font-semibold text-gray-700 mb-1.5 block">
-                      Təsvir <span className="text-red-500">*</span>
-                    </label>
-                    <Textarea
-                      value={String(formData.description || '')}
-                      onChange={e =>
-                        handleFieldChange('description', e.target.value)
-                      }
-                      required
-                      rows={4}
-                      placeholder="Səbətin tərkibi, faydaları, xüsusiyyətləri haqqında ətraflı..."
-                    />
-                    <p className="text-xs text-gray-400 mt-1">
-                      Minimum 10 simvol. SEO üçün açar sözlər daxil edin.
-                    </p>
-                  </div>
-
-                  <div>
-                    <label className="text-sm font-semibold text-gray-700 mb-1.5 block">
-                      Şüar (tagline)
-                    </label>
-                    <Input
-                      value={String(formData.tagline || '')}
-                      onChange={val => handleFieldChange('tagline', val)}
-                      placeholder="Qısa təsvir — kartın üstündə görünəcək"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                    <div>
-                      <label className="text-sm font-semibold text-gray-700 mb-1.5 block">
-                        Növ
-                      </label>
-                      <select
-                        value={String(formData.type || 'custom')}
-                        onChange={e =>
-                          handleFieldChange('type', e.target.value)
-                        }
-                        className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 outline-none bg-white text-gray-700"
-                      >
-                        <option value="gence">🌅 Gəncə</option>
-                        <option value="gedebey">🏔 Gədəbəy</option>
-                        <option value="sheki">🏛 Şəki</option>
-                        <option value="lenkaran">🌊 Lənkəran</option>
-                        <option value="ramazan">🌙 Ramazan</option>
-                        <option value="custom">✨ Xüsusi</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="text-sm font-semibold text-gray-700 mb-1.5 block">
-                        Ümumi stok
-                      </label>
-                      <Input
-                        type="number"
-                        value={formData.stock ?? 0}
-                        onChange={val =>
-                          handleNumberFieldChange('stock', String(val))
-                        }
-                        min="0"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-sm font-semibold text-gray-700 mb-1.5 block">
-                        Endirim %
-                      </label>
-                      <Input
-                        type="number"
-                        value={formData.discount ?? 0}
-                        onChange={val =>
-                          handleNumberFieldChange('discount', String(val))
-                        }
-                        min="0"
-                        max="100"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-sm font-semibold text-gray-700 mb-1.5 block">
-                        Mənşə
-                      </label>
-                      <Input
-                        value={String(formData.origin || '')}
-                        onChange={val => handleFieldChange('origin', val)}
-                        placeholder="Gədəbəy"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-                    <div>
-                      <label className="text-sm font-semibold text-gray-700 mb-1.5 block">
-                        Porsiya
-                      </label>
-                      <Input
-                        value={String(formData.servings || '')}
-                        onChange={val => handleFieldChange('servings', val)}
-                        placeholder="4-6 nəfər"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-sm font-semibold text-gray-700 mb-1.5 block">
-                        Vahid
-                      </label>
-                      <Input
-                        value={String(formData.unit || 'səbət')}
-                        onChange={val => handleFieldChange('unit', val)}
-                        placeholder="səbət"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-sm font-semibold text-gray-700 mb-1.5 block">
-                        Təravət
-                      </label>
-                      <Input
-                        value={String(formData.freshness || '')}
-                        onChange={val => handleFieldChange('freshness', val)}
-                        placeholder="7 gün"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-sm font-semibold text-gray-700 mb-2 block">
-                      Status & Etiketlər
-                    </label>
-                    <div className="flex flex-wrap gap-3">
-                      <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-gray-200 hover:border-emerald-300 cursor-pointer transition-colors">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(formData.isActive ?? true)}
-                          onChange={e =>
-                            handleFieldChange('isActive', e.target.checked)
-                          }
-                          className="accent-emerald-500 w-4 h-4"
-                        />
-                        <span className="text-sm font-medium text-gray-700">Aktiv</span>
-                      </label>
-                      <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-gray-200 hover:border-emerald-300 cursor-pointer transition-colors">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(formData.bestseller ?? false)}
-                          onChange={e =>
-                            handleFieldChange('bestseller', e.target.checked)
-                          }
-                          className="accent-emerald-500 w-4 h-4"
-                        />
-                        <span className="text-sm font-medium text-gray-700">Bestseller</span>
-                      </label>
-                      <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-gray-200 hover:border-emerald-300 cursor-pointer transition-colors">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(formData.trending ?? false)}
-                          onChange={e =>
-                            handleFieldChange('trending', e.target.checked)
-                          }
-                          className="accent-emerald-500 w-4 h-4"
-                        />
-                        <span className="text-sm font-medium text-gray-700">Trend</span>
-                      </label>
-                      <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-gray-200 hover:border-emerald-300 cursor-pointer transition-colors">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(formData.new ?? false)}
-                          onChange={e =>
-                            handleFieldChange('new', e.target.checked)
-                          }
-                          className="accent-emerald-500 w-4 h-4"
-                        />
-                        <span className="text-sm font-medium text-gray-700">Yeni</span>
-                      </label>
-                      <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-gray-200 hover:border-emerald-300 cursor-pointer transition-colors">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(formData.lowStock ?? false)}
-                          onChange={e =>
-                            handleFieldChange('lowStock', e.target.checked)
-                          }
-                          className="accent-emerald-500 w-4 h-4"
-                        />
-                        <span className="text-sm font-medium text-gray-700">Az qalıb</span>
-                      </label>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-sm font-semibold text-gray-700 mb-2 block">
-                      SEO
-                    </label>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div>
-                        <label className="text-xs text-gray-500 mb-1 block">
-                          Meta başlıq
-                        </label>
-                        <Input
-                          value={String(formData.metaTitle || '')}
-                          onChange={val => handleFieldChange('metaTitle', val)}
-                          placeholder="SEO başlığı"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-xs text-gray-500 mb-1 block">
-                          Meta təsvir
-                        </label>
-                        <Input
-                          value={String(formData.metaDescription || '')}
-                          onChange={val => handleFieldChange('metaDescription', val)}
-                          placeholder="SEO təsviri"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </motion.div>
+          {/* ─── Əsas Korpus (Form + Canlı Önizləmə) ─── */}
+          <div className="flex-1 flex overflow-hidden">
+            <form ref={formRef} onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-6">
+              {error && (
+                <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-bold text-rose-700 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" /> {error}
+                </div>
               )}
 
-              {/* ── VARIANTS TAB ────────────────────── */}
-              {activeTab === 'variants' && (
-                <motion.div
-                  key="variants"
-                  initial={{ opacity: 0, x: 20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: 20 }}
-                  className="p-6 space-y-5"
-                >
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="font-bold text-gray-800 text-lg">
-                        Variant tənzimləmələri
-                      </h3>
-                      <p className="text-sm text-gray-500">
-                        Hər variant üçün fərqli qiymət, stok və bonus təyin edin
-                      </p>
+              {/* ─── 1. GENERAL TAB ─── */}
+              {activeTab === 'general' && (
+                <div className="space-y-5 animate-in fade-in duration-200">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="sm:col-span-2">
+                      <label className="text-xs font-black text-slate-700 uppercase tracking-wider block mb-1.5">
+                        Səbətin Rəsmi Adı *
+                      </label>
+                      <Input
+                        value={formData.name || ''}
+                        onChange={(val) => {
+                          setFormData((p) => {
+                            const next = { ...p, name: val };
+                            // Slug boşdursa və ya əvvəlki adı avtomatik izləyibsə — yenidən yarat
+                            const auto = slugifyAz(val);
+                            if (!p.slug?.trim() || p.slug === slugifyAz(p.name ?? '')) {
+                              next.slug = auto;
+                            }
+                            return next;
+                          });
+                          setFormTouched(true);
+                        }}
+                        placeholder="Məsələn: Gəncə Sübh Bərəkəti Səbəti"
+                        required
+                      />
+                      <p className="mt-1 text-[10px] text-slate-400">Slug adından avtomatik yaradılır — əl ilə dəyişə bilərsiniz.</p>
                     </div>
-                    <Button
-                      type="button"
-                      variant="primary"
-                      size="sm"
-                      onClick={addVariant}
-                      disabled={variants.length >= 3}
-                    >
-                      <Plus className="w-4 h-4 mr-1" /> Yeni variant
-                    </Button>
+
+                    <div>
+                      <label className="text-xs font-black text-slate-700 uppercase tracking-wider block mb-1.5">
+                        URL Slug
+                      </label>
+                      <Input
+                        value={formData.slug || ''}
+                        onChange={(val) => {
+                          setFormData((p) => ({ ...p, slug: slugifyAz(val) || val }));
+                          setFormTouched(true);
+                        }}
+                        placeholder="gence-subh-bereketi"
+                      />
+                      {!formData.slug?.trim() && formData.name?.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFormData((p) => ({ ...p, slug: slugifyAz(p.name ?? '') }));
+                            setFormTouched(true);
+                          }}
+                          className="mt-1 text-[10px] font-bold text-emerald-700 hover:underline"
+                        >
+                          Adından slug yarat →
+                        </button>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-black text-slate-700 uppercase tracking-wider block mb-1.5">
+                        Səbət Növü (Regional / Özəl)
+                      </label>
+                      <select
+                        value={formData.type || 'gence'}
+                        onChange={(e) => {
+                          setFormData((p) => ({ ...p, type: e.target.value as Basket['type'] }));
+                          setFormTouched(true);
+                        }}
+                        className="w-full rounded-ui border border-ui-line p-2.5 text-xs font-bold bg-ui-surface text-ui-ink outline-none"
+                      >
+                        <option value="gence">🌅 Gəncə Səhər</option>
+                        <option value="gedebey">🏔 Gədəbəy Dağ</option>
+                        <option value="sheki">🏛 Şəki Şirniyyat & Süd</option>
+                        <option value="lenkaran">🌊 Lənkəran Çay & Sitrus</option>
+                        <option value="ramazan">🌙 Ramazan Bərəkəti</option>
+                        <option value="custom">✨ Xüsusi Yığım</option>
+                      </select>
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="text-xs font-black text-slate-700 uppercase tracking-wider block mb-1.5">
+                        Cəlbedici Şüar (Tagline)
+                      </label>
+                      <Input
+                        value={formData.tagline || ''}
+                        onChange={(val) => {
+                          setFormData((p) => ({ ...p, tagline: val }));
+                          setFormTouched(true);
+                        }}
+                        placeholder="Məsələn: 2200m yüksəklikdən, Murov dağlarının təmiz havası ilə"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="text-xs font-black text-slate-700 uppercase tracking-wider block mb-1.5">
+                        Geniş Təsvir & Süfrə Hekayəsi
+                      </label>
+                      <Textarea
+                        value={formData.description || ''}
+                        onChange={(e) => {
+                          setFormData((p) => ({ ...p, description: e.target.value }));
+                          setFormTouched(true);
+                        }}
+                        rows={3}
+                        placeholder="Səbətə daxil olan balın, motalın xüsusiyyətlərini və ailəvi istifadə tövsiyələrini yazın..."
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-black text-slate-700 uppercase tracking-wider block mb-1.5">
+                        Mənşə Rayonu
+                      </label>
+                      <Input
+                        value={formData.origin || ''}
+                        onChange={(val) => {
+                          setFormData((p) => ({ ...p, origin: val }));
+                          setFormTouched(true);
+                        }}
+                        placeholder="Gədəbəy (Çaldaş kəndi)"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-black text-slate-700 uppercase tracking-wider block mb-1.5">
+                        Təravət Müddəti
+                      </label>
+                      <Input
+                        value={formData.freshness || ''}
+                        onChange={(val) => {
+                          setFormData((p) => ({ ...p, freshness: val }));
+                          setFormTouched(true);
+                        }}
+                        placeholder="7-10 gün (Soyuducuda)"
+                      />
+                    </div>
                   </div>
 
-                  {variants.length >= 3 && (
-                    <p className="text-xs text-amber-600 bg-amber-50 p-2 rounded-xl">
-                      Maksimum 3 variant əlavə edilə bilər (econom, standard, premium)
-                    </p>
+                  {/* Status və Nişanlar */}
+                  <div className="pt-2">
+                    <label className="text-xs font-black text-slate-700 uppercase tracking-wider block mb-2">
+                      Vitrin Nişanları və Təşviq
+                    </label>
+                    <div className="flex flex-wrap gap-2.5">
+                      {[
+                        { key: 'isActive', label: 'Satışda Aktiv', color: 'emerald' },
+                        { key: 'bestseller', label: 'Bestseller', color: 'amber' },
+                        { key: 'trending', label: 'Trend Səbət', color: 'purple' },
+                        { key: 'new', label: 'Yeni Məhsul', color: 'blue' },
+                        { key: 'isSeasonal', label: 'Mövsümi Səbət', color: 'orange' },
+                      ].map((flag) => (
+                        <label
+                          key={flag.key}
+                          className="flex items-center gap-2 px-3.5 py-2 rounded-ui border border-ui-line bg-ui-surface text-xs font-bold text-ui-ink cursor-pointer hover:border-emerald-300 transition"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={Boolean((formData as Record<string, unknown>)[flag.key])}
+                            onChange={(e) => {
+                              setFormData((p) => ({ ...p, [flag.key]: e.target.checked }));
+                              setFormTouched(true);
+                            }}
+                            className="w-4 h-4 accent-emerald-600 rounded"
+                          />
+                          {flag.label}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* ─── 2. PRODUCTS (COMPOSITION) TAB ─── */}
+              {activeTab === 'products' && (
+                <div className="space-y-6 animate-in fade-in duration-200">
+                  {/* Şablonlardan Sürətli Yükləmə */}
+                  {templates && templates.length > 0 && (!basket || Object.keys(basket).length <= 1) && (
+                    <div className="p-4 rounded-3xl bg-amber-50/70 border border-amber-200/80 space-y-2">
+                      <p className="text-xs font-black uppercase tracking-wider text-amber-900 flex items-center gap-1.5">
+                        <Gift className="w-4 h-4 text-amber-700" /> Hazır Kənd Şablonlarından Seçin
+                      </p>
+                      <div className="flex gap-2 overflow-x-auto pb-1">
+                        {templates.map((tpl) => (
+                          <button
+                            key={tpl.id}
+                            type="button"
+                            onClick={() => handleApplyTemplate(tpl)}
+                            className="shrink-0 px-3 py-1.5 rounded-ui-sm bg-ui-surface border border-amber-200 text-xs font-bold text-amber-900 hover:bg-amber-100 transition shadow-xs"
+                          >
+                            + {tpl.name} ({tpl.basePrice} ₼)
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   )}
 
-                  <div className="space-y-4">
-                    {variants.map((variant, index) => (
-                      <motion.div
-                        key={variant._key}
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        className={`border-2 rounded-2xl p-5 space-y-4 ${
-                          variant.variant === 'premium'
-                            ? 'border-amber-300 bg-gradient-to-br from-amber-50 to-yellow-50'
-                            : variant.variant === 'standard'
-                            ? 'border-emerald-200 bg-gradient-to-br from-emerald-50 to-green-50'
-                            : 'border-gray-200 bg-gray-50/50'
-                        }`}
+                  {/* Kataloqdan Real Məhsul Seçicisi */}
+                  <ProductCatalogSelector
+                    products={products}
+                    categories={categories}
+                    onAddProduct={handleAddProduct}
+                    alreadySelectedIds={selectedProductIdsSet}
+                  />
+
+                  {/* Səbət Tərkibinin İdarəsi və Sıralaması */}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                        <Box className="w-4 h-4 text-emerald-700" /> Səbətə Daxil Edilmiş Məhsullar ({selectedProducts.length})
+                      </h4>
+                      {selectedProducts.length > 0 && (
+                        <Button
+                          type="button"
+                          variant="soft"
+                          size="sm"
+                          onClick={handleAutoCalculatePrices}
+                          className="text-xs text-emerald-800 font-bold"
+                        >
+                          <DollarSign className="w-3.5 h-3.5 mr-1" /> Maya Dəyərinə Görə Qiymət Təyin Et
+                        </Button>
+                      )}
+                    </div>
+
+                    <SelectedCompositionList
+                      items={selectedProducts}
+                      variants={variants}
+                      onUpdateScope={(idx, id) => { setSelectedProducts(rows => rows.map((row, i) => i === idx ? { ...row, basketVariantId: id } : row)); setFormTouched(true); }}
+                      products={products}
+                      onRemove={handleRemoveProduct}
+                      onUpdateQty={handleUpdateProductQty}
+                      onUpdateVariant={handleUpdateProductVariant}
+                      onReorder={(newOrder) => {
+                        setSelectedProducts(newOrder);
+                        setFormTouched(true);
+                      }}
+                      onToggleHighlight={(idx) => {
+                        setSelectedProducts(rows => rows.map((row, i) => i === idx ? { ...row, highlight: !row.highlight } : row));
+                        setFormTouched(true);
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* ─── 3. VARIANTS TAB ─── */}
+              {activeTab === 'variants' && (
+                <div className="space-y-5 animate-in fade-in duration-200">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="text-sm font-black text-slate-900 uppercase tracking-wider">
+                        Paket Variantları (Econom, Standard, Premium)
+                      </h3>
+                      <p className="text-xs text-slate-500">Hər paket üçün fərqli qiymət, xüsusi bonus və təsvir təyin edin</p>
+                    </div>
+                    {variants.length < 3 && (
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        onClick={() => {
+                          const used = new Set(variants.map((v) => v.variant));
+                          const candidate = (['econom', 'standard', 'premium'] as const).find((t) => !used.has(t));
+                          if (candidate) {
+                            setVariants((p) => [...p, { ...emptyFormVariant(), variant: candidate, price: '45.00' }]);
+                            setFormTouched(true);
+                          }
+                        }}
+                        className="text-xs"
                       >
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-3">
-                            <div
-                              className={`w-10 h-10 rounded-xl flex items-center justify-center ${
-                                variant.variant === 'premium'
-                                  ? 'bg-amber-500 text-white'
-                                  : variant.variant === 'standard'
-                                  ? 'bg-emerald-500 text-white'
-                                  : 'bg-gray-400 text-white'
-                              }`}
-                            >
-                              <Layers className="w-5 h-5" />
-                            </div>
-                            <div>
-                              <span className="font-bold text-gray-900 capitalize text-lg">
-                                {variant.variant === 'econom'
-                                  ? 'Econom'
-                                  : variant.variant === 'standard'
-                                  ? 'Standard'
-                                  : 'Premium'}
-                              </span>
-                              <p className="text-xs text-gray-500">
-                                {variant.variant === 'premium'
-                                  ? 'Ən yüksək keyfiyyətli paket'
-                                  : variant.variant === 'standard'
-                                  ? 'Balanslı keyfiyyət paketi'
-                                  : 'Sərfəli paket'}
-                              </p>
-                            </div>
-                          </div>
+                        <Plus className="w-4 h-4 mr-1" /> Yeni Paket Əlavə Et
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="space-y-4">
+                    {variants.map((v, idx) => (
+                      <div
+                        key={v._key || idx}
+                        className="p-5 rounded-3xl border-2 border-[#EBE3D5] bg-[#FAF8F5] space-y-4 shadow-xs"
+                      >
+                        <div className="flex items-center justify-between border-b border-[#EBE3D5] pb-3">
+                          <span className="font-black text-xs uppercase px-3 py-1 rounded-xl bg-emerald-100 text-emerald-900">
+                            Paket: {v.variant}
+                          </span>
+                          {variants.length < 3 && <button type="button" className="rounded-lg bg-white px-3 py-2 text-xs font-semibold text-emerald-800" onClick={() => {
+                            const next = (['econom', 'standard', 'premium'] as const).find(kind => !variants.some(row => row.variant === kind));
+                            if (!next) return;
+                            const draft = emptyFormVariant();
+                            setVariants(rows => [...rows, { ...v, id: draft.id, _key: draft._key, updatedAt: undefined, variant: next, stock: v.stock ?? 0, contents: [...v.contents], extras: [...v.extras] }]);
+                            setFormTouched(true);
+                          }}>Paketin nüsxəsi</button>}
                           {variants.length > 1 && (
                             <button
                               type="button"
-                              onClick={() => removeVariant(index)}
-                              className="p-2 text-red-400 hover:bg-red-50 rounded-xl transition-colors"
+                              onClick={() => {
+                                setVariants((p) => p.filter((_, i) => i !== idx));
+                                setSelectedProducts(rows => rows.filter(row => row.basketVariantId !== v.id));
+                                setFormTouched(true);
+                              }}
+                              className="text-slate-400 hover:text-rose-500"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
                           )}
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                           <div>
-                            <label className="text-xs font-semibold text-gray-600 mb-1 block">
-                              Qiymət (₼) <span className="text-red-500">*</span>
-                            </label>
-                            <input
+                            <label className="text-[11px] font-bold text-slate-600 block mb-1">Satış Qiyməti (AZN) *</label>
+                            <Input
                               type="number"
-                              value={variant.price}
-                              onChange={e =>
-                                updateVariant(index, 'price', e.target.value)
-                              }
-                              className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 outline-none bg-white text-gray-700"
                               min="0"
                               step="0.01"
+                              value={v.price}
+                              onChange={(val) => {
+                                const copy = variants.map(row => ({ ...row }));
+                                copy[idx].price = val;
+                                setVariants(copy);
+                                setFormTouched(true);
+                              }}
                               required
                             />
+                            {/* Canlı marja göstəricisi */}
+                            {(() => {
+                              const metric = marginMetrics.variantMargins.find((x) => x.id === v.id);
+                              const p = Number(v.price) || 0;
+                              if (!metric || !metric.complete || p <= 0) return null;
+                              const liveMargin = ((p - metric.cost) / p) * 100;
+                              return (
+                                <p className={`mt-1 text-[10px] font-black ${liveMargin >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                                  Maya {metric.cost.toFixed(2)} ₼ · Marja {liveMargin.toFixed(1)}%
+                                  {liveMargin < 0 && ' — ZİYAN!'}
+                                </p>
+                              );
+                            })()}
+                            {/* Sürətli marja düymələri — paket üzrə maya dəyərindən */}
+                            <div className="flex items-center gap-1 mt-1.5 flex-wrap">
+                              {([15, 30, 40] as const).map((m) => {
+                                const metric = marginMetrics.variantMargins.find((x) => x.id === v.id);
+                                const price = metric?.cost ? (metric.cost / (1 - m / 100)).toFixed(2) : null;
+                                return (
+                                  <button
+                                    key={m}
+                                    type="button"
+                                    disabled={!price}
+                                    title={price ? `${metric?.cost?.toFixed(2)} ₼ maya ilə ${m}% marja` : 'Maya dəyəri natamamdır'}
+                                    onClick={() => {
+                                      if (!price) return;
+                                      const copy = variants.map(row => ({ ...row }));
+                                      copy[idx].price = price;
+                                      setVariants(copy);
+                                      setFormTouched(true);
+                                    }}
+                                    className="rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-black text-emerald-800 hover:bg-emerald-100 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                                  >
+                                    {m}%
+                                  </button>
+                                );
+                              })}
+                            </div>
                           </div>
+
                           <div>
-                            <label className="text-xs font-semibold text-gray-600 mb-1 block">
-                              Stok
-                            </label>
-                            <input
+                            <label className="text-[11px] font-bold text-slate-600 block mb-1">Əvvəlki Qiymət (Endirim üçün)</label>
+                            <Input
                               type="number"
-                              value={variant.stock}
-                              onChange={e =>
-                                updateVariant(
-                                  index,
-                                  'stock',
-                                  Number(e.target.value) || 0
-                                )
-                              }
-                              className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 outline-none bg-white text-gray-700"
-                              min="0"
+                              value={v.originalPrice || ''}
+                              onChange={(val) => {
+                                const copy = variants.map(row => ({ ...row }));
+                                copy[idx].originalPrice = val;
+                                setVariants(copy);
+                                setFormTouched(true);
+                              }}
+                              placeholder={v.price ? `${(Number(v.price) * 1.25).toFixed(2)} (≈25% qalxım)` : 'Məs: 70.00'}
                             />
                           </div>
+
                           <div>
-                            <label className="text-xs font-semibold text-gray-600 mb-1 block">
-                              Orijinal qiymət
-                            </label>
-                            <input
+                            <label className="text-[11px] font-bold text-slate-600 block mb-1">Stok Miqdarı</label>
+                            <Input
                               type="number"
-                              value={variant.originalPrice}
-                              onChange={e =>
-                                updateVariant(
-                                  index,
-                                  'originalPrice',
-                                  e.target.value
-                                )
-                              }
-                              className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 outline-none bg-white text-gray-700"
                               min="0"
-                              step="0.01"
-                              placeholder="Endirim göstərmək üçün"
+                              step="1"
+                              value={v.stock}
+                              onChange={(val) => {
+                                const copy = variants.map(row => ({ ...row }));
+                                copy[idx].stock = Math.max(0, Math.floor(Number(val) || 0));
+                                setVariants(copy);
+                                setFormTouched(true);
+                              }}
                             />
+                            <p className="mt-1 text-[10px] font-semibold text-slate-400">
+                              {Number(v.stock) > 0 ? `Anbarda ${v.stock} paket` : '0 = storefront-da “tükənib” görünür'}
+                            </p>
                           </div>
                         </div>
 
                         <div>
-                          <label className="text-xs font-semibold text-gray-600 mb-1 block">
-                            Hədiyyə / Bonus
-                          </label>
-                          <input
-                            type="text"
-                            value={variant.gift}
-                            onChange={e =>
-                              updateVariant(index, 'gift', e.target.value)
-                            }
-                            className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 outline-none bg-white text-gray-700"
-                            placeholder="Məs: 1 kq bal hədiyyə"
+                          <label className="text-[11px] font-bold text-slate-600 block mb-1">Hədiyyəlik Bonus</label>
+                          <Input
+                            value={v.gift || ''}
+                            onChange={(val) => {
+                              const copy = variants.map(row => ({ ...row }));
+                              copy[idx].gift = val;
+                              setVariants(copy);
+                              setFormTouched(true);
+                            }}
+                            placeholder="Məs: 1 gil bal qabı hədiyyə"
                           />
                         </div>
 
                         <div>
-                          <label className="text-xs font-semibold text-gray-600 mb-1 block">
-                            Səbətin məzmunu{' '}
-                            <span className="text-gray-400">
-                              (hər sətrə bir məhsul)
-                            </span>
+                          <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                            Səbətin Məzmun Mətni (Hər sətrə bir məhsul)
                           </label>
                           <textarea
-                            value={variant.contents.join('\n')}
-                            onChange={e =>
-                              updateVariant(
-                                index,
-                                'contents',
-                                e.target.value.split('\n').filter(c => c.trim())
-                              )
-                            }
-                            className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm resize-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 outline-none bg-white text-gray-700"
+                            value={(v.contents || []).join('\n')}
+                            onChange={(e) => {
+                              const copy = variants.map(row => ({ ...row }));
+                              copy[idx].contents = e.target.value.split('\n').filter((s) => s.trim());
+                              setVariants(copy);
+                              setFormTouched(true);
+                            }}
                             rows={3}
-                            placeholder="Alma\nArmud\nPortağal\nNar"
+                            className="w-full rounded-ui border border-ui-line p-2.5 text-xs outline-none bg-ui-surface font-medium"
+                            placeholder="Gədəbəy Dağ Balı (500q)&#10;Qoyun Pendiri (400q)&#10;Kənd Kərə Yağı (300q)"
                           />
                         </div>
-
-                        <div>
-                          <label className="text-xs font-semibold text-gray-600 mb-1 block">
-                            Əlavə bonuslar{' '}
-                            <span className="text-gray-400">
-                              (hər sətrə bir)
-                            </span>
-                          </label>
-                          <textarea
-                            value={variant.extras.join('\n')}
-                            onChange={e =>
-                              updateVariant(
-                                index,
-                                'extras',
-                                e.target.value.split('\n').filter(ex => ex.trim())
-                              )
-                            }
-                            className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm resize-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 outline-none bg-white text-gray-700"
-                            rows={2}
-                            placeholder="Bal qabı\nQoz ləpəsi"
-                          />
-                        </div>
-                      </motion.div>
+                      </div>
                     ))}
                   </div>
-                </motion.div>
+                </div>
               )}
 
-              {/* ── PRODUCTS TAB ────────────────────── */}
-              {activeTab === 'products' && (
-                <motion.div
-                  key="products"
-                  initial={{ opacity: 0, x: 20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: 20 }}
-                  className="p-6 space-y-6"
-                >
-                  <div>
-                    <h3 className="font-bold text-gray-800 text-lg mb-1">
-                      Məhsul əlavə et
-                    </h3>
-                    <p className="text-sm text-gray-500 mb-4">
-                      Səbətin tərkibinə daxil olan məhsulları seçin
-                    </p>
-                    <ProductSelector
-                      products={products}
-                      onAddProduct={addProduct}
-                    />
-                  </div>
-
-                  {/* Margin info */}
-                  <div className="bg-gradient-to-r from-emerald-50 to-green-50 border border-emerald-200 rounded-2xl p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-semibold text-emerald-800">
-                        Maliyyə təhlili
-                      </p>
-                      <p className="text-xs text-emerald-600 mt-0.5">
-                        Seçilmiş məhsullara əsasən hesablanır
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-6">
-                      <div className="text-center">
-                        <p className="text-xs text-gray-500">Gəlir</p>
-                        <p className="text-lg font-black text-emerald-600">
-                          {formatCurrency(marginData.totalRevenue)}
-                        </p>
-                      </div>
-                      <div className="text-center">
-                        <p className="text-xs text-gray-500">Maya</p>
-                        <p className="text-lg font-black text-gray-600">
-                          {formatCurrency(marginData.totalCost)}
-                        </p>
-                      </div>
-                      <div className="text-center">
-                        <p className="text-xs text-gray-500">Mənfəət</p>
-                        <p
-                          className={`text-lg font-black ${
-                            marginData.profit >= 0
-                              ? 'text-emerald-600'
-                              : 'text-red-600'
-                          }`}
-                        >
-                          {formatCurrency(marginData.profit)}
-                        </p>
-                      </div>
-                      <div className="text-center">
-                        <p className="text-xs text-gray-500">Marja</p>
-                        <p
-                          className={`text-lg font-black ${
-                            marginData.margin >= 0
-                              ? 'text-emerald-600'
-                              : 'text-red-600'
-                          }`}
-                        >
-                          {marginData.margin.toFixed(1)}%
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Selected products list */}
-                  <div>
-                    <div className="flex items-center justify-between mb-3">
-                      <h3 className="font-bold text-gray-800">
-                        Seçilmiş məhsullar ({selectedProducts.length})
-                      </h3>
-                      {selectedProducts.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (
-                              confirm(
-                                'Bütün məhsulları silmək istədiyinizə əminsiniz?'
-                              )
-                            ) {
-                              setSelectedProducts([]);
-                            }
-                          }}
-                          className="text-xs text-red-500 hover:text-red-700 font-semibold"
-                        >
-                          Hamısını sil
-                        </button>
-                      )}
-                    </div>
-                    <SelectedProductsList
-                      items={selectedProducts}
-                      products={products}
-                      onRemove={removeProduct}
-                      onUpdate={updateProduct}
-                    />
-                  </div>
-                </motion.div>
-              )}
-
-              {/* ── MEDIA TAB ─────────────────────── */}
+              {/* ─── 4. MEDIA TAB ─── */}
               {activeTab === 'media' && (
-                <motion.div
-                  key="media"
-                  initial={{ opacity: 0, x: 20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: 20 }}
-                  className="p-6 space-y-6"
-                >
-                  <div>
-                    <h3 className="font-bold text-gray-800 text-lg mb-1">
-                      Media əlavə et
-                    </h3>
-                    <p className="text-sm text-gray-500 mb-4">
-                      Səbətə aid şəkil və ya video linkləri
-                    </p>
-                    <div className="flex items-end gap-3 mb-6">
-                      <div className="flex-1">
-                        <label className="text-xs font-semibold text-gray-700 mb-1 block">
-                          URL
-                        </label>
-                        <input
-                          type="text"
-                          value={newMediaUrl}
-                          onChange={(e) => setNewMediaUrl(e.target.value)}
-                          placeholder="https://example.com/image.jpg"
-                          className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:border-emerald-500 outline-none bg-white text-gray-700"
-                        />
-                      </div>
-                      <div className="w-32">
-                        <label className="text-xs font-semibold text-gray-700 mb-1 block">
-                          Tip
-                        </label>
-                        <select
-                          value={newMediaType}
-                          onChange={(e) => setNewMediaType(e.target.value as 'image' | 'video')}
-                          className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:border-emerald-500 outline-none bg-white text-gray-700"
-                        >
-                          <option value="image">Şəkil</option>
-                          <option value="video">Video</option>
-                        </select>
-                      </div>
-                      <Button
-                        type="button"
-                        onClick={addMediaItem}
-                        className="bg-emerald-600 hover:bg-emerald-700"
+                <div className="space-y-6 animate-in fade-in duration-200">
+                  <div className="p-4 rounded-3xl bg-[#FAF8F5] border border-[#E8DFC8] space-y-3">
+                    <h4 className="text-xs font-black uppercase text-slate-800">Media URL Əlavə Et</h4>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={newMediaUrl}
+                        onChange={(e) => setNewMediaUrl(e.target.value)}
+                        placeholder="https://images.unsplash.com/photo-..."
+                        className="flex-1 px-3.5 py-2 rounded-ui border border-ui-line text-xs outline-none bg-ui-surface font-semibold"
+                      />
+                      <select
+                        value={newMediaType}
+                        onChange={(e) => setNewMediaType(e.target.value as 'image' | 'video')}
+                        className="px-3 py-2 rounded-ui border border-ui-line text-xs font-bold bg-ui-surface"
                       >
-                        <Plus className="w-4 h-4 mr-1" /> Əlavə et
+                        <option value="image">Şəkil</option>
+                        <option value="video">Video</option>
+                      </select>
+                      <Button type="button" size="sm" onClick={handleAddMedia}>
+                        Əlavə et
                       </Button>
                     </div>
                   </div>
 
-                  {/* Media list */}
-                  {mediaItems.length > 0 ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                      {mediaItems.map((item) => (
-                        <div
-                          key={item.id}
-                          className="relative group border border-gray-200 rounded-2xl overflow-hidden bg-white shadow-sm hover:shadow-md transition-shadow"
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    {mediaItems.map((m, idx) => (
+                      <div key={m.id || idx} className="relative aspect-square rounded-ui overflow-hidden border border-ui-line group bg-ui-tint">
+                        <img src={m.url} alt="" className="w-full h-full object-cover" />
+                        <button
+                          type="button"
+                          onClick={() => setMediaItems((prev) => prev.filter((_, i) => i !== idx))}
+                          className="absolute top-2 right-2 bg-rose-600 text-white p-1.5 rounded-full shadow opacity-0 group-hover:opacity-100 transition"
                         >
-                          {item.type === 'image' ? (
-                            <div className="aspect-video relative bg-gray-100">
-                              <img
-                                src={item.url}
-                                alt=""
-                                className="absolute inset-0 w-full h-full object-cover"
-                                onError={(e) => {
-                                  (e.target as HTMLImageElement).src = 'data:image/svg+xml;base64,...'; // fallback
-                                }}
-                              />
-                            </div>
-                          ) : (
-                            <div className="aspect-video bg-gray-100 flex items-center justify-center">
-                              <Camera className="w-12 h-12 text-gray-400" />
-                              <span className="text-xs text-gray-500 ml-2">{item.url}</span>
-                            </div>
-                          )}
-                          <div className="p-3 flex items-center justify-between">
-                            <span className="text-xs text-gray-500 capitalize">{item.type}</span>
-                            <button
-                              type="button"
-                              onClick={() => removeMediaItem(item.id)}
-                              className="p-1.5 text-red-400 hover:bg-red-50 rounded-lg transition-colors"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="text-center py-10 bg-gray-50 rounded-2xl border border-dashed border-gray-200">
-                      <Camera className="w-12 h-12 mx-auto mb-3 text-gray-300" />
-                      <p className="text-sm text-gray-500">Hələ media əlavə edilməyib</p>
-                      <p className="text-xs text-gray-400 mt-1">
-                        Yuxarıdakı formu istifadə edərək şəkil və ya video linki əlavə edin
-                      </p>
-                    </div>
-                  )}
-                </motion.div>
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               )}
-            </AnimatePresence>
-          </form>
 
-          {/* ── Footer ─────────────────────────────────── */}
-          <div className="flex-shrink-0 px-6 py-4 border-t border-gray-200 bg-gray-50/80 flex flex-col sm:flex-row gap-3 sm:justify-between sm:items-center">
-            <p className="text-xs text-gray-400">
-              {basket && Object.keys(basket).length > 1
-                ? 'Dəyişikliklər yadda saxlanacaq'
-                : 'Yeni səbət bazaya əlavə olunacaq'}
+              {/* ─── 5. ANALYTICS & MARGIN TAB ─── */}
+              {activeTab === 'analytics' && (
+                <div className="space-y-5 animate-in fade-in duration-200">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="p-4 rounded-ui-lg bg-ui-tint border border-ui-line">
+                      <span className="text-[10px] font-bold text-slate-400 uppercase block">Cəmi Maya Dəyəri</span>
+                      <span className="text-xl font-black text-slate-800">
+                        {marginMetrics.compositionTotalCost.toFixed(2)} AZN
+                      </span>
+                    </div>
+
+                    <div className="p-4 rounded-ui-lg bg-ui-tint border border-ui-line">
+                      <span className="text-[10px] font-bold text-slate-400 uppercase block">Pərakəndə Satış Dəyəri</span>
+                      <span className="text-xl font-black text-emerald-800">
+                        {marginMetrics.compositionTotalSale.toFixed(2)} AZN
+                      </span>
+                    </div>
+
+                    <div className="p-4 rounded-ui-lg bg-ui-tint border border-ui-line">
+                      <span className="text-[10px] font-bold text-slate-400 uppercase block">Əsas paketin ümumi mənfəəti</span>
+                      <span className="text-xl font-black text-emerald-700">
+                        {marginMetrics.primaryVariantMargin.complete ? `${marginMetrics.primaryVariantMargin.profit.toFixed(2)} AZN` : 'Xərc natamamdır'}
+                      </span>
+                    </div>
+
+                    <div className="p-4 rounded-ui-lg bg-ui-tint border border-ui-line">
+                      <span className="text-[10px] font-bold text-slate-400 uppercase block">Əsas paketin ümumi marjası</span>
+                      <span className="text-xl font-black text-amber-700">
+                        {marginMetrics.primaryVariantMargin.complete ? `${marginMetrics.primaryVariantMargin.marginPercent.toFixed(1)}%` : 'Hesablanmır'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto rounded-ui border border-ui-line bg-ui-surface">
+                    <table className="w-full text-left text-xs">
+                      <caption className="px-4 py-3 text-left font-bold text-slate-800">Paket üzrə maliyyə göstəriciləri · qablaşdırma və əməliyyat xərcləri daxil deyil</caption>
+                      <thead className="bg-slate-50 text-slate-500"><tr><th className="p-3">Paket</th><th className="p-3">Satış</th><th className="p-3">Tərkibin mayası</th><th className="p-3">Ümumi marja</th></tr></thead>
+                      <tbody>{marginMetrics.variantMargins.map(metric => <tr key={metric.id} className="border-t border-slate-100"><th className="p-3">{({ econom: 'Ekonom', standard: 'Standart', premium: 'Premium' })[metric.variant]}</th><td className="p-3">{metric.price.toFixed(2)} ₼</td><td className="p-3">{metric.complete ? `${metric.cost.toFixed(2)} ₼` : 'Natamam'}</td><td className={`p-3 ${metric.profit < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{metric.complete ? `${metric.marginPercent.toFixed(1)}%` : '—'}</td></tr>)}</tbody>
+                    </table>
+                  </div>
+
+                  <div className="p-4 rounded-ui-lg bg-ui-surface border border-ui-line space-y-2 text-xs">
+                    <p className="font-bold text-slate-800">Logistika Məlumatı</p>
+                    <p className="text-slate-500">
+                      Seçilmiş məhsullarda qeyd olunan ümumi çəki: <strong>{marginMetrics.totalCalculatedWeight.toFixed(2)} kq</strong>
+                    </p>
+                    <p className="text-slate-500">
+                      Tövsiyə olunan bağlama ölçüsü: <strong>Orta Həsir Kənd Səbəti (35x25 sm)</strong>
+                    </p>
+                  </div>
+                </div>
+              )}
+            </form>
+
+            {/* ─── Sağ Qat: Canlı Səbət Önizləməsi ─── */}
+            <div className="w-80 border-l border-[#E8DFC8] bg-[#FAF7F2] p-5 overflow-y-auto hidden lg:block shrink-0">
+              <BasketPreview
+                basket={formData}
+                variants={variants}
+                selectedProducts={selectedProducts}
+                products={products}
+              />
+            </div>
+          </div>
+
+          {/* ─── Footer Düymələri ─── */}
+          <div className="flex items-center justify-between border-t border-[#E8DFC8] px-6 py-4 bg-[#FAF7F2]">
+            <p className="text-xs text-slate-400 font-medium">
+              {formTouched ? 'Dəyişikliklər qeydə alınıb' : 'Bütün məlumatlar sinxronlaşdırılıb'}
             </p>
-            <div className="flex gap-3">
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={handleClose}
-                className="px-6"
-              >
+            <div className="flex items-center gap-3">
+              <Button type="button" variant="ghost" onClick={handleRequestClose} disabled={loading}>
                 Ləğv et
               </Button>
               <Button
                 type="submit"
                 onClick={handleSubmit}
                 disabled={loading}
-                className="min-w-[160px] bg-emerald-600 hover:bg-emerald-700"
+                className="bg-emerald-700 hover:bg-emerald-800 text-white font-black px-6 rounded-2xl shadow-lg shadow-emerald-700/20"
               >
-                {loading ? (
-                  <>
-                    <span className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent mr-2" />
-                    Saxlanılır...
-                  </>
-                ) : (
-                  <>
-                    <Save className="w-4 h-4 mr-2" />
-                    Saxla
-                  </>
-                )}
+                <Save className="w-4 h-4 mr-1.5" />
+                {loading ? 'Saxlanılır...' : 'Səbəti Saxla'}
               </Button>
             </div>
           </div>
         </motion.div>
-      </motion.div>
+      </div>
     </AnimatePresence>
-  );
-}
-
-// ─── Helper icon (Check) ────────────────────────────────────
-function Check({ className }: { className?: string }) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-    >
-      <polyline points="20 6 9 17 4 12" />
-    </svg>
   );
 }

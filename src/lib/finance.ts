@@ -1,4 +1,7 @@
 'use client'
+import { logger } from '@/lib/logger'
+import { adminRequest } from '@/lib/fetch-admin';
+import { financeCollection, financeEntity, supplierContract, accountContract, expenseContract, purchaseContract, paymentContract } from '@/lib/commerce/finance-contracts';
 import { create } from 'zustand'
 import { nanoid } from 'nanoid'
 import { addDays, parseISO, differenceInDays } from 'date-fns'
@@ -6,7 +9,7 @@ import type {
   Supplier, Account, Expense, Purchase, Payment, ARPayment, LedgerEntry, AP, AR, Money,
   Batch,
   ValuationMode
-} from './types-finance' // Types below are assumed to be exported/defined in a separate file or inline here (as per original structure)
+} from '@/types/finance'
 import { useApp } from '@/lib/store' // sifarişlər və məhsullar üçün
  
 type FinanceState = {
@@ -21,14 +24,14 @@ type FinanceState = {
   valuation: ValuationMode;
   isLoading: boolean;
   error: string | null;
-  
+
   // Fetch data from API
   fetchSuppliers: () => Promise<void>;
   fetchAccounts: () => Promise<void>;
   fetchExpenses: () => Promise<void>;
   fetchPurchases: () => Promise<void>;
   fetchPayments: () => Promise<void>;
-  fetchAll: () => Promise<void>;
+  fetchOverview: () => Promise<void>;
   
   // CRUD - Suppliers
   addSupplier: (s: Omit<Supplier,'id'>) => Promise<Supplier>
@@ -70,9 +73,11 @@ const seedAccounts: Account[] = [
   { id: 'acc-pos1',  name: 'POS - ABB', type: 'pos', currency: 'AZN', balance: 0 },
 ]
 
+let overviewRequest: Promise<void> | undefined;
+
 export const useFinance = create<FinanceState>()((set, get) => ({
   suppliers: [],
-  accounts: seedAccounts,
+  accounts: [],
   expenses: [],
   purchases: [],
   payments: [],
@@ -87,10 +92,10 @@ export const useFinance = create<FinanceState>()((set, get) => ({
   fetchSuppliers: async () => {
     try {
       set({ isLoading: true, error: null });
-      const res = await fetch('/api/admin/finance/suppliers');
+      const res = await adminRequest('/api/admin/finance/suppliers', { signal: AbortSignal.timeout(20_000) });
       if (!res.ok) throw new Error('Failed to fetch suppliers');
       const data = await res.json();
-      set({ suppliers: data, isLoading: false });
+      set({ suppliers: financeCollection(data, 'suppliers', supplierContract), isLoading: false });
     } catch (error) {
       set({ error: error instanceof Error ? error.message : 'Failed to fetch suppliers', isLoading: false });
     }
@@ -99,10 +104,10 @@ export const useFinance = create<FinanceState>()((set, get) => ({
   fetchAccounts: async () => {
     try {
       set({ isLoading: true, error: null });
-      const res = await fetch('/api/admin/finance/accounts');
+      const res = await adminRequest('/api/admin/finance/accounts', { signal: AbortSignal.timeout(20_000) });
       if (!res.ok) throw new Error('Failed to fetch accounts');
       const data = await res.json();
-      set({ accounts: data, isLoading: false });
+      set({ accounts: financeCollection(data, 'accounts', accountContract), isLoading: false });
     } catch (error) {
       set({ error: error instanceof Error ? error.message : 'Failed to fetch accounts', isLoading: false });
     }
@@ -111,10 +116,10 @@ export const useFinance = create<FinanceState>()((set, get) => ({
   fetchExpenses: async () => {
     try {
       set({ isLoading: true, error: null });
-      const res = await fetch('/api/admin/finance/expenses');
-      if (!res.ok) throw new Error('Failed to fetch expenses');
+      const res = await adminRequest('/api/admin/finance/expenses?limit=100&includeTotals=false');
+      if (!res.ok) throw new Error('Xərclər yüklənmədi.');
       const data = await res.json();
-      set({ expenses: data, isLoading: false });
+      set({ expenses: financeCollection(data, 'expenses', expenseContract), isLoading: false });
     } catch (error) {
       set({ error: error instanceof Error ? error.message : 'Failed to fetch expenses', isLoading: false });
     }
@@ -123,10 +128,10 @@ export const useFinance = create<FinanceState>()((set, get) => ({
   fetchPurchases: async () => {
     try {
       set({ isLoading: true, error: null });
-      const res = await fetch('/api/admin/finance/purchases');
+      const res = await adminRequest('/api/admin/finance/purchases', { signal: AbortSignal.timeout(20_000) });
       if (!res.ok) throw new Error('Failed to fetch purchases');
       const data = await res.json();
-      set({ purchases: data, isLoading: false });
+      set({ purchases: financeCollection(data, 'purchases', purchaseContract), isLoading: false });
     } catch (error) {
       set({ error: error instanceof Error ? error.message : 'Failed to fetch purchases', isLoading: false });
     }
@@ -135,35 +140,37 @@ export const useFinance = create<FinanceState>()((set, get) => ({
   fetchPayments: async () => {
     try {
       set({ isLoading: true, error: null });
-      const res = await fetch('/api/admin/finance/payments');
+      const res = await adminRequest('/api/admin/finance/payments', { signal: AbortSignal.timeout(20_000) });
       if (!res.ok) throw new Error('Failed to fetch payments');
       const data = await res.json();
-      set({ payments: data, isLoading: false });
+      set({ payments: financeCollection(data, 'payments', paymentContract), isLoading: false });
     } catch (error) {
       set({ error: error instanceof Error ? error.message : 'Failed to fetch payments', isLoading: false });
     }
   },
 
-  fetchAll: async () => {
-    await Promise.all([
-      get().fetchSuppliers(),
-      get().fetchAccounts(),
-      get().fetchExpenses(),
-      get().fetchPurchases(),
-      get().fetchPayments(),
-    ]);
+  fetchOverview: () => {
+    if (overviewRequest) return overviewRequest;
+    const { fetchSuppliers, fetchAccounts, fetchPurchases, fetchPayments } = get();
+    overviewRequest = Promise.all([fetchSuppliers(), fetchAccounts(), fetchPurchases(), fetchPayments()])
+      .then(() => undefined)
+      .finally(() => { overviewRequest = undefined; });
+    return overviewRequest;
   },
 
   // SUPPLIERS
   addSupplier: async (s) => {
     try {
-      const res = await fetch('/api/admin/finance/suppliers', {
+      const res = await adminRequest('/api/admin/finance/suppliers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(s),
       });
-      if (!res.ok) throw new Error('Failed to add supplier');
-      const supplier = await res.json();
+      if (!res.ok) {
+        const problem = await res.json().catch(() => null);
+        throw new Error(problem?.error || 'Maliyyə əməliyyatı saxlanmadı.');
+      }
+      const supplier = financeEntity(await res.json(), 'supplier', supplierContract);
       set(st => ({ suppliers: [supplier, ...st.suppliers] }));
       return supplier;
     } catch (error) {
@@ -173,13 +180,17 @@ export const useFinance = create<FinanceState>()((set, get) => ({
   },
   updateSupplier: async (s) => {
     try {
-      const res = await fetch(`/api/admin/finance/suppliers/${s.id}`, {
-        method: 'PUT',
+      const res = await adminRequest(`/api/admin/finance/suppliers/${s.id}`, {
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(s),
       });
-      if (!res.ok) throw new Error('Failed to update supplier');
-      set(st => ({ suppliers: st.suppliers.map(x => x.id === s.id ? s : x) }));
+      if (!res.ok) {
+        const problem = await res.json().catch(() => null);
+        throw new Error(problem?.error || 'Tədarükçü yenilənmədi.');
+      }
+      const supplier = financeEntity(await res.json(), 'supplier', supplierContract);
+      set(st => ({ suppliers: st.suppliers.map(x => x.id === s.id ? supplier : x) }));
     } catch (error) {
       set({ error: error instanceof Error ? error.message : 'Failed to update supplier' });
       throw error;
@@ -187,11 +198,11 @@ export const useFinance = create<FinanceState>()((set, get) => ({
   },
   removeSupplier: async (id) => {
     try {
-      const res = await fetch(`/api/admin/finance/suppliers/${id}`, {
+      const res = await adminRequest(`/api/admin/finance/suppliers/${id}`, {
         method: 'DELETE',
       });
       if (!res.ok) throw new Error('Failed to remove supplier');
-      set(st => ({ suppliers: st.suppliers.filter(x => x.id !== id) }));
+      set(st => ({ suppliers: st.suppliers.map(x => x.id === id ? { ...x, isActive: false } : x) }));
     } catch (error) {
       set({ error: error instanceof Error ? error.message : 'Failed to remove supplier' });
       throw error;
@@ -201,13 +212,16 @@ export const useFinance = create<FinanceState>()((set, get) => ({
   // ACCOUNTS
   addAccount: async (a) => {
     try {
-      const res = await fetch('/api/admin/finance/accounts', {
+      const res = await adminRequest('/api/admin/finance/accounts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(a),
       });
-      if (!res.ok) throw new Error('Failed to add account');
-      const account = await res.json();
+      if (!res.ok) {
+        const problem = await res.json().catch(() => null);
+        throw new Error(problem?.error || 'Maliyyə əməliyyatı saxlanmadı.');
+      }
+      const account = financeEntity(await res.json(), 'account', accountContract);
       set(st => ({ accounts: [account, ...st.accounts] }));
       return account;
     } catch (error) {
@@ -217,13 +231,16 @@ export const useFinance = create<FinanceState>()((set, get) => ({
   },
   updateAccount: async (a) => {
     try {
-      const res = await fetch(`/api/admin/finance/accounts/${a.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(a),
+      const res = await adminRequest(`/api/admin/finance/accounts/${a.id}`, {
+        method: 'PATCH',
+        body: { name: a.name, type: a.type, currency: a.currency },
       });
-      if (!res.ok) throw new Error('Failed to update account');
-      set(st => ({ accounts: st.accounts.map(x => x.id === a.id ? a : x) }));
+      if (!res.ok) {
+        const problem = await res.json().catch(() => null);
+        throw new Error(problem?.error || 'Hesab yenilənmədi');
+      }
+      const saved = financeEntity(await res.json(), 'account', accountContract);
+      set(st => ({ accounts: st.accounts.map(account => account.id === saved.id ? saved : account) }));
     } catch (error) {
       set({ error: error instanceof Error ? error.message : 'Failed to update account' });
       throw error;
@@ -231,7 +248,7 @@ export const useFinance = create<FinanceState>()((set, get) => ({
   },
   removeAccount: async (id) => {
     try {
-      const res = await fetch(`/api/admin/finance/accounts/${id}`, {
+      const res = await adminRequest(`/api/admin/finance/accounts/${id}`, {
         method: 'DELETE',
       });
       if (!res.ok) throw new Error('Failed to remove account');
@@ -245,13 +262,16 @@ export const useFinance = create<FinanceState>()((set, get) => ({
   // EXPENSE
   addExpense: async (e) => {
     try {
-      const res = await fetch('/api/admin/finance/expenses', {
+      const res = await adminRequest('/api/admin/finance/expenses', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(e),
+        body: JSON.stringify({ ...e, amount: e.amount.toFixed(2) }),
       });
-      if (!res.ok) throw new Error('Failed to add expense');
-      const expense = await res.json();
+      if (!res.ok) {
+        const error = await res.json().catch(() => null);
+        throw new Error(error?.details?.[0]?.message || error?.error || 'Xərc saxlanmadı.');
+      }
+      const expense = financeEntity(await res.json(), 'expense', expenseContract);
       set(st => ({ expenses: [expense, ...st.expenses] }));
       return expense;
     } catch (error) {
@@ -265,18 +285,21 @@ export const useFinance = create<FinanceState>()((set, get) => ({
   // PURCHASE (COGS + optional immediate payment)
   addPurchase: async (p) => {
     try {
-      const res = await fetch('/api/admin/finance/purchases', {
+      const res = await adminRequest('/api/admin/finance/purchases', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(p),
       });
-      if (!res.ok) throw new Error('Failed to add purchase');
-      const purchase = await res.json();
+      if (!res.ok) {
+        const problem = await res.json().catch(() => null);
+        throw new Error(problem?.error || 'Maliyyə əməliyyatı saxlanmadı.');
+      }
+      const purchase = financeEntity(await res.json(), 'purchase', purchaseContract);
       
       const newBatch: Batch = {
         id: purchase.id,
         productId: p.productId,
-        variantId: p.variantId,
+        variantId: p.variantId || '',
         date: p.date,
         qty: p.qty,
         unitCost: p.unitCost,
@@ -286,6 +309,7 @@ export const useFinance = create<FinanceState>()((set, get) => ({
         purchases: [purchase, ...st.purchases],
         batches: [...st.batches, newBatch],
       }));
+      await get().fetchAccounts();
       return purchase;
     } catch (error) {
       set({ error: error instanceof Error ? error.message : 'Failed to add purchase' });
@@ -297,8 +321,9 @@ export const useFinance = create<FinanceState>()((set, get) => ({
   consumeForSale: (items) => {
     const state = get()
     // Partiyaların kopyasını götürürük, çünki onları dəyişdirəcəyik
-    let currentBatches = [...state.batches]
-    let totalCost = 0
+    const currentBatches = state.batches.map(batch => ({ ...batch }))
+    // Pul üçün sent əsaslı yığım — float drift-in qarşısı
+    let totalCostCents = 0
     const perItemCost: number[] = []
 
     // FIFO: Ən köhnə partiyalar ilk gedir
@@ -307,7 +332,7 @@ export const useFinance = create<FinanceState>()((set, get) => ({
     const consumptionRequests = items.map(item => ({ ...item, remainingQty: item.qty }))
 
     for (const req of consumptionRequests) {
-      let costForThisItem = 0
+      let costForThisItemCents = 0
       let consumedQty = 0
       let remainingToConsume = req.qty
 
@@ -320,8 +345,8 @@ export const useFinance = create<FinanceState>()((set, get) => ({
           const qtyToTake = Math.min(remainingToConsume, batch.qty)
 
           if (qtyToTake > 0) {
-            // Maya dəyərini hesablayırıq
-            costForThisItem += qtyToTake * batch.unitCost
+            // Maya dəyərini hesablayırıq (sent əsaslı)
+            costForThisItemCents += Math.round(qtyToTake * batch.unitCost * 100)
             consumedQty += qtyToTake
             remainingToConsume -= qtyToTake
 
@@ -333,37 +358,41 @@ export const useFinance = create<FinanceState>()((set, get) => ({
 
       if (remainingToConsume > 0) {
         // Stok çatışmazlığı xəbərdarlığı
-        console.warn(`COGS Warning: Insufficient batch stock for ${req.productId}/${req.variantId}. Required: ${req.qty}, Consumed: ${consumedQty}`)
+        logger.warn(`COGS Warning: Insufficient batch stock for ${req.productId}/${req.variantId}. Required: ${req.qty}, Consumed: ${consumedQty}`)
         // Çatışmayan hissə üçün ən yaxşı təxmin (orta maya) istifadə edirik
         if (consumedQty > 0) {
-            const avgCost = costForThisItem / consumedQty;
-            costForThisItem += (remainingToConsume * avgCost);
+            const avgCostCents = costForThisItemCents / consumedQty;
+            costForThisItemCents += Math.round(remainingToConsume * avgCostCents);
         }
       }
 
-      totalCost += costForThisItem
+      totalCostCents += costForThisItemCents
       // Vahid maya dəyərini (OrderItem-ə yazılacaq) hesablayırıf
-      perItemCost.push(+(costForThisItem / req.qty).toFixed(4))
+      perItemCost.push(+((costForThisItemCents / 100) / (req.qty || 1)).toFixed(4))
     }
 
     // Yalnız qalığı olan partiyaları saxlayaq
     const updatedBatches = currentBatches.filter(b => b.qty > 0)
     set({ batches: updatedBatches })
 
-    return { totalCost: +totalCost.toFixed(2), perItemCost }
+    return { totalCost: +(totalCostCents / 100).toFixed(2), perItemCost }
   },
 
   // SUPPLIER PAYMENT (AP ↓)
   addPayment: async (p) => {
     try {
-      const res = await fetch('/api/admin/finance/payments', {
+      const res = await adminRequest('/api/admin/finance/payments', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(p),
       });
-      if (!res.ok) throw new Error('Failed to add payment');
-      const payment = await res.json();
+      if (!res.ok) {
+        const problem = await res.json().catch(() => null);
+        throw new Error(problem?.error || 'Maliyyə əməliyyatı saxlanmadı.');
+      }
+      const payment = financeEntity(await res.json(), 'payment', paymentContract);
       set(st => ({ payments: [payment, ...st.payments] }));
+      await get().fetchAccounts();
       return payment;
     } catch (error) {
       set({ error: error instanceof Error ? error.message : 'Failed to add payment' });
@@ -387,7 +416,7 @@ export const useFinance = create<FinanceState>()((set, get) => ({
   // REMOVES (simple)
   removeExpense: async (id) => {
     try {
-      const res = await fetch(`/api/admin/finance/expenses/${id}`, {
+      const res = await adminRequest(`/api/admin/finance/expenses/${id}`, {
         method: 'DELETE',
       });
       if (!res.ok) throw new Error('Failed to remove expense');
@@ -399,7 +428,7 @@ export const useFinance = create<FinanceState>()((set, get) => ({
   },
   removePurchase: async (id) => {
     try {
-      const res = await fetch(`/api/admin/finance/purchases/${id}`, {
+      const res = await adminRequest(`/api/admin/finance/purchases/${id}`, {
         method: 'DELETE',
       });
       if (!res.ok) throw new Error('Failed to remove purchase');
@@ -414,7 +443,7 @@ export const useFinance = create<FinanceState>()((set, get) => ({
   },
   removePayment: async (id) => {
     try {
-      const res = await fetch(`/api/admin/finance/payments/${id}`, {
+      const res = await adminRequest(`/api/admin/finance/payments/${id}`, {
         method: 'DELETE',
       });
       if (!res.ok) throw new Error('Failed to remove payment');
@@ -432,11 +461,11 @@ export const useFinance = create<FinanceState>()((set, get) => ({
   // totalCOGS – Satılmış malların maya dəyəri (Orders-dən)
   totalCOGS: () => {
     const { orders } = useApp.getState()
-    const cogs = orders.reduce((s, o) =>
-        s + o.items.reduce((x, it) => x + (it.costAtOrder || 0) * it.qty, 0),
+    const cogsCents = orders.reduce((s, o) =>
+        s + o.items.reduce((x, it) => x + Math.round((Number(it.costAtOrder) || 0) * 100) * it.qty, 0),
         0
     )
-    return +cogs.toFixed(2)
+    return +(cogsCents / 100).toFixed(2)
   },
 
   // Cash Balances – Balansları API-dən gələn account-lardan hesabla
@@ -508,15 +537,17 @@ export const useFinance = create<FinanceState>()((set, get) => ({
   },
 
   profitQuick: () => {
-    // revenue – sifarişlərdən
+    // revenue – sifarişlərdən (sent əsaslı)
     const { orders } = useApp.getState()
-    const revenue = orders.reduce((s,o)=> s + o.items.reduce((x,it)=> x + it.priceAtOrder*it.qty, 0), 0)
-    
+    const revenueCents = orders.reduce((s,o)=> s + o.items.reduce((x,it)=> x + Math.round(Number(it.priceAtOrder)*100)*it.qty, 0), 0)
+    const revenue = revenueCents / 100
+
     // YENİLƏNDİ: totalCOGS-dən istifadə edilir
-    const cogs = get().totalCOGS() 
-    
+    const cogs = get().totalCOGS()
+
     const expense = get().totalExpenses()
-    const profit = +(revenue - cogs - expense).toFixed(2)
+    const profitCents = Math.round(revenueCents - Math.round(cogs*100) - Math.round(expense*100))
+    const profit = +(profitCents / 100).toFixed(2)
     const marginPct = revenue > 0 ? +( (profit / revenue) * 100 ).toFixed(2) : 0
     return { revenue:+revenue.toFixed(2), cogs:+cogs.toFixed(2), expense:+expense.toFixed(2), profit, marginPct }
   },

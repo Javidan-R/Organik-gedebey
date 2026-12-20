@@ -17,8 +17,9 @@ export interface CacheConfig {
 }
 
 class AdvancedCache {
-  private cache = new Map<string, CacheEntry<any>>()
-  private timers = new Map<string, NodeJS.Timeout>()
+  private cache = new Map<string, CacheEntry<unknown>>()
+  private timers = new Map<string, ReturnType<typeof setTimeout>>()
+  private readonly maxEntries = 1000
   private stats = {
     hits: 0,
     misses: 0,
@@ -27,9 +28,18 @@ class AdvancedCache {
   }
 
   set<T>(key: string, value: T, config: CacheConfig) {
+    if (!Number.isFinite(config.ttl) || config.ttl <= 0) {
+      this.delete(key)
+      return
+    }
+    const ttl = Math.min(config.ttl, 2_147_483_647)
+    if (!this.cache.has(key) && this.cache.size >= this.maxEntries) {
+      const oldest = this.cache.keys().next()
+      if (!oldest.done) this.delete(oldest.value)
+    }
     const entry: CacheEntry<T> = {
       value,
-      expiresAt: Date.now() + config.ttl,
+      expiresAt: Date.now() + ttl,
       tags: config.tags || [],
       compressed: config.compress || false,
     }
@@ -38,14 +48,12 @@ class AdvancedCache {
     this.stats.sets++
 
     // Auto-expire
-    if (this.timers.has(key)) {
-      clearTimeout(this.timers.get(key)!)
-    }
+    clearTimeout(this.timers.get(key))
 
     const timer = setTimeout(() => {
       this.delete(key)
-    }, config.ttl)
-
+    }, ttl)
+    if (typeof timer === 'object') timer.unref?.()
     this.timers.set(key, timer)
   }
 
@@ -57,7 +65,7 @@ class AdvancedCache {
       return null
     }
 
-    if (Date.now() > entry.expiresAt) {
+    if (Date.now() >= entry.expiresAt) {
       this.delete(key)
       this.stats.misses++
       return null
@@ -70,7 +78,7 @@ class AdvancedCache {
   has(key: string): boolean {
     const entry = this.cache.get(key)
     if (!entry) return false
-    if (Date.now() > entry.expiresAt) {
+    if (Date.now() >= entry.expiresAt) {
       this.delete(key)
       return false
     }
@@ -78,12 +86,9 @@ class AdvancedCache {
   }
 
   delete(key: string) {
-    this.cache.delete(key)
-    if (this.timers.has(key)) {
-      clearTimeout(this.timers.get(key)!)
-      this.timers.delete(key)
-    }
-    this.stats.deletes++
+    if (this.cache.delete(key)) this.stats.deletes++
+    clearTimeout(this.timers.get(key))
+    this.timers.delete(key)
   }
 
   // Invalidate by tags
@@ -120,15 +125,14 @@ export const cache = new AdvancedCache()
  * Request-level deduplication (prevents duplicate API calls during same request)
  */
 class RequestDeduplicator {
-  private pending = new Map<string, Promise<any>>()
+  private pending = new Map<string, Promise<unknown>>()
 
   async execute<T>(key: string, fn: () => Promise<T>): Promise<T> {
-    if (this.pending.has(key)) {
-      return this.pending.get(key)!
-    }
+    const running = this.pending.get(key)
+    if (running) return running as Promise<T>
 
-    const promise = fn().finally(() => {
-      this.pending.delete(key)
+    const promise = Promise.resolve().then(fn).finally(() => {
+      if (this.pending.get(key) === promise) this.pending.delete(key)
     })
 
     this.pending.set(key, promise)

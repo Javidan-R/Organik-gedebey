@@ -1,5 +1,9 @@
 'use client';
 
+import { HomeLayoutSettings } from './HomeLayoutSettings';
+import { HeroProductSelection } from './HeroProductSelection';
+import { useProducts } from '@/hooks/useProducts';
+import { adminFetch } from '@/lib/fetch-admin';
 import  { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
@@ -23,8 +27,11 @@ import {
   ToggleRight,
 } from 'lucide-react';
 import { useApp } from '@/lib/store';
-import { StorefrontConfig } from '@/lib/types';
+import type { HomeHeroSlide, StorefrontConfig } from '@/lib/types';
 import Link from 'next/link';
+import Image from '@/components/StorefrontImage';
+import { productRegions, type ProductRegionSetting } from '@/lib/commerce/regions';
+import { editorialSceneIds, getHomeScene, homeScenes } from '@/data/home-scenes';
 
 interface ValidationError {
   field: string;
@@ -34,13 +41,25 @@ interface ValidationError {
 export default function HeroConfigurationPage() {
   const storefrontConfig = useApp((s) => s.storefrontConfig);
   const updateStorefrontConfig = useApp((s) => s.updateStorefrontConfig);
-  const products = useApp((s) => s.products);
+  const productQuery = useProducts();
+  const products = productQuery.data ?? [];
+  const [loadingSettings, setLoadingSettings] = useState(true);
+  const [settingsLoadError, setSettingsLoadError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    adminFetch<{ settings: Partial<StorefrontConfig> }>('/api/admin/settings', { signal: controller.signal })
+      .then(({ settings }) => { if (!controller.signal.aborted) updateStorefrontConfig(settings); })
+      .catch(error => { if (!controller.signal.aborted) setSettingsLoadError(error.message); })
+      .finally(() => { if (!controller.signal.aborted) setLoadingSettings(false); });
+    return () => controller.abort();
+  }, [updateStorefrontConfig]);
 
   const [activeTab, setActiveTab] = useState<'basic' | 'advanced' | 'products'>('basic');
   const [showPreview, setShowPreview] = useState(false);
   const [errors, setErrors] = useState<ValidationError[]>([]);
   const [hasChanges, setHasChanges] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [saveSuccess, setSaveSuccess] = useState(false);
 
   const [localConfig, setLocalConfig] = useState<StorefrontConfig>(storefrontConfig);
@@ -56,30 +75,19 @@ export default function HeroConfigurationPage() {
   const validateConfig = (): boolean => {
     const newErrors: ValidationError[] = [];
 
-    if (!localConfig.heroTitle?.trim()) {
-      newErrors.push({ field: 'heroTitle', message: 'Hero başlığı mütləqdir' });
+    if (localConfig.heroCarouselSeconds !== undefined && (!Number.isInteger(localConfig.heroCarouselSeconds) || localConfig.heroCarouselSeconds < 5 || localConfig.heroCarouselSeconds > 20)) {
+      newErrors.push({ field: 'heroCarouselSeconds', message: 'Slayd müddəti 5–20 tam saniyə olmalıdır' });
     }
 
-    if (!localConfig.heroSubtitle?.trim()) {
-      newErrors.push({ field: 'heroSubtitle', message: 'Hero alt başlığı mütləqdir' });
+    const count = localConfig.heroSliderProductCount;
+    if (count !== undefined && (!Number.isInteger(count) || count < 1 || count > 20)) {
+      newErrors.push({ field: 'heroSliderProductCount', message: 'Mağaza seçimində 1–20 məhsul göstərilə bilər.' });
     }
 
-    if (!localConfig.heroButtonText?.trim()) {
-      newErrors.push({ field: 'heroButtonText', message: 'Düymə mətni mütləqdir' });
-    }
-
-    if (!localConfig.heroButtonLink?.trim()) {
-      newErrors.push({ field: 'heroButtonLink', message: 'Düymə linki mütləqdir' });
-    }
-
-    if (localConfig.heroTableProductIds?.length) {
-      const validIds = products.map(p => p.id);
-      const invalidIds = localConfig.heroTableProductIds.filter(id => !validIds.includes(id));
-      if (invalidIds.length > 0) {
-        newErrors.push({ 
-          field: 'heroTableProductIds', 
-          message: `Etibarsız məhsul ID-ləri: ${invalidIds.join(', ')}` 
-        });
+    for (const region of localConfig.productRegions ?? []) {
+      if (region.name.trim().length < 2 || region.match.length > 24 || region.match.some(alias => alias.trim().length < 2)) {
+        newErrors.push({ field: 'productRegions', message: 'Bölgə və uyğun məkan adları ən azı 2 simvol, uyğun adların sayı ən çox 24 olmalıdır.' });
+        break;
       }
     }
 
@@ -92,13 +100,20 @@ export default function HeroConfigurationPage() {
       return;
     }
 
+    if (isSaving || loadingSettings || settingsLoadError) return;
+    setSaveError('');
     setIsSaving(true);
     try {
+      const changes = Object.fromEntries(Object.entries(localConfig).filter(([key, value]) =>
+        (key.startsWith('hero') || key.startsWith('topBanner') || key.startsWith('homeVillage') || key === 'homeStoryCards' || key === 'homeSectionLayout' || key === 'productRegions') &&
+        JSON.stringify(value) !== JSON.stringify(storefrontConfig[key as keyof StorefrontConfig])
+      ));
+      if (Object.keys(changes).length > 0) await adminFetch('/api/admin/settings', { method: 'POST', body: changes });
       updateStorefrontConfig(localConfig);
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
     } catch (error) {
-      console.error('Error saving hero configuration:', error);
+      setSaveError(error instanceof Error ? error.message : 'Ana səhifə ayarları saxlanmadı.');
     } finally {
       setIsSaving(false);
     }
@@ -110,11 +125,12 @@ export default function HeroConfigurationPage() {
   };
 
   const updateConfig = (updates: Partial<StorefrontConfig>) => {
-    setLocalConfig({ ...localConfig, ...updates });
+    setLocalConfig(current => ({ ...current, ...updates }));
   };
 
   const toggleBoolean = (field: keyof StorefrontConfig) => {
-    updateConfig({ [field]: !localConfig[field] });
+    const enabled = localConfig[field] !== false;
+    updateConfig({ [field]: !enabled });
   };
 
   const addTimelineStep = () => {
@@ -195,19 +211,6 @@ export default function HeroConfigurationPage() {
     updateConfig({ heroTrustBadges: newBadges });
   };
 
-  const toggleProductSelection = (productId: string) => {
-    const currentIds = localConfig.heroTableProductIds || [];
-    if (currentIds.includes(productId)) {
-      updateConfig({
-        heroTableProductIds: currentIds.filter(id => id !== productId)
-      });
-    } else {
-      updateConfig({
-        heroTableProductIds: [...currentIds, productId]
-      });
-    }
-  };
-
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-emerald-50 p-6">
       <div className="max-w-6xl mx-auto">
@@ -234,21 +237,21 @@ export default function HeroConfigurationPage() {
               <button
                 onClick={handleReset}
                 disabled={!hasChanges}
-                className="flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 transition-colors text-sm font-medium text-slate-700 disabled:opacity-50"
+                className="flex items-center gap-2 px-4 py-2 rounded-lg border border-ui-line hover:bg-slate-50 transition-colors text-sm font-medium text-slate-700 disabled:opacity-50"
               >
                 <RefreshCw className="w-4 h-4" />
                 Sıfırla
               </button>
               <button
                 onClick={() => setShowPreview(!showPreview)}
-                className="flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 transition-colors text-sm font-medium text-slate-700"
+                className="flex items-center gap-2 px-4 py-2 rounded-lg border border-ui-line hover:bg-slate-50 transition-colors text-sm font-medium text-slate-700"
               >
                 {showPreview ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 {showPreview ? 'Gizlət' : 'Preview'}
               </button>
               <button
                 onClick={handleSave}
-                disabled={isSaving || !hasChanges}
+                disabled={loadingSettings || Boolean(settingsLoadError) || isSaving || !hasChanges}
                 className="flex items-center gap-2 px-6 py-2 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-sm font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-emerald-500/20"
               >
                 {isSaving ? (
@@ -264,6 +267,8 @@ export default function HeroConfigurationPage() {
 
         {/* Success Message */}
         <AnimatePresence>
+          {settingsLoadError && <p role="alert" className="text-sm text-red-700">{settingsLoadError}</p>}
+          {saveError && <p role="alert" className="text-sm text-red-700">{saveError}</p>}
           {saveSuccess && (
             <motion.div
               initial={{ opacity: 0, y: -20 }}
@@ -304,7 +309,7 @@ export default function HeroConfigurationPage() {
         </AnimatePresence>
 
         {/* Tabs */}
-        <div className="flex gap-1 p-1 bg-white rounded-xl shadow-sm mb-6 border border-slate-200">
+        <div className="flex gap-1 p-1 bg-ui-surface rounded-ui-sm shadow-ui mb-6 border border-ui-line">
           {[
             { id: 'basic' as const, label: 'Əsas', icon: ImageIcon },
             { id: 'advanced' as const, label: 'Qabaqcıl', icon: Settings },
@@ -326,9 +331,9 @@ export default function HeroConfigurationPage() {
         </div>
 
         {/* Tab Content */}
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="bg-ui-surface rounded-ui border border-ui-line shadow-ui overflow-hidden">
           {activeTab === 'basic' && (
-            <BasicSettings config={localConfig} updateConfig={updateConfig} />
+            <BasicSettings config={localConfig} updateConfig={updateConfig} products={products} />
           )}
           {activeTab === 'advanced' && (
             <AdvancedSettings
@@ -350,11 +355,10 @@ export default function HeroConfigurationPage() {
             />
           )}
           {activeTab === 'products' && (
-            <ProductSettings
+            <HeroProductSelection
               config={localConfig}
               updateConfig={updateConfig}
               products={products}
-              toggleProductSelection={toggleProductSelection}
             />
           )}
         </div>
@@ -364,21 +368,9 @@ export default function HeroConfigurationPage() {
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            className="mt-6 bg-white rounded-2xl border border-slate-200 shadow-sm p-8"
+            className="mt-6 bg-ui-surface rounded-ui border border-ui-line shadow-ui p-8"
           >
-            <h3 className="text-sm font-bold text-slate-800 mb-4 flex items-center gap-2">
-              <Eye className="w-4 h-4" />
-              Preview
-            </h3>
-            <div className="bg-gradient-to-br from-[#FAF9F5] to-[#F2FAF4] rounded-xl p-12 border border-slate-200">
-              <div className="text-center space-y-6">
-                <h1 className="text-5xl font-bold text-slate-900">{localConfig.heroTitle}</h1>
-                <p className="text-2xl text-slate-600">{localConfig.heroSubtitle}</p>
-                <button className="px-8 py-4 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-xl font-bold text-lg shadow-lg">
-                  {localConfig.heroButtonText}
-                </button>
-              </div>
-            </div>
+            <HomeScenePreview config={localConfig} />
           </motion.div>
         )}
       </div>
@@ -386,7 +378,62 @@ export default function HeroConfigurationPage() {
   );
 }
 
-function BasicSettings({ config, updateConfig }: { config: StorefrontConfig; updateConfig: (updates: Partial<StorefrontConfig>) => void }) {
+function HomeScenePreview({ config }: { config: StorefrontConfig }) {
+  const [index, setIndex] = useState(0);
+  const current = config.heroCarouselEnabled === false ? 0 : index;
+  const scene = getHomeScene(current, config);
+
+  return (
+    <section aria-label="Mənzərə slayderinin önizləməsi">
+      <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-800"><Eye size={16} /> Slaydların önizləməsi</h3>
+      {config.heroCarouselEnabled !== false && (
+        <div role="group" aria-label="Önizləmə slaydı" className="mb-3 flex flex-wrap gap-2">
+          {homeScenes.map((item, position) => (
+            <button type="button" key={item.id} aria-pressed={current === position} onClick={() => setIndex(position)}
+              className="rounded-lg border px-3 py-2 text-sm aria-pressed:bg-emerald-900 aria-pressed:text-white">
+              {item.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="relative isolate grid min-h-72 place-items-center overflow-hidden rounded-xl bg-emerald-950 p-6 text-center text-white">
+        <Image src={scene.image} fallback={homeScenes[current].image} alt="" fill sizes="(max-width: 720px) 90vw, 760px" className="-z-20 object-cover" />
+        <div aria-hidden="true" className="absolute inset-0 -z-10 bg-emerald-950/55" />
+        <div>
+          <p className="font-serif text-4xl">{scene.title} {scene.accent && <em className="text-amber-200">{scene.accent}</em>}</p>
+          <p className="mt-2 text-sm">{scene.text}</p>
+          <span className="mt-5 inline-flex rounded-md bg-amber-200 px-4 py-2 text-sm font-bold text-emerald-950">{scene.action}</span>
+          <p className="mt-2 text-xs">{scene.href}</p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function BasicSettings({ config, updateConfig, products }: {
+  config: StorefrontConfig;
+  updateConfig: (updates: Partial<StorefrontConfig>) => void;
+  products: { id: string; name: string }[];
+}) {
+  function updateStory(id: 'morning' | 'gift' | 'village', patch: { title?: string; description?: string; image?: string }) {
+    updateConfig({ homeStoryCards: { ...config.homeStoryCards, [id]: { ...config.homeStoryCards?.[id], ...patch } } });
+  }
+
+  function updateScene(id: string, patch: Partial<HomeHeroSlide>) {
+    const slides = config.heroSlides ?? [];
+    const current = slides.find(slide => slide.id === id);
+    updateConfig({ heroSlides: [...slides.filter(slide => slide.id !== id), { ...current, ...patch, id }] });
+  }
+
+  const catalogRegions = productRegions(config.productRegions);
+
+  function updateRegion(region: ProductRegionSetting) {
+    const saved = config.productRegions ?? [];
+    updateConfig({ productRegions: saved.some(item => item.id === region.id)
+      ? saved.map(item => item.id === region.id ? region : item)
+      : [...saved, region] });
+  }
+
   return (
     <div className="p-6 space-y-8">
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -397,7 +444,7 @@ function BasicSettings({ config, updateConfig }: { config: StorefrontConfig; upd
             value={config.heroTitle || ''}
             onChange={(e) => updateConfig({ heroTitle: e.target.value })}
             placeholder="Təbii məhsullar bir klik uzağınızda"
-            className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
+            className="w-full px-4 py-3 rounded-xl border border-ui-line focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
           />
         </div>
         <div className="space-y-2">
@@ -407,7 +454,7 @@ function BasicSettings({ config, updateConfig }: { config: StorefrontConfig; upd
             value={config.heroSubtitle || ''}
             onChange={(e) => updateConfig({ heroSubtitle: e.target.value })}
             placeholder="100% organik və təzə"
-            className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
+            className="w-full px-4 py-3 rounded-xl border border-ui-line focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
           />
         </div>
         <div className="space-y-2">
@@ -417,7 +464,7 @@ function BasicSettings({ config, updateConfig }: { config: StorefrontConfig; upd
             value={config.heroButtonText || ''}
             onChange={(e) => updateConfig({ heroButtonText: e.target.value })}
             placeholder="Sifariş et"
-            className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
+            className="w-full px-4 py-3 rounded-xl border border-ui-line focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
           />
         </div>
         <div className="space-y-2">
@@ -427,7 +474,7 @@ function BasicSettings({ config, updateConfig }: { config: StorefrontConfig; upd
             value={config.heroButtonLink || ''}
             onChange={(e) => updateConfig({ heroButtonLink: e.target.value })}
             placeholder="/products"
-            className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
+            className="w-full px-4 py-3 rounded-xl border border-ui-line focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
           />
         </div>
       </div>
@@ -437,11 +484,173 @@ function BasicSettings({ config, updateConfig }: { config: StorefrontConfig; upd
           type="text"
           value={config.heroImageUrl || ''}
           onChange={(e) => updateConfig({ heroImageUrl: e.target.value })}
-          placeholder="/hero-image.jpg"
-          className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
+          placeholder="/images/home/yaylaq-sufre.jpg"
+          className="w-full px-4 py-3 rounded-xl border border-ui-line focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
         />
         <p className="text-xs text-slate-500">Boş qoyulsa default şəkil istifadə olunacaq</p>
       </div>
+      <fieldset className="grid gap-4 rounded-xl border border-ui-line p-4">
+        <legend className="px-2 text-sm font-bold text-slate-800">Mənzərə slayderi</legend>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={config.heroCarouselEnabled !== false}
+          onChange={event => updateConfig({ heroCarouselEnabled: event.target.checked })} /> Mənzərə slaydlarını göstər</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={config.heroCarouselAutoplay !== false}
+          onChange={event => updateConfig({ heroCarouselAutoplay: event.target.checked })} /> Avtomatik keçidi aktiv et</label>
+        <label className="grid max-w-48 gap-1 text-sm">Keçid müddəti (saniyə)
+          <input type="number" min={5} max={20} step={1} className="rounded-xl border p-3" value={config.heroCarouselSeconds ?? 8}
+            onChange={event => updateConfig({ heroCarouselSeconds: event.target.value === '' ? undefined : event.target.valueAsNumber })} />
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={config.heroSpotlightEnabled !== false}
+            onChange={event => updateConfig({ heroSpotlightEnabled: event.target.checked })} />
+          Yaylaq bazarında hər səhnə üçün üçədək stokda olan məhsul göstər
+        </label>
+        <div className="grid gap-3 md:grid-cols-2">
+          {editorialSceneIds.map(id => (
+            <label key={id} className="grid gap-1 text-sm">
+              {homeScenes.find(scene => scene.id === id)?.name} · ilk bazar məhsulu
+              <select className="rounded-lg border p-2" value={config.heroSlideProductIds?.[id] ?? ''}
+                onChange={event => {
+                  const heroSlideProductIds = { ...config.heroSlideProductIds };
+                  if (event.target.value) heroSlideProductIds[id] = event.target.value;
+                  else delete heroSlideProductIds[id];
+                  updateConfig({ heroSlideProductIds });
+                }}>
+                <option value="">İlk məhsulu avtomatik seç</option>
+                {products.map(product => <option key={product.id} value={product.id}>{product.name}</option>)}
+              </select>
+            </label>
+          ))}
+        </div>
+        <div className="grid gap-3">
+          {homeScenes.map((scene, index) => {
+            const saved = config.heroSlides?.find(slide => slide.id === scene.id);
+            const preview = getHomeScene(index, config, catalogRegions);
+            return (
+              <details key={scene.id} className="rounded-lg border border-ui-line p-3">
+                <summary className="cursor-pointer text-sm font-semibold">{preview.name}</summary>
+                <div className="mt-3 grid gap-3 md:grid-cols-2">
+                  <label className="grid gap-1 text-sm">Naviqasiya adı
+                    <input maxLength={60} className="rounded-lg border p-2" placeholder={scene.name}
+                      value={saved?.label ?? ''} onChange={event => updateScene(scene.id, { label: event.target.value })} />
+                  </label>
+                  <label className="grid gap-1 text-sm">Məhsul kataloqunun bölgəsi
+                    <select className="rounded-lg border p-2" value={saved?.regionId ?? ''}
+                      onChange={event => updateScene(scene.id, { regionId: event.target.value })}>
+                      <option value="">Səhnənin standart seçimi</option>
+                      {catalogRegions.map(region => <option key={region.id} value={region.id}>{region.name}</option>)}
+                    </select>
+                  </label>
+                  <label className="grid gap-1 text-sm">Şəklin fokus nöqtəsi
+                    <input maxLength={60} className="rounded-lg border p-2" placeholder={scene.position}
+                      value={saved?.position ?? ''} onChange={event => updateScene(scene.id, { position: event.target.value })} />
+                  </label>
+                  <label className="grid gap-1 text-sm">Başlıq
+                    <input maxLength={160} className="rounded-lg border p-2" placeholder={scene.title}
+                      value={saved?.title ?? ''} onChange={event => updateScene(scene.id, { title: event.target.value })} />
+                  </label>
+                  <label className="grid gap-1 text-sm">Vurğulu mətn
+                    <input maxLength={160} className="rounded-lg border p-2" placeholder={scene.accent}
+                      value={saved?.accent ?? ''} onChange={event => updateScene(scene.id, { accent: event.target.value || undefined })} />
+                  </label>
+                  <label className="grid gap-1 text-sm">Qısa təsvir
+                    <input maxLength={400} className="rounded-lg border p-2" placeholder={scene.text}
+                      value={saved?.text ?? ''} onChange={event => updateScene(scene.id, { text: event.target.value })} />
+                  </label>
+                  <label className="grid gap-1 text-sm">Şəkil ünvanı
+                    <input className="rounded-lg border p-2" placeholder={preview.image} value={saved?.image ?? ''}
+                      onChange={event => updateScene(scene.id, { image: event.target.value })} />
+                  </label>
+                  <label className="grid gap-1 text-sm">Düymə mətni
+                    <input maxLength={60} className="rounded-lg border p-2" placeholder={scene.action}
+                      value={saved?.ctaText ?? ''} onChange={event => updateScene(scene.id, { ctaText: event.target.value })} />
+                  </label>
+                  <label className="grid gap-1 text-sm">Düymə keçidi
+                    <input maxLength={300} className="rounded-lg border p-2" placeholder={scene.href}
+                      value={saved?.ctaLink ?? ''} onChange={event => updateScene(scene.id, { ctaLink: event.target.value })} />
+                  </label>
+                </div>
+              </details>
+            );
+          })}
+        </div>
+      </fieldset>
+      <fieldset id="product-region-catalog" className="grid gap-3 rounded-xl border border-ui-line p-4">
+        <legend className="px-2 text-sm font-bold text-slate-800">Məhsul bölgələri</legend>
+        <p className="text-sm text-slate-600">Məhsulun mənşə sahəsindəki rayon və kənd adları uyğun adlar əsasında kataloqda qruplaşdırılır.</p>
+        <button type="button" className="w-fit rounded-lg bg-emerald-100 px-3 py-2 text-sm font-semibold text-emerald-800"
+          disabled={(config.productRegions?.length ?? 0) >= 40}
+          onClick={() => updateRegion({ id: `region-${crypto.randomUUID()}`, name: 'Yeni bölgə', note: '', match: [] })}>
+          Bölgə əlavə et
+        </button>
+        {catalogRegions.map(region => (
+          <details key={region.id} className="rounded-lg border border-ui-line p-3">
+            <summary className="cursor-pointer text-sm font-semibold">{region.name}</summary>
+            <div className="mt-3 grid gap-3 md:grid-cols-2">
+              <label className="grid gap-1 text-sm">Bölgənin adı
+                <input maxLength={100} className="rounded-lg border p-2" value={region.name}
+                  onChange={event => updateRegion({ ...region, match: [...region.match], name: event.target.value })} />
+              </label>
+              <label className="grid gap-1 text-sm">Rayon və kənd adları
+                <input defaultValue={region.match.join(', ')} className="rounded-lg border p-2" placeholder="Vergüllə ayırın"
+                  onChange={event => {
+                    const match = [...new Set(event.target.value.split(',').map(value => value.trim()).filter(Boolean))];
+                    if (match.join(', ') !== region.match.join(', ')) updateRegion({ ...region, match });
+                  }} />
+              </label>
+              <label className="grid gap-1 text-sm">Qısa qeyd
+                <input maxLength={240} className="rounded-lg border p-2" value={region.note}
+                  onChange={event => updateRegion({ ...region, match: [...region.match], note: event.target.value })} />
+              </label>
+              <label className="grid gap-1 text-sm">Şəkil ünvanı
+                <input className="rounded-lg border p-2" value={region.image ?? ''}
+                  onChange={event => updateRegion({ ...region, match: [...region.match], image: event.target.value })} />
+              </label>
+            </div>
+          </details>
+        ))}
+      </fieldset>
+      <fieldset className="grid gap-3 rounded-xl border border-ui-line p-4">
+        <legend className="px-2 text-sm font-bold text-slate-800">Kənddən süfrənizə, süfrədən sovqata</legend>
+        {([
+          { id: 'morning', label: 'Səhər süfrəsi' },
+          { id: 'gift', label: 'Kənd sovqatı' },
+          { id: 'village', label: 'Yaylaq hekayəsi' },
+        ] as const).map(({ id, label }) => (
+          <details key={id} className="rounded-lg border border-ui-line p-3">
+            <summary className="cursor-pointer text-sm font-semibold">{label}</summary>
+            <div className="mt-3 grid gap-3">
+              <label className="grid gap-1 text-sm">Başlıq
+                <input maxLength={120} value={config.homeStoryCards?.[id]?.title ?? ''} className="rounded-lg border p-2"
+                  onChange={event => updateStory(id, { title: event.target.value })} />
+              </label>
+              <label className="grid gap-1 text-sm">Təsvir
+                <textarea maxLength={300} value={config.homeStoryCards?.[id]?.description ?? ''} className="rounded-lg border p-2"
+                  onChange={event => updateStory(id, { description: event.target.value })} />
+              </label>
+              <label className="grid gap-1 text-sm">Şəkil ünvanı
+                <input value={config.homeStoryCards?.[id]?.image ?? ''} className="rounded-lg border p-2"
+                  onChange={event => updateStory(id, { image: event.target.value })} />
+              </label>
+            </div>
+          </details>
+        ))}
+      </fieldset>
+      <fieldset className="grid gap-3 rounded-xl border border-ui-line p-4">
+        <legend className="px-2 text-sm font-bold text-slate-800">Bizi bir süfrə birləşdirir</legend>
+        <label className="grid gap-1 text-sm">Hekayənin başlığı
+          <input maxLength={120} className="rounded-xl border p-3" value={config.homeVillageTitle ?? ''}
+            onChange={event => updateConfig({ homeVillageTitle: event.target.value })} />
+        </label>
+        <label className="grid gap-1 text-sm">Hekayənin mətni
+          <textarea rows={3} maxLength={500} className="rounded-xl border p-3" value={config.homeVillageDescription ?? ''}
+            onChange={event => updateConfig({ homeVillageDescription: event.target.value })} />
+        </label>
+        <label className="grid gap-1 text-sm">Hekayənin şəkli
+          <input className="rounded-xl border p-3" placeholder="/images/… və ya https://…" value={config.homeVillageImageUrl ?? ''}
+            onChange={event => updateConfig({ homeVillageImageUrl: event.target.value })} />
+        </label>
+      </fieldset>
+
     </div>
   );
 }
@@ -473,15 +682,13 @@ function AdvancedSettings({
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {[
-            { field: 'heroTableEnabled', label: 'Məhsul Cədvəli', desc: 'Animasiyalı məhsul cədvəli' },
-            { field: 'heroSliderEnabled', label: 'Slayder', desc: 'Məhsul slayderi' },
-            { field: 'heroTimelineEnabled', label: 'Vaxt Xətti', desc: 'Yığım vaxt xətti' },
-            { field: 'heroLiveActivityEnabled', label: 'Canlı Aktivlik', desc: 'Baxış sayı və sifarişlər' },
-            { field: 'heroWeatherEnabled', label: 'Hava Vidjeti', desc: 'Hava məlumatları' },
+            { field: 'heroTableEnabled', label: 'Məhsul Cədvəli', desc: 'Ana səhifədə süfrə planlayıcısı' },
+            { field: 'heroSliderEnabled', label: 'Mağaza seçimi', desc: 'Yaylaq bazarında seçilmiş məhsullara keçidi göstərir' },
+            { field: 'heroTimelineEnabled', label: 'Vaxt Xətti', desc: 'Əlavə edilən yığım mərhələlərini göstərir' },
           ].map((item) => (
             <div
               key={item.field}
-              className="flex items-center justify-between p-4 bg-slate-50 rounded-xl border border-slate-200"
+              className="flex items-center justify-between p-4 bg-ui-tint rounded-ui-sm border border-ui-line"
             >
               <div>
                 <p className="text-sm font-semibold text-slate-800">{item.label}</p>
@@ -490,29 +697,46 @@ function AdvancedSettings({
               <button
                 onClick={() => toggleBoolean(item.field)}
                 className={`p-2 rounded-lg transition-colors ${
-                  config[item.field] ? 'bg-emerald-100 text-emerald-600' : 'bg-slate-200 text-slate-400'
+                  (config[item.field] !== false) ? 'bg-emerald-100 text-emerald-600' : 'bg-slate-200 text-slate-400'
                 }`}
               >
-                {config[item.field] ? <ToggleRight className="w-5 h-5" /> : <ToggleLeft className="w-5 h-5" />}
+                {(config[item.field] !== false) ? <ToggleRight className="w-5 h-5" /> : <ToggleLeft className="w-5 h-5" />}
               </button>
             </div>
           ))}
         </div>
       </div>
 
-      {/* Slider Product Count */}
-      <div className="space-y-2">
-        <label className="block text-sm font-semibold text-slate-700">Slayder Məhsul Sayı</label>
-        <input
-          type="number"
-          value={config.heroSliderProductCount || 8}
-          onChange={(e) => updateConfig({ heroSliderProductCount: parseInt(e.target.value) || 8 })}
-          min={1}
-          max={20}
-          className="w-48 px-4 py-3 rounded-xl border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
-        />
+      <HomeLayoutSettings value={config.homeSectionLayout} onChange={homeSectionLayout => updateConfig({ homeSectionLayout })} />
+      <fieldset className="grid gap-4 rounded-xl border border-ui-line p-4 sm:grid-cols-2">
+        <legend className="px-2 text-sm font-bold text-slate-800">Yaylaq bazarı</legend>
+        <label className="grid gap-2 text-sm font-semibold text-slate-700">
+          Bölmənin başlığı
+          <input className="rounded-xl border p-3" maxLength={90} placeholder="Yaylaq bazarı"
+            value={config.heroMarketTitle ?? ''} onChange={event => updateConfig({ heroMarketTitle: event.target.value })} />
+        </label>
+        <label className="grid gap-2 text-sm font-semibold text-slate-700">
+          Mağaza seçiminin başlığı
+          <input className="rounded-xl border p-3" maxLength={90} placeholder="Yaylaq seçimi"
+            value={config.heroSliderTitle ?? ''} onChange={event => updateConfig({ heroSliderTitle: event.target.value })} />
+        </label>
+        <label className="grid gap-2 text-sm font-semibold text-slate-700 sm:col-span-2">
+          Bölmənin qısa təsviri
+          <textarea className="rounded-xl border p-3" maxLength={200} rows={2}
+            placeholder="Bölgəni seçin, süfrəniz üçün məhsulları kəşf edin."
+            value={config.heroMarketDescription ?? ''} onChange={event => updateConfig({ heroMarketDescription: event.target.value })} />
+        </label>
+        <label className="grid max-w-48 gap-2 text-sm font-semibold text-slate-700">
+          Mağaza seçimində məhsul sayı
+          <input type="number" min={1} max={20} step={1} className="rounded-xl border p-3"
+            value={config.heroSliderProductCount ?? 4}
+            onChange={event => updateConfig({ heroSliderProductCount: event.target.value === '' ? 4 : event.target.valueAsNumber })} />
+        </label>
+      </fieldset>
+      <div className="grid gap-3 rounded-xl border p-4 text-sm">
+        <label><input type="checkbox" checked={config.heroPhotoStoriesEnabled !== false} onChange={event => updateConfig({ heroPhotoStoriesEnabled: event.target.checked })} /> Ana səhifədə süfrə və sovqat hekayələri</label>
+        <label><input type="checkbox" checked={config.heroRegionCollectionEnabled !== false} onChange={event => updateConfig({ heroRegionCollectionEnabled: event.target.checked })} /> Ana səhifədə bölgə seçimi</label>
       </div>
-
       {/* Timeline Steps */}
       <div className="space-y-4">
         <div className="flex items-center justify-between">
@@ -537,26 +761,26 @@ function AdvancedSettings({
                   value={step.time}
                   onChange={(e) => updateTimelineStep(index, { time: e.target.value })}
                   placeholder="05:30"
-                  className="px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                  className="px-3 py-2 rounded-lg border border-ui-line text-xs"
                 />
                 <input
                   type="text"
                   value={step.label}
                   onChange={(e) => updateTimelineStep(index, { label: e.target.value })}
                   placeholder="Arı yuvası"
-                  className="px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                  className="px-3 py-2 rounded-lg border border-ui-line text-xs"
                 />
                 <input
                   type="text"
                   value={step.icon}
                   onChange={(e) => updateTimelineStep(index, { icon: e.target.value })}
                   placeholder="🐝"
-                  className="px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                  className="px-3 py-2 rounded-lg border border-ui-line text-xs"
                 />
                 <select
                   value={step.color}
                   onChange={(e) => updateTimelineStep(index, { color: e.target.value })}
-                  className="px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                  className="px-3 py-2 rounded-lg border border-ui-line text-xs"
                 >
                   <option value="amber">Amber</option>
                   <option value="sky">Sky</option>
@@ -599,7 +823,7 @@ function AdvancedSettings({
                 value={time}
                 onChange={(e) => updateHarvestTime(index, e.target.value)}
                 placeholder="Sübh 05:30"
-                className="flex-1 px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                className="flex-1 px-3 py-2 rounded-lg border border-ui-line text-xs"
               />
               <button
                 onClick={() => removeHarvestTime(index)}
@@ -635,7 +859,7 @@ function AdvancedSettings({
                 value={region}
                 onChange={(e) => updateRegion(index, e.target.value)}
                 placeholder="Söyüdlü, Gədəbəy"
-                className="flex-1 px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                className="flex-1 px-3 py-2 rounded-lg border border-ui-line text-xs"
               />
               <button
                 onClick={() => removeRegion(index)}
@@ -672,21 +896,21 @@ function AdvancedSettings({
                   value={badge.icon}
                   onChange={(e) => updateTrustBadge(index, { icon: e.target.value })}
                   placeholder="🌿"
-                  className="px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                  className="px-3 py-2 rounded-lg border border-ui-line text-xs"
                 />
                 <input
                   type="text"
                   value={badge.title}
                   onChange={(e) => updateTrustBadge(index, { title: e.target.value })}
                   placeholder="100% Organik"
-                  className="px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                  className="px-3 py-2 rounded-lg border border-ui-line text-xs"
                 />
                 <input
                   type="text"
                   value={badge.description}
                   onChange={(e) => updateTrustBadge(index, { description: e.target.value })}
                   placeholder="Təbii kənd məhsulları"
-                  className="px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                  className="px-3 py-2 rounded-lg border border-ui-line text-xs"
                 />
               </div>
               <button
@@ -695,110 +919,6 @@ function AdvancedSettings({
               >
                 <Trash2 className="w-4 h-4" />
               </button>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ProductSettings({ 
-  config, 
-  updateConfig, 
-  products, 
-  toggleProductSelection 
-}: { 
-  config: StorefrontConfig; 
-  updateConfig: (updates: Partial<StorefrontConfig>) => void; 
-  products: any[]; 
-  toggleProductSelection: (productId: string) => void;
-}) {
-  const [searchQuery, setSearchQuery] = useState('');
-
-  const filteredProducts = products.filter(p =>
-    p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    p.id.toLowerCase().includes(searchQuery.toLowerCase())
-  );
-
-  const selectedProducts = config.heroTableProductIds || [];
-  const selectedProductObjects = products.filter(p => selectedProducts.includes(p.id));
-
-  return (
-    <div className="p-6 space-y-8">
-      {/* Selected Products */}
-      <div className="space-y-4">
-        <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-          <Package className="w-4 h-4" />
-          Seçilmiş Məhsullar (Cədvəl üçün)
-        </h3>
-        <div className="p-6 bg-slate-50 rounded-xl border border-slate-200 min-h-[120px]">
-          {selectedProductObjects.length === 0 ? (
-            <p className="text-sm text-slate-500 text-center py-8">Hələ məhsul seçilməyib</p>
-          ) : (
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-              {selectedProductObjects.map((product) => (
-                <div
-                  key={product.id}
-                  className="flex items-center gap-3 p-3 bg-white rounded-lg border border-slate-200 shadow-sm"
-                >
-                  <div className="w-10 h-10 rounded-lg bg-emerald-100 flex items-center justify-center text-lg font-bold text-emerald-700">
-                    {product.name.charAt(0)}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs font-medium text-slate-800 truncate">{product.name}</p>
-                    <p className="text-[10px] text-slate-500 truncate">{product.id}</p>
-                  </div>
-                  <button
-                    onClick={() => toggleProductSelection(product.id)}
-                    className="p-1.5 hover:bg-red-100 rounded text-red-500 transition-colors"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-        <p className="text-xs text-slate-500">
-          Seçilmiş məhsullar cədvəldə göstəriləcək. Boş qoyulsa avtomatik seçilir.
-        </p>
-      </div>
-
-      {/* Product Search & Selection */}
-      <div className="space-y-4">
-        <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-          <Package className="w-4 h-4" />
-          Məhsul Seç
-        </h3>
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Məhsul axtar..."
-          className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all text-sm"
-        />
-        <div className="max-h-[400px] overflow-y-auto space-y-2 pr-2">
-          {filteredProducts.slice(0, 50).map((product) => (
-            <div
-              key={product.id}
-              onClick={() => toggleProductSelection(product.id)}
-              className={`flex items-center gap-4 p-4 rounded-xl border cursor-pointer transition-all ${
-                selectedProducts.includes(product.id)
-                  ? 'bg-emerald-50 border-emerald-500 shadow-sm'
-                  : 'bg-white border-slate-200 hover:border-emerald-300 hover:shadow-sm'
-              }`}
-            >
-              <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-xl font-bold text-slate-700">
-                {product.name.charAt(0)}
-              </div>
-              <div className="flex-1">
-                <p className="text-sm font-semibold text-slate-800">{product.name}</p>
-                <p className="text-xs text-slate-500">{product.id}</p>
-              </div>
-              {selectedProducts.includes(product.id) && (
-                <CheckCircle2 className="w-6 h-6 text-emerald-600" />
-              )}
             </div>
           ))}
         </div>

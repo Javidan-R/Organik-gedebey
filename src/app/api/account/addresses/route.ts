@@ -2,22 +2,19 @@
 // İstifadəçinin ünvanları
  
 import { NextRequest, NextResponse } from 'next/server'
-import { verifyCustomerToken, COOKIE_CUSTOMER } from '@/lib/auth/jwt'
+import { requireCustomerAuth, AuthError, invalidateUserCache } from '@/lib/auth'
 import { db } from '@/lib/db'
-import { addresses } from '@/lib/db/schema'
+import { addresses, users } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
+import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit'
+import { logger } from '@/lib/logger'
+import { addressSchema } from '@/lib/account/addresses'
+import { z } from 'zod'
 
 export async function GET(req: NextRequest) {
   try {
-    const cookie = req.cookies.get(COOKIE_CUSTOMER)
-    if (!cookie?.value) {
-      return NextResponse.json({ error: 'Auth required' }, { status: 401 })
-    }
-
-    const payload = await verifyCustomerToken(cookie.value)
-    if (!payload) {
-      return NextResponse.json({ error: 'Invalid token' }, { status: 401 })
-    }
+    const { user: sessionUser } = await requireCustomerAuth(req);
+    const payload = { sub: sessionUser.id };
 
     const userAddresses = await db.query.addresses.findMany({
       where: eq(addresses.userId, payload.sub),
@@ -25,46 +22,45 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ addresses: userAddresses })
   } catch (error) {
-    console.error('[account/addresses] error:', error)
+    if (error instanceof AuthError) return NextResponse.json({ error: error.message }, { status: error.status });
+    if (error instanceof z.ZodError) return NextResponse.json({ error: error.issues[0].message }, { status: 400 })
+    logger.error('[account/addresses] error:', { error })
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }
 
 export async function POST(req: NextRequest) {
+  const ip = getClientIp(req)
+  const { allowed, retryAfterSec } = checkRateLimit('account:addresses', ip, 20, 60 * 1000)
+  if (!allowed) {
+    const { body, status, headers } = rateLimitResponse(
+      'Çox sayda cəhd. 1 dəqiqə sonra yenidən cəhd edin.',
+      retryAfterSec
+    )
+    return NextResponse.json(body, { status, headers })
+  }
+
   try {
-    const cookie = req.cookies.get(COOKIE_CUSTOMER)
-    if (!cookie?.value) {
-      return NextResponse.json({ error: 'Auth required' }, { status: 401 })
-    }
+    const { user: sessionUser } = await requireCustomerAuth(req);
+    const payload = { sub: sessionUser.id };
 
-    const payload = await verifyCustomerToken(cookie.value)
-    if (!payload) {
-      return NextResponse.json({ error: 'Invalid token' }, { status: 401 })
-    }
-
-    const body = await req.json()
-    const { title, fullName, phone, address, city, isDefault } = body
-
-    if (!address || !city) {
-      return NextResponse.json({ error: 'Ünvan və şəhər tələb olunur' }, { status: 400 })
-    }
-
-    const [newAddress] = await db
-      .insert(addresses)
-      .values({
-        userId: payload.sub,
-        title: title || 'Ev',
-        fullName: fullName || '',
-        phone: phone || '',
-        address,
-        city,
-        isDefault: isDefault || false,
-      })
-      .returning()
+    const data = addressSchema.parse(await req.json())
+    const newAddress = await db.transaction(async tx => {
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, payload.sub)).for('update')
+      const existing = await tx.query.addresses.findFirst({ where: eq(addresses.userId, payload.sub) })
+      const isDefault = data.isDefault || !existing
+      if (isDefault) await tx.update(addresses).set({ isDefault: false, updatedAt: new Date() }).where(eq(addresses.userId, payload.sub))
+      const [created] = await tx.insert(addresses).values({ ...data, isDefault, userId: payload.sub }).returning()
+      if (isDefault) await tx.update(users).set({ defaultAddressId: created.id, updatedAt: new Date() }).where(eq(users.id, payload.sub))
+      return created
+    })
+    invalidateUserCache(payload.sub)
 
     return NextResponse.json({ address: newAddress }, { status: 201 })
   } catch (error) {
-    console.error('[account/addresses] error:', error)
+    if (error instanceof AuthError) return NextResponse.json({ error: error.message }, { status: error.status });
+    if (error instanceof z.ZodError) return NextResponse.json({ error: error.issues[0].message }, { status: 400 })
+    logger.error('[account/addresses] error:', { error })
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }

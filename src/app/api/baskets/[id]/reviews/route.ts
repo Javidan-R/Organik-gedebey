@@ -3,10 +3,11 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { baskets, basketReviews, orderItems } from '@/lib/db/schema'
-import { eq, and, desc, avg, sql } from 'drizzle-orm'
+import { orders, baskets, basketReviews, orderItems } from '@/lib/db/schema'
+import { eq, and, desc, avg, sql, inArray } from 'drizzle-orm'
 import { requireAuth, AuthError } from '@/lib/auth'
 import { z } from 'zod'
+import { logger } from '@/lib/logger';
 
 const reviewSchema = z.object({
   rating: z.number().min(1).max(5),
@@ -18,7 +19,7 @@ const reviewSchema = z.object({
 // GET reviews for a basket
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const { searchParams } = new URL(request.url)
@@ -26,7 +27,7 @@ export async function GET(
 
     const reviews = await db.query.basketReviews.findMany({
       where: and(
-        eq(basketReviews.basketId, params.id),
+        eq(basketReviews.basketId, (await params).id),
         approvedOnly ? eq(basketReviews.isApproved, true) : undefined
       ),
       orderBy: [desc(basketReviews.createdAt)],
@@ -47,7 +48,7 @@ export async function GET(
       .select({ avg: avg(basketReviews.rating) })
       .from(basketReviews)
       .where(and(
-        eq(basketReviews.basketId, params.id),
+        eq(basketReviews.basketId, (await params).id),
         eq(basketReviews.isApproved, true)
       ))
 
@@ -57,7 +58,7 @@ export async function GET(
       totalReviews: reviews.length,
     })
   } catch (error) {
-    console.error('[baskets/[id]/reviews] error:', error)
+    logger.error('[baskets/[id]/reviews] error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }
@@ -65,7 +66,7 @@ export async function GET(
 // POST new review
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await requireAuth(request, ['CUSTOMER', 'ADMIN', 'MANAGER', 'SUPERADMIN'])
@@ -74,7 +75,7 @@ export async function POST(
 
     // Check if basket exists
     const basket = await db.query.baskets.findFirst({
-      where: eq(baskets.id, params.id),
+      where: eq(baskets.id, (await params).id),
     })
 
     if (!basket) {
@@ -84,7 +85,7 @@ export async function POST(
     // Check if user already reviewed this basket
     const existingReview = await db.query.basketReviews.findFirst({
       where: and(
-        eq(basketReviews.basketId, params.id),
+        eq(basketReviews.basketId, (await params).id),
         eq(basketReviews.userId, session.user.id)
       ),
     })
@@ -94,10 +95,13 @@ export async function POST(
     }
 
     // Check if user purchased this basket
+    const userOrders = await db.select({ id: orders.id }).from(orders).where(eq(orders.userId, session.user.id))
+    const userOrderIds = userOrders.map(o => o.id)
+
     const orderItem = await db.query.orderItems.findFirst({
       where: and(
-        eq(orderItems.basketId, params.id),
-        eq(orderItems.orderId, sql`${orderItems.orderId} IN (SELECT id FROM orders WHERE user_id = ${session.user.id})`)
+        eq(orderItems.basketId, (await params).id),
+        userOrderIds.length > 0 ? inArray(orderItems.orderId, userOrderIds) : sql`false`
       ),
     })
 
@@ -105,7 +109,7 @@ export async function POST(
 
     // Create review
     const [newReview] = await db.insert(basketReviews).values({
-      basketId: params.id,
+      basketId: (await params).id,
       userId: session.user.id,
       orderId: orderItem?.orderId,
       rating: validatedData.rating,
@@ -124,7 +128,7 @@ export async function POST(
       })
       .from(basketReviews)
       .where(and(
-        eq(basketReviews.basketId, params.id),
+        eq(basketReviews.basketId, (await params).id),
         eq(basketReviews.isApproved, true)
       ))
 
@@ -133,7 +137,7 @@ export async function POST(
         averageRating: ratingStats[0]?.avg?.toString() || '0',
         reviewCount: ratingStats[0]?.count || 0,
       })
-      .where(eq(baskets.id, params.id))
+      .where(eq(baskets.id, (await params).id))
 
     return NextResponse.json({ review: newReview }, { status: 201 })
   } catch (error) {
@@ -146,7 +150,7 @@ export async function POST(
         details: error.issues
       }, { status: 400 })
     }
-    console.error('[baskets/[id]/reviews] error:', error)
+    logger.error('[baskets/[id]/reviews] error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }

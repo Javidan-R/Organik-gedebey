@@ -26,7 +26,7 @@ export function slugify(text: string): string {
     'Ç': 'c',
   };
 
-  let slug = text
+  const slug = text
     // Azərbaycan hərflərini dəyiş
     .replace(/[əƏ]/g, (m) => azMap[m] || m)
     .replace(/[üÜ]/g, (m) => azMap[m] || m)
@@ -54,7 +54,7 @@ export function slugify(text: string): string {
  * Unikal slug yaradır (mövcud slug-ları nəzərə alır)
  */
 export function generateUniqueSlug(base: string, existingSlugs: string[] = []): string {
-  let slug = slugify(base);
+  const slug = slugify(base);
   let counter = 1;
   let uniqueSlug = slug;
 

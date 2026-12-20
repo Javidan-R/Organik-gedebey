@@ -11,7 +11,7 @@ import {
   type ReactNode,
   type MouseEvent as ReactMouseEvent,
 } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence } from "@/lib/motion";
 import {
   GiPumpkin,
   GiFallDown,
@@ -442,40 +442,8 @@ const PulseEffect: FC<{ active: boolean }> = ({ active }) => {
   );
 };
 
-const LiveWinPopup: FC<{ onClose: () => void; delay?: number; showRarity?: boolean }> = ({ 
-  onClose, 
-  delay = 5000,
-  showRarity = true 
-}) => {
-  useEffect(() => {
-    const t = setTimeout(onClose, 5000);
-    return () => clearTimeout(t);
-  }, [onClose]);
-
-  const randomName = ["Aysel", "Orxan", "Leyla", "Murad", "Günay"][Math.floor(Math.random() * 5)];
-  const randomDiscount = [10, 20, 30, 40][Math.floor(Math.random() * 4)];
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, x: 50 }}
-      animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: 50 }}
-      className="fixed bottom-28 right-4 z-[60] bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl p-3 border border-emerald-200 max-w-[230px]"
-    >
-      <button onClick={onClose} className="absolute top-1 right-1 text-slate-400">
-        <MdClose size={14} />
-      </button>
-      <div className="flex items-start gap-2">
-        <FaGift className="text-amber-500 shrink-0 mt-0.5" />
-        <div>
-          <p className="text-xs font-bold text-slate-800">{randomName} indicə qazandı!</p>
-          <p className="text-[11px] text-slate-600">%{randomDiscount} endirim</p>
-          <p className="text-[10px] text-emerald-600 font-medium">🎉 Aktivləşdirildi</p>
-        </div>
-      </div>
-    </motion.div>
-  );
-};
+// Winner announcements require a verified server feed; never fabricate people or wins.
+const LiveWinPopup: FC<{ onClose: () => void; delay?: number; showRarity?: boolean }> = () => null;
 
 /* ================================================================
    Əsas Komponent: LuckyWheel
@@ -885,7 +853,7 @@ export const LuckyWheel: FC<LuckyWheelProps> = ({ cartValue, onWin }) => {
                 initial={{ scale: 0.8, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0.8, opacity: 0 }}
-                className="bg-white rounded-3xl shadow-2xl max-w-sm w-full overflow-hidden border border-emerald-100"
+                className="bg-ui-surface rounded-ui-lg shadow-2xl max-w-sm w-full overflow-hidden border border-emerald-100"
               >
                 {/* Üst banner */}
                 <div className="relative bg-gradient-to-r from-yellow-400 via-amber-500 to-orange-500 p-6 text-center text-white">
@@ -904,7 +872,7 @@ export const LuckyWheel: FC<LuckyWheelProps> = ({ cartValue, onWin }) => {
                 <div className="p-5 space-y-4">
                   <div className="bg-emerald-50 rounded-xl p-3 text-center">
                     <p className="text-xs text-emerald-700 mb-1">Endirim kodunuz:</p>
-                    <div className="flex items-center justify-center gap-2 bg-white rounded-lg p-2 border border-emerald-200">
+                    <div className="flex items-center justify-center gap-2 bg-ui-surface rounded-lg p-2 border border-emerald-200">
                       <span className="font-mono font-bold text-lg tracking-wider text-emerald-800">
                         {spinResult.code}
                       </span>

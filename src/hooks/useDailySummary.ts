@@ -3,6 +3,7 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { adminFetch } from '@/lib/fetch-admin';
+import { invalidateCommerce } from '@/lib/commerce/query-invalidation';
 
 export interface SystemMetrics {
   salesTotal: number;
@@ -11,6 +12,23 @@ export interface SystemMetrics {
   purchasesTotal: number;
   expensesTotal: number;
   systemProfit: number;
+  costOfGoods: number;
+  grossProfit: number;
+  grossMargin: number | null;
+  netMargin: number | null;
+  ledgerIn: number;
+  ledgerOut: number;
+  salesReceived: number;
+  refundsPaid: number;
+  spoilageCost: number;
+  spoilageUnits: number;
+  unpricedSpoilage: number;
+  unpricedSalesLines: number;
+  intakeUnits: number;
+  intakeCost: number;
+  unpricedIntake: number;
+  cashFlow: number;
+  bankPayments: number;
   avgTicket: number;
   totalDiscount: number;
   totalDelivery: number;
@@ -30,6 +48,7 @@ export interface DailyOrder {
   status: string;
   total: string;
   paymentMethod: string;
+  paymentStatus: string;
   createdAt: string;
   discountAmount: string;
   deliveryFee: string;
@@ -48,6 +67,8 @@ export interface DailyOrder {
 
 export interface DailySummary {
   id?: string;
+  updatedAt?: string;
+  expectedUpdatedAt?: string | null;
   date: string;
   realCustomers: number;
   realSales: number;
@@ -65,6 +86,7 @@ export interface DailySummaryResponse {
   saved: DailySummary | null;
   orders: DailyOrder[];
   system: SystemMetrics;
+  activity: { total: number; pending: number; delivered: number; cancelled: number; refunded: number; open: number };
   computed: {
     diffSales: number;
     diffCustomers: number;
@@ -79,7 +101,7 @@ export function useDailySummary(date: string) {
 
   const query = useQuery<DailySummaryResponse>({
     queryKey: ['daily-summary', date],
-    queryFn: () => adminFetch(`/api/daily/summary?date=${encodeURIComponent(date)}`),
+    queryFn: ({ signal }) => adminFetch(`/api/daily/summary?date=${encodeURIComponent(date)}`, { signal }),
     staleTime: 1000 * 30,
     enabled: !!date,
   });
@@ -90,9 +112,7 @@ export function useDailySummary(date: string) {
         method: 'PUT',
         body: data,
       }),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['daily-summary', variables.date] });
-    },
+    onSuccess: () => invalidateCommerce(queryClient),
   });
 
   const saveDailySummary = (data: Partial<DailySummary> & { date: string }) =>

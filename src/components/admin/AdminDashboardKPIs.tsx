@@ -44,7 +44,7 @@ export function AdminDashboardKPIs({ kpis, loading = false }: AdminDashboardKPIs
         {[...Array(8)].map((_, i) => (
           <div
             key={i}
-            className="bg-white rounded-xl p-6 border border-gray-200 animate-pulse"
+            className="bg-ui-surface rounded-ui-sm p-6 border border-ui-line animate-pulse"
           >
             <div className="h-4 bg-gray-200 rounded w-1/2 mb-4"></div>
             <div className="h-8 bg-gray-200 rounded w-3/4 mb-2"></div>
@@ -66,7 +66,7 @@ export function AdminDashboardKPIs({ kpis, loading = false }: AdminDashboardKPIs
         <motion.div
           key={index}
           variants={item}
-          className="bg-white rounded-xl p-6 border border-gray-200 hover:shadow-lg transition-shadow"
+          className="bg-ui-surface rounded-ui-sm p-6 border border-ui-line hover:shadow-lg transition-shadow"
         >
           <div className="flex items-start justify-between mb-4">
             <div className={`p-3 rounded-lg ${kpi.color}`}>

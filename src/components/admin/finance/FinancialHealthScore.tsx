@@ -19,7 +19,7 @@ export default function FinancialHealthScore({ score, metrics }: FinancialHealth
     if (score >= 60) return 'text-amber-600';
     return 'text-rose-600';
   };
-
+ 
   const getScoreMessage = () => {
     if (score >= 80) return 'Əla vəziyyət';
     if (score >= 60) return 'Yaxşı, lakin yaxşılaşdırma lazım';

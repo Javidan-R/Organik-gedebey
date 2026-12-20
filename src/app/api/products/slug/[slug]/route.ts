@@ -1,159 +1,27 @@
-// src/app/api/products/slug/[slug]/route.ts
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
-import {
-  products,
-  categories,
-  productImages,
-  productVariants,
-  productTags,
-  reviews,
-  users,
-} from '@/lib/db/schema';
-import { eq, and, desc, sql, not } from 'drizzle-orm';
-import { formatProductWithRelations, getProductStockStatus } from '@/lib/utils/productFormatter';
+import { getPublicCatalog } from '@/lib/data/catalog';
+import { getProductStockStatus } from '@/lib/utils/productFormatter';
+import { logger } from '@/lib/logger';
 
-const CACHE_CONTROL = {
-  'Cache-Control': 'public, max-age=300, s-maxage=600, stale-while-revalidate=1200',
-};
-
-// ─── GET ──────────────────────────────────────────────────────────
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ slug: string }> }
-) {
+export async function GET(_request: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  if (!slug || slug.length > 255) return NextResponse.json({ error: 'Etibarsız ünvan' }, { status: 400 });
   try {
-    const { slug } = await params;
-
-    // ─── 1. Məhsulu gətir ──────────────────────────────────────
-    const product = await db.query.products.findFirst({
-      where: eq(products.slug, slug),
-      with: {
-        category: true,
-        images: {
-          orderBy: [productImages.displayOrder],
-        },
-        variants: true,
-        tags: true,
-        reviews: {
-          where: eq(reviews.isApproved, true),
-          with: {
-            user: {
-              columns: {
-                id: true,
-                firstName: true,
-                lastName: true,
-                email: true,
-              },
-            },
-          },
-          orderBy: [desc(reviews.createdAt)],
-        },
-      },
-    });
-
-    if (!product) {
-      return NextResponse.json(
-        { error: 'Məhsul tapılmadı', message: 'Axtardığınız məhsul mövcud deyil' },
-        { status: 404 }
-      );
-    }
-
-    // ─── 2. View count artır (asinxron, cavabı gözləmə) ──────────
-    db.update(products)
-      .set({ viewCount: sql`${products.viewCount} + 1` })
-      .where(eq(products.id, product.id))
-      .catch(() => {});
-
-    // ─── 3. Formatla ─────────────────────────────────────────────
-    const formatted = formatProductWithRelations(product);
-
-    // ─── 4. Stock status əlavə et ────────────────────────────────
-    const withStockStatus = {
-      ...formatted,
-      stockStatus: getProductStockStatus(formatted),
-    };
-
-    // ─── 5. Oxşar məhsullar (eyni kateqoriyadan) ─────────────────
-    let relatedProducts: any[] = [];
-    if (product.categoryId) {
-      const related = await db.query.products.findMany({
-        where: and(
-          eq(products.archived, false),
-          eq(products.categoryId, product.categoryId),
-          not(eq(products.id, product.id))
-        ),
-        with: {
-          images: {
-            orderBy: [productImages.displayOrder],
-            limit: 1,
-          },
-          variants: {
-            where: eq(productVariants.isDefault, true),
-            limit: 1,
-          },
-        },
-        limit: 8,
-        orderBy: [desc(products.createdAt)],
-      });
-      relatedProducts = related.map((p) => formatProductWithRelations(p));
-    }
-
-    // ─── 6. Son baxılanlar üçün məlumat (opsional) ─────────────
-    const recentlyViewed = await db.query.products.findMany({
-      where: and(
-        eq(products.archived, false),
-        not(eq(products.id, product.id))
-      ),
-      with: {
-        images: {
-          orderBy: [productImages.displayOrder],
-          limit: 1,
-        },
-        variants: {
-          where: eq(productVariants.isDefault, true),
-          limit: 1,
-        },
-      },
-      limit: 4,
-      orderBy: [desc(products.viewCount)],
-    });
-
-    const recentlyViewedFormatted = recentlyViewed.map((p) => formatProductWithRelations(p));
-
-    // ─── 7. SEO Metadata ──────────────────────────────────────────
-    const seo = {
-      title: product.metaTitle || `${product.name} - Yaylaq Organik Məhsullar`,
-      description: product.metaDescription || product.shortDescription || `${product.name} - təbii, organik və keyfiyyətli kənd məhsulu.`,
-      keywords: product.metaKeywords || [...(product.tags || []).map((t: any) => t.tag), product.name, 'organik', 'təbii'].join(', '),
-      canonical: `/products/${product.slug}`,
-      ogImage: product.images?.[0]?.url || '',
-    };
-
-    return NextResponse.json(
-      {
-        product: withStockStatus,
-        relatedProducts,
-        recentlyViewed: recentlyViewedFormatted,
-        seo,
-        meta: {
-          totalReviews: withStockStatus.reviews?.length || 0,
-          averageRating: withStockStatus.averageRating || 0,
-          totalStock: withStockStatus.totalStock || 0,
-          isInStock: (withStockStatus.totalStock || 0) > 0,
-        },
-      },
-      { headers: CACHE_CONTROL }
-    );
+    const data = await getPublicCatalog({ slug, limit: 1 });
+    const product = data.products[0];
+    if (!product) return NextResponse.json({ error: 'Məhsul tapılmadı' }, { status: 404 });
+    const related = product.categoryId ? await getPublicCatalog({ categoryId: product.categoryId, limit: 9 }) : null;
+    const relatedProducts = related?.products.filter(item => item.id !== product.id).slice(0, 8) ?? [];
+    const totalStock = product.stock ?? 0;
+    const averageRating = product.reviews?.length ? product.reviews.reduce((sum, review) => sum + review.rating, 0) / product.reviews.length : 0;
+    return NextResponse.json({
+      product: { ...product, totalStock, averageRating, stockStatus: getProductStockStatus(product) },
+      relatedProducts, recentlyViewed: [],
+      seo: { title: product.metaTitle || product.name, description: product.metaDescription || product.shortDescription || product.description, canonical: `/products/${product.slug}`, ogImage: product.images?.[0]?.url || '' },
+      meta: { totalReviews: product.reviews?.length ?? 0, averageRating, totalStock, isInStock: totalStock > 0 },
+    }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
-    console.error('[API] /api/products/slug/[slug] error:', error);
-    return NextResponse.json(
-      { 
-        error: 'Server xətası', 
-        message: 'Məhsul məlumatları yüklənərkən xəta baş verdi',
-        details: process.env.NODE_ENV === 'development' ? String(error) : undefined,
-      },
-      { status: 500 }
-    );
+    logger.error('Product slug lookup failed', { error });
+    return NextResponse.json({ error: 'Məhsul yüklənmədi' }, { status: 500 });
   }
 }

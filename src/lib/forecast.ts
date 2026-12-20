@@ -1,4 +1,5 @@
-import { Order, Product } from './types';
+import { Order } from '@/types/orders';
+import { Product } from '@/types/products';
 import { productTotalStock } from './calc';
 
 type DemandPoint = { date: string; qty: number };

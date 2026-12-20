@@ -1,32 +1,18 @@
 // src/app/api/admin/categories/[id]/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAuth, AuthError } from '@/lib/auth-helpers';
+import { requireAuth, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { categories } from '@/lib/db/schema';
 import { eq, and } from 'drizzle-orm';
 import { logger } from '@/lib/logger';
 import { z } from 'zod';
 import { generateCategorySlug } from '@/lib/category-helpers';
-
-const updateCategorySchema = z.object({
-  name: z.string().min(2).max(255).optional(),
-  slug: z.string().min(2).max(255).optional(),
-  description: z.string().nullable().optional(),
-  imageUrl: z.string().nullable().optional(),
-  imageId: z.string().nullable().optional(),
-  imageAlt: z.string().nullable().optional(),
-  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
-  icon: z.string().nullable().optional(),
-  parentId: z.string().uuid().nullable().optional(),
-  displayOrder: z.number().int().min(0).optional(),
-  isFeatured: z.boolean().optional(),
-  isActive: z.boolean().optional(),
-  archived: z.boolean().optional(),
-  metaTitle: z.string().nullable().optional(),
-  metaDescription: z.string().nullable().optional(),
-  metaKeywords: z.string().nullable().optional(),
-});
+import { requireCsrf } from '@/lib/csrf';
+import { checkRateLimitByTier, getRateLimitTier, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
+import { logAudit } from '@/lib/audit';
+ 
+import { updateCategorySchema } from '@/lib/validations/category';
 
 // ─── GET: Tək kateqoriya ──────────────────────────────────────────────────────
 export async function GET(
@@ -77,7 +63,31 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { user } = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
+    // CSRF validation
+    await requireCsrf(request);
+    
+    // Rate limiting
+    const session = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
+    const ipAddress = getClientIp(request);
+    const tier = getRateLimitTier(session.user.role);
+    const rateLimitResult = checkRateLimitByTier('admin:update-category', `${session.user.id}:${ipAddress}`, tier);
+    
+    if (!rateLimitResult.allowed) {
+      await logAudit({
+        user: session.user,
+        action: 'RATE_LIMIT_EXCEEDED',
+        resource: 'CATEGORY',
+        details: { endpoint: 'update-category' },
+        ipAddress,
+        userAgent: request.headers.get('user-agent') || undefined,
+        success: false,
+        errorMessage: 'Rate limit exceeded',
+      });
+      const { body, status, headers } = rateLimitResponse('Çox sayıda sorğu. Zəhmət olmasa bir az gözləyin.', rateLimitResult.retryAfterSec)
+      return NextResponse.json(body, { status, headers });
+    }
+    
+    const { user } = session;
     const { id } = await params;
 
     const body = await request.json();
@@ -93,7 +103,7 @@ export async function PUT(
     }
 
     // Əgər slug dəyişirsə, unikallığını yoxla
-    let slug = validated.slug;
+    const slug = validated.slug;
     if (slug && slug !== existing.slug) {
       const duplicate = await db.query.categories.findFirst({
         where: and(eq(categories.slug, slug), eq(categories.id, id)),
@@ -134,6 +144,21 @@ export async function PUT(
       .where(eq(categories.id, id))
       .returning();
 
+    // Log audit event
+    await logAudit({
+      user: session.user,
+      action: 'CATEGORY_UPDATE',
+      resource: 'CATEGORY',
+      resourceId: id,
+      details: { 
+        categoryName: updated.name,
+        changes: Object.keys(updateData)
+      },
+      ipAddress,
+      userAgent: request.headers.get('user-agent') || undefined,
+      success: true,
+    });
+
     return NextResponse.json(updated);
   } catch (error) {
     if (error instanceof AuthError) {
@@ -156,7 +181,31 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { user } = await requireAuth(request, ['ADMIN', 'SUPERADMIN']);
+    // CSRF validation
+    await requireCsrf(request);
+    
+    // Rate limiting
+    const session = await requireAuth(request, ['ADMIN', 'SUPERADMIN']);
+    const ipAddress = getClientIp(request);
+    const tier = getRateLimitTier(session.user.role);
+    const rateLimitResult = checkRateLimitByTier('admin:delete-category', `${session.user.id}:${ipAddress}`, tier);
+    
+    if (!rateLimitResult.allowed) {
+      await logAudit({
+        user: session.user,
+        action: 'RATE_LIMIT_EXCEEDED',
+        resource: 'CATEGORY',
+        details: { endpoint: 'delete-category' },
+        ipAddress,
+        userAgent: request.headers.get('user-agent') || undefined,
+        success: false,
+        errorMessage: 'Rate limit exceeded',
+      });
+      const { body, status, headers } = rateLimitResponse('Çox sayıda sorğu. Zəhmət olmasa bir az gözləyin.', rateLimitResult.retryAfterSec)
+      return NextResponse.json(body, { status, headers });
+    }
+    
+    const { user } = session;
     const { id } = await params;
 
     const searchParams = request.nextUrl.searchParams;
@@ -186,6 +235,22 @@ export async function DELETE(
     if (permanent) {
       // Əgər alt kateqoriyalar varsa, onları da sil (cascade)
       await db.delete(categories).where(eq(categories.id, id));
+      
+      // Log audit event
+      await logAudit({
+        user: session.user,
+        action: 'CATEGORY_DELETE',
+        resource: 'CATEGORY',
+        resourceId: id,
+        details: { 
+          categoryName: existing.name,
+          method: 'permanent_delete'
+        },
+        ipAddress,
+        userAgent: request.headers.get('user-agent') || undefined,
+        success: true,
+      });
+      
       return NextResponse.json({ success: true, permanent: true });
     } else {
       // Arxivlə
@@ -199,6 +264,21 @@ export async function DELETE(
         })
         .where(eq(categories.id, id))
         .returning();
+
+      // Log audit event
+      await logAudit({
+        user: session.user,
+        action: 'CATEGORY_ARCHIVE',
+        resource: 'CATEGORY',
+        resourceId: id,
+        details: { 
+          categoryName: existing.name,
+          method: 'archive'
+        },
+        ipAddress,
+        userAgent: request.headers.get('user-agent') || undefined,
+        success: true,
+      });
 
       return NextResponse.json({ success: true, archived });
     }

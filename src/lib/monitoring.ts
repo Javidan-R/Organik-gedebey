@@ -48,10 +48,7 @@ class MetricsCollector {
       this.metrics.shift();
     }
 
-    // Send to monitoring service in production
-    if (process.env.NODE_ENV === 'production') {
-      this.sendToMonitoring(metric);
-    }
+
   }
 
   recordPerformance(name: string, duration: number, success: boolean = true, tags?: Record<string, string>): void {
@@ -73,39 +70,7 @@ class MetricsCollector {
       logger.warn('Slow operation detected', { name, duration, tags });
     }
 
-    // Send to monitoring service in production
-    if (process.env.NODE_ENV === 'production') {
-      this.sendPerformanceToMonitoring(metric);
-    }
-  }
 
-  private sendToMonitoring(metric: Metric): void {
-    // TODO: Integrate with monitoring service (Datadog, New Relic, etc.)
-    // This is a placeholder for production monitoring integration
-    if (typeof window !== 'undefined') {
-      fetch('/api/metrics', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(metric),
-        keepalive: true,
-      }).catch(() => {
-        // Silently fail to avoid infinite loops
-      });
-    }
-  }
-
-  private sendPerformanceToMonitoring(metric: PerformanceMetric): void {
-    // TODO: Integrate with APM service
-    if (typeof window !== 'undefined') {
-      fetch('/api/performance', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(metric),
-        keepalive: true,
-      }).catch(() => {
-        // Silently fail to avoid infinite loops
-      });
-    }
   }
 
   getMetrics(name?: string, limit: number = 100): Metric[] {
@@ -269,8 +234,8 @@ export async function getHealthCheck(): Promise<HealthCheck> {
   // Check database connectivity
   try {
     const startTime = Date.now();
-    // TODO: Add actual database ping
-    // await db.select({ count: sql`count(*)` }).from(users);
+    const { db } = await import('./db');
+    await db.execute('SELECT 1');
     const latency = Date.now() - startTime;
     checks.database = { status: 'healthy', latency };
   } catch (error) {
@@ -281,7 +246,12 @@ export async function getHealthCheck(): Promise<HealthCheck> {
   try {
     if (process.env.UPSTASH_REDIS_REST_URL) {
       const startTime = Date.now();
-      // TODO: Add actual Redis ping
+      const { Redis } = await import('@upstash/redis');
+      const redis = new Redis({
+        url: process.env.UPSTASH_REDIS_REST_URL,
+        token: process.env.UPSTASH_REDIS_REST_TOKEN!,
+      });
+      await redis.ping();
       const latency = Date.now() - startTime;
       checks.redis = { status: 'healthy', latency };
     }

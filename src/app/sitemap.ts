@@ -1,54 +1,37 @@
-// src/app/sitemap.ts
-// DÜZƏLİŞ: /product/ → /products/ (köhnədə 404 idi)
+import type { MetadataRoute } from 'next';
+import { connection } from 'next/server';
+import { and, eq } from 'drizzle-orm';
+import { storefrontInformation } from '@/data/storefront-information';
+import { APP_CONFIG } from '@/lib/config';
+import { db } from '@/lib/db';
+import { products, categories } from '@/lib/db/schema';
 
-import { db } from '@/lib/db'
-import { products, categories } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+const storefrontPaths = ['/', '/products', '/categories', '/baskets', '/baskets/build', '/fresh-today', '/about-us'] as const;
 
-export default async function sitemap() {
-  const baseUrl = 'https://organikgedebey.az'
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  await connection();
+  const absoluteUrl = (path: string) => new URL(path, APP_CONFIG.url).href;
+  const storefrontPages = [...storefrontPaths, ...Object.keys(storefrontInformation).map(slug => `/${slug}`)]
+    .map(path => ({ url: absoluteUrl(path) }));
 
   try {
-    const [productsList, categoriesList] = await Promise.all([
-      db
-        .select({ slug: products.slug, updatedAt: products.updatedAt })
-        .from(products)
-        .where(eq(products.archived, false)),
-      db
-        .select({ slug: categories.slug })
-        .from(categories)
-        .where(eq(categories.archived, false)),
-    ])
-
-    const productUrls = productsList.map((p) => ({
-      url: `${baseUrl}/products/${p.slug}`,   // ← /products/ (düzəldi)
-      lastModified: p.updatedAt || new Date(),
-      changeFrequency: 'weekly' as const,
-      priority: 0.8,
-    }))
-
-    const categoryUrls = categoriesList.map((c) => ({
-      url: `${baseUrl}/category/${c.slug}`,
-      lastModified: new Date(),
-      changeFrequency: 'monthly' as const,
-      priority: 0.7,
-    }))
+    const [productRows, categoryRows] = await Promise.all([
+      db.select({ slug: products.slug, updatedAt: products.updatedAt })
+        .from(products).where(eq(products.archived, false)),
+      db.select({ slug: categories.slug, updatedAt: categories.updatedAt })
+        .from(categories).where(and(eq(categories.archived, false), eq(categories.isActive, true))),
+    ]);
 
     return [
-      { url: baseUrl, lastModified: new Date(), changeFrequency: 'daily' as const, priority: 1 },
-      { url: `${baseUrl}/products`, lastModified: new Date(), changeFrequency: 'daily' as const, priority: 0.9 },
-      { url: `${baseUrl}/categories`, lastModified: new Date(), changeFrequency: 'weekly' as const, priority: 0.8 },
-      { url: `${baseUrl}/about`, lastModified: new Date(), changeFrequency: 'monthly' as const, priority: 0.6 },
-      { url: `${baseUrl}/contact`, lastModified: new Date(), changeFrequency: 'monthly' as const, priority: 0.5 },
-      ...productUrls,
-      ...categoryUrls,
-    ]
+      ...storefrontPages,
+      ...productRows.map(({ slug, updatedAt }) => ({
+        url: absoluteUrl(`/products/${encodeURIComponent(slug)}`), lastModified: updatedAt,
+      })),
+      ...categoryRows.map(({ slug, updatedAt }) => ({
+        url: absoluteUrl(`/categories/${encodeURIComponent(slug)}`), lastModified: updatedAt,
+      })),
+    ];
   } catch {
-    // DB xətası — yalnız static URL-lər
-    return [
-      { url: baseUrl, lastModified: new Date(), changeFrequency: 'daily' as const, priority: 1 },
-      { url: `${baseUrl}/products`, lastModified: new Date(), changeFrequency: 'daily' as const, priority: 0.9 },
-      { url: `${baseUrl}/categories`, lastModified: new Date(), changeFrequency: 'weekly' as const, priority: 0.8 },
-    ]
+    return storefrontPages;
   }
 }

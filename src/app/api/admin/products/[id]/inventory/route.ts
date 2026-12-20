@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { handleStockAdjustment } from '@/lib/services/inventoryAdjustment';
 // src/app/api/admin/products/[id]/inventory/route.ts
 // Product Inventory Status API
 
@@ -5,16 +7,18 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth, AuthError } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { productVariants, inventoryLogs, products } from '@/lib/db/schema'
-import { eq, desc, and, gte } from 'drizzle-orm'
- 
+import { eq, desc } from 'drizzle-orm'
+import { logger } from '@/lib/logger';
+
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     await requireAuth(request, ['ADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'SUPERADMIN'])
-    
-    const { id } = params
+
+    const { id } = await params
+    if (!z.uuid().safeParse(id).success) return NextResponse.json({ error: 'Məhsul ID-si düzgün deyil' }, { status: 400 });
 
     const product = await db.query.products.findFirst({
       where: eq(products.id, id),
@@ -29,12 +33,12 @@ export async function GET(
       return NextResponse.json({ error: 'Məhsul tapılmadı' }, { status: 404 })
     }
 
-    const totalStock = product.variants?.reduce((sum: number, v: any) => sum + (v.stock || 0), 0) || 0
-    const needsRestock = totalStock < (product.minStock || 10)
+    const totalStock = product.variants?.reduce((sum, v) => sum + (v.stock || 0), 0) || 0
+    const needsRestock = totalStock < (product.minStock ?? 10)
 
-    const variants = product.variants?.map((variant: any) => {
+    const variants = product.variants?.map((variant) => {
       const stock = variant.stock || 0
-      const minStock = variant.minStock || 10
+      const minStock = variant.minStock ?? product.minStock ?? 10
       let status: 'in_stock' | 'low_stock' | 'out_of_stock'
 
       if (stock === 0) {
@@ -69,77 +73,23 @@ export async function GET(
       needsRestock,
     }
 
-    return NextResponse.json({ inventoryStatus })
+    const recentMovements = request.nextUrl.searchParams.get('history') === '1'
+      ? await db.select({
+          id: inventoryLogs.id, type: inventoryLogs.type, delta: inventoryLogs.qtyChange,
+          stock: inventoryLogs.qtyAfter, date: inventoryLogs.createdAt, unit: inventoryLogs.unit,
+        }).from(inventoryLogs).where(eq(inventoryLogs.productId, id))
+        .orderBy(desc(inventoryLogs.createdAt), desc(inventoryLogs.id)).limit(5)
+      : undefined;
+    return NextResponse.json({ inventoryStatus, recentMovements }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status })
     }
-    console.error('Product inventory GET error:', error)
+    logger.error('Product inventory GET error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }
 
-export async function POST(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
-  try {
-    await requireAuth(request, ['ADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'SUPERADMIN'])
-    
-    const { id } = params
-    const body = await request.json()
-    const { variantId, qtyChange, type, notes, costPerUnit } = body
-
-    if (!variantId || !qtyChange || !type) {
-      return NextResponse.json({ error: 'Variant ID, miqdar və növ tələb olunur' }, { status: 400 })
-    }
-
-    const variant = await db.query.productVariants.findFirst({
-      where: eq(productVariants.id, variantId),
-    })
-
-    if (!variant) {
-      return NextResponse.json({ error: 'Variant tapılmadı' }, { status: 404 })
-    }
-
-    const qtyBefore = variant.stock || 0
-    const qtyAfter = qtyBefore + qtyChange
-
-    if (qtyAfter < 0) {
-      return NextResponse.json({ error: 'Stok mənfi ola bilməz' }, { status: 400 })
-    }
-
-    // Update variant stock
-    const [updatedVariant] = await db
-      .update(productVariants)
-      .set({ stock: qtyAfter, updatedAt: new Date() })
-      .where(eq(productVariants.id, variantId))
-      .returning()
-
-    // Create inventory log
-    const session = await requireAuth(request, ['ADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'SUPERADMIN'])
-    const userId = session.user?.id
-
-    await db.insert(inventoryLogs).values({
-      productId: id,
-      variantId,
-      type,
-      qtyChange,
-      qtyBefore,
-      qtyAfter,
-      costPerUnit,
-      totalCost: costPerUnit ? (parseFloat(costPerUnit) * Math.abs(qtyChange)).toString() : null,
-      notes,
-      createdBy: userId,
-      createdAt: new Date(),
-    })
-
-    return NextResponse.json({ variant: updatedVariant })
-  } catch (error) {
-    if (error instanceof AuthError) {
-      return NextResponse.json({ error: error.message }, { status: error.status })
-    }
-    console.error('Product inventory POST error:', error)
-    return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
-  }
+export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  return handleStockAdjustment(request, { productId: (await params).id });
 }

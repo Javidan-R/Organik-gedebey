@@ -6,29 +6,43 @@
  * Mobile-first, gesture-friendly, cinematic animations
  */
  
+import { FreshTodayStoryBar } from '@/components/ui/molecules/FreshTodayStoryBar';
+import { selectFreshArrivals } from '@/lib/commerce/fresh-arrivals';
+import FreshReservations from '@/components/fresh-today/FreshReservations';
+import { BasketIdeasCatalog } from '@/components/ui/organisms/BasketIdeasCatalog';
 import {
   useMemo, useState, useCallback, useRef, useEffect, 
 } from "react";
 import {
-  motion, AnimatePresence,  useInView
-} from "framer-motion";
+  motion, AnimatePresence
+} from "@/lib/motion";
 import {
   Leaf, ShoppingBag, Heart, Share2, Bell, BellOff, X,
   Flame, Sparkles, MapPin,
   Clock, Star, Minus, Plus, Ban, ArrowRight, Check,
   Bookmark, BookmarkCheck, Eye, Zap, TimerOff, 
-  Calendar, ShieldCheck, Truck, Crown,
+  Calendar, ShieldCheck, Truck, Crown, Pause, Play,
 } from "lucide-react";
-import Image from "next/image";
+import Image from "@/components/StorefrontImage";
 import Link from "next/link";
-import { useApp, useHasHydrated } from "@/lib/store";
-import { finalPrice } from "@/lib/calc";
+import { useProgressiveStorefrontCatalog } from '@/hooks/useStorefrontCatalog';
+import type { CatalogPagination } from '@/lib/data/catalog-client';
+import type { Category } from '@/types/category';
+import { useHydrated } from '@/hooks/useHydrated';
+import { useLocalStorage } from '@/hooks/useLocalStorage';
+import { useApp } from "@/lib/store";
+import { useCatalogStoreSync } from "@/hooks/useCatalogStoreSync";
+import { CardProductImage } from "@/components/ui/molecules/CardProductImage";
+import { categoryPhoto } from "@/lib/storefront/category-photo";
+import { productOffer } from '@/lib/commerce/product-offer';
+import { finalPrice, avgRating } from "@/lib/calc";
 import {
   getFirstImageUrl,
   getProductBasePrice,
   formatCurrency,
 } from "@/utils/product";
 import type { ID, Product } from "@/types/products";
+import './fresh-story.css';
 
 /* ══════════════════════════════════════════════════════════════════
    TYPES & CONSTANTS
@@ -36,55 +50,68 @@ import type { ID, Product } from "@/types/products";
 type ViewMode = "grid" | "feed";
 type TabMode = "fresh" | "upcoming";
 
-const STORY_DURATION = 5000; // ms per story slide
+
+/* Məhsulun "təzəlik" etiketi — freshLabel varsa o, yoxdursa createdAt-dan real hesablanır */
+function freshnessLabel(product: Product): string | null {
+  const custom = product.freshLabel?.trim();
+  if (custom) return custom;
+  const t = product.createdAt ? new Date(product.createdAt).getTime() : 0;
+  if (!t) return null;
+  const hours = (Date.now() - t) / 3_600_000;
+  if (hours < 0) return 'İndicə';
+  if (hours < 24) return 'Bu gün';
+  if (hours < 48) return 'Dünən';
+  const days = Math.floor(hours / 24);
+  return days <= 7 ? `${days} gün əvvəl` : null;
+}
+
+/* Flash endirim pəncərəsi aktivdirmi? (admin-də təyin olunan start/end vaxtlara görə) */
+function flashDealActive(product: Product): boolean {
+  if (!product.flashDeal) return false;
+  const now = Date.now();
+  if (product.flashDealStart && now < new Date(product.flashDealStart).getTime()) return false;
+  if (product.flashDealEnd && now > new Date(product.flashDealEnd).getTime()) return false;
+  return true;
+}
+
+const AZ_MONTHS = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avqust', 'sentyabr', 'oktyabr', 'noyabr', 'dekabr'];
+const AZ_WEEKDAYS: Record<string, string> = {
+  Mon: 'bazar ertəsi', Tue: 'çərşənbə axşamı', Wed: 'çərşənbə',
+  Thu: 'cümə axşamı', Fri: 'cümə', Sat: 'şənbə', Sun: 'bazar',
+};
+const BAKU_DATE = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Baku', weekday: 'short', day: 'numeric', month: 'numeric',
+});
+
+function todayLabel(): string {
+  const parts = BAKU_DATE.formatToParts();
+  const day = parts.find(part => part.type === 'day')?.value;
+  const month = AZ_MONTHS[Number(parts.find(part => part.type === 'month')?.value) - 1];
+  const weekday = AZ_WEEKDAYS[parts.find(part => part.type === 'weekday')?.value ?? ''];
+  return day && month && weekday ? `${day} ${month}, ${weekday}` : 'Bu gün';
+}
 
 /* ══════════════════════════════════════════════════════════════════
    HOOKS
 ══════════════════════════════════════════════════════════════════ */
-function useLocalStorage<T>(key: string, initial: T) {
-  const [val, setVal] = useState<T>(() => {
-    if (typeof window === "undefined") return initial;
-    try {
-      const s = localStorage.getItem(key);
-      return s ? (JSON.parse(s) as T) : initial;
-    } catch {
-      return initial;
-    }
-  });
-  useEffect(() => {
-    try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
-  }, [key, val]);
-  return [val, setVal] as const;
-}
-
-
 /* ══════════════════════════════════════════════════════════════════
    STORY PROGRESS BAR
 ══════════════════════════════════════════════════════════════════ */
-function StoryProgressBars({
-  total,
-  current,
-  progress,
-}: {
+function StoryProgressBars({ total, current, paused, onAdvance }: {
   total: number;
   current: number;
-  progress: number;
+  paused: boolean;
+  onAdvance: () => void;
 }) {
   return (
-    <div className="flex gap-1 w-full px-3">
-      {Array.from({ length: total }).map((_, i) => (
-        <div
-          key={i}
-          className="flex-1 h-[2.5px] rounded-full bg-white/30 overflow-hidden"
-        >
-          <motion.div
-            className="h-full bg-white rounded-full origin-left"
-            initial={{ scaleX: 0 }}
-            animate={{
-              scaleX: i < current ? 1 : i === current ? progress / 100 : 0,
-            }}
-            transition={{ ease: "linear", duration: 0 }}
-          />
+    <div className="flex w-full gap-1 px-3" aria-hidden="true">
+      {Array.from({ length: total }).map((_, index) => (
+        <div key={index} className="h-[3px] flex-1 overflow-hidden rounded-full bg-white/35">
+          {index <= current && (
+            <span className={index === current ? "fresh-story-progress-active" : "block h-full bg-white"}
+              style={index === current ? { animationPlayState: paused ? "paused" : "running" } : undefined}
+              onAnimationEnd={index === current ? onAdvance : undefined} />
+          )}
         </div>
       ))}
     </div>
@@ -97,69 +124,57 @@ function StoryProgressBars({
 function StoryViewer({
   products,
   startIndex,
-  open,
   onClose,
+  onView,
 }: {
   products: Product[];
   startIndex: number;
-  open: boolean;
   onClose: () => void;
+  onView: (id: string) => void;
 }) {
-  const addToCart = useApp((s) => s.addToCart);
+  const addToCart = useApp(state => state.addToCart);
+  const setProducts = useApp(state => state.upsertProducts);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  const lastSwipe = useRef(0);
   const [current, setCurrent] = useState(startIndex);
-  const [progress, setProgress] = useState(0);
-  const [paused, setPaused] = useState(false);
-  const [swipedUp, setSwipedUp] = useState(false);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [paused, setPaused] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const [hidden, setHidden] = useState(() => document.hidden);
+  const [cartNotice, setCartNotice] = useState<{ id: string; text: string } | null>(null);
   const product = products[current];
-
-  const clearTimer = () => {
-    if (intervalRef.current) clearInterval(intervalRef.current);
-  };
-
-  const startTimer = useCallback(() => {
-    clearTimer();
-    setProgress(0);
-    if (paused) return;
-    const start = Date.now();
-    intervalRef.current = setInterval(() => {
-      const elapsed = Date.now() - start;
-      const p = Math.min((elapsed / STORY_DURATION) * 100, 100);
-      setProgress(p);
-      if (p >= 100) {
-        clearTimer();
-        setCurrent((c) => {
-          if (c < products.length - 1) return c + 1;
-          onClose();
-          return c;
-        });
-      }
-    }, 50);
-  }, [paused, products.length, onClose]);
+  const productId = product?.id;
+  useEffect(() => {
+    if (productId) onView(productId);
+  }, [productId, onView]);
 
   useEffect(() => {
-    if (open) { setCurrent(startIndex); setProgress(0); }
-  }, [open, startIndex]);
-
-  useEffect(() => {
-    if (open) startTimer();
-    return clearTimer;
-  }, [open, current, paused, startTimer]);
+    const node = dialog.current;
+    if (!node) return;
+    const previousOverflow = document.body.style.overflow;
+    node.showModal();
+    document.body.style.overflow = 'hidden';
+    const onVisibility = () => setHidden(document.hidden);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      node.close();
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
 
   const goNext = () => {
-    if (current < products.length - 1) setCurrent((c) => c + 1);
+    if (current < products.length - 1) setCurrent(current + 1);
     else onClose();
   };
   const goPrev = () => {
-    if (current > 0) setCurrent((c) => c - 1);
+    if (current > 0) setCurrent(current - 1);
   };
 
-  if (!product || !open) return null;
+  if (!product) return null;
 
-  const basePrice = getProductBasePrice(product);
-  const price = finalPrice(basePrice, product.discountType, product.discountValue);
-  const discount = basePrice > 0 ? Math.round((1 - price / basePrice) * 100) : 0;
-  const stock = product.variants?.[0]?.stock ?? 0;
+  const offer = productOffer(product);
+  const { basePrice, price, discountPercent: discount, stock } = offer;
+  const added = cartNotice?.id === product.id && cartNotice.text === 'Əlavə edildi!';
 
   const handleShare = async () => {
     const text = `🌿 *${product.name}*\n\n💰 ${formatCurrency(price)}\n\n🛒 Sifarişlər üçün WhatsApp:\nhttps://wa.me/994773676021`;
@@ -170,33 +185,51 @@ function StoryViewer({
   };
 
   return (
-    <AnimatePresence>
-      <motion.div
-        key="story-viewer"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        className="fixed inset-0 z-[90] bg-black"
-      >
+    <dialog ref={dialog} className="fresh-story-viewer" aria-label="Bu gün gələnlər hekayələri"
+      onCancel={event => { event.preventDefault(); onClose(); }}
+      onKeyDown={event => {
+        if (event.key === 'ArrowLeft') { event.preventDefault(); goPrev(); }
+        if (event.key === 'ArrowRight') { event.preventDefault(); goNext(); }
+      }}
+      onTouchStart={event => {
+        const point = event.touches[0];
+        touch.current = point ? { x: point.clientX, y: point.clientY } : null;
+      }}
+      onTouchCancel={() => { touch.current = null; }}
+      onTouchEnd={event => {
+        const start = touch.current;
+        const end = event.changedTouches[0];
+        touch.current = null;
+        if (!start || !end) return;
+        const dx = end.clientX - start.x;
+        const dy = end.clientY - start.y;
+        if (Math.abs(dx) < 40 || Math.abs(dx) <= Math.abs(dy) * 1.25) return;
+        lastSwipe.current = Date.now();
+        if (dx < 0) goNext();
+        else goPrev();
+      }}>
         {/* Background Image */}
         <div className="absolute inset-0">
           <Image
+            key={product.id}
             src={getFirstImageUrl(product)}
             alt={product.name}
             fill
-            className="object-cover"
-            priority
+            sizes="(max-width: 639px) 100vw, 450px"
+            className="fresh-story-photo object-cover"
+            loading="eager"
           />
           {/* Gradient overlays */}
           <div className="absolute inset-0 bg-gradient-to-b from-black/70 via-transparent to-black/80" />
         </div>
 
         {/* TOP BAR */}
-        <div className="absolute top-0 left-0 right-0 z-20 pt-safe-top pt-4 space-y-2">
+        <div className="fresh-story-top absolute inset-x-0 top-0 z-20 space-y-2">
           <StoryProgressBars
             total={products.length}
             current={current}
-            progress={progress}
+            paused={paused || hidden}
+            onAdvance={goNext}
           />
           <div className="flex items-center justify-between px-4">
             <div className="flex items-center gap-2">
@@ -204,31 +237,18 @@ function StoryViewer({
                 <Leaf className="w-4 h-4 text-[#051F0A]" />
               </div>
               <div>
-                <p className="text-white text-xs font-bold leading-none">Organik Gədəbəy</p>
+                <p className="text-white text-xs font-bold leading-none">Yaylaq</p>
                 <p className="text-white/60 text-[10px]">Bu gün gəldi · {current + 1}/{products.length}</p>
               </div>
             </div>
             <div className="flex items-center gap-3">
-              <button
-                onTouchStart={() => setPaused(true)}
-                onTouchEnd={() => setPaused(false)}
-                onMouseDown={() => setPaused(true)}
-                onMouseUp={() => setPaused(false)}
-                className="p-1.5"
-              >
-                <div className={`w-4 h-4 flex gap-0.5 items-center ${paused ? "opacity-100" : "opacity-60"}`}>
-                  {paused ? (
-                    <div className="w-3 h-3 border-l-2 border-r-2 border-white" />
-                  ) : (
-                    <>
-                      <div className="w-1 h-4 bg-white rounded-full" />
-                      <div className="w-1 h-4 bg-white rounded-full" />
-                    </>
-                  )}
-                </div>
+              <button type="button" onClick={() => setPaused(value => !value)} aria-label={paused ? "Hekayəni davam etdir" : "Hekayəni dayandır"}
+                className="grid size-11 place-items-center rounded-full bg-black/45 text-white">
+                {paused ? <Play size={18} aria-hidden="true" /> : <Pause size={18} aria-hidden="true" />}
               </button>
-              <button onClick={onClose} className="p-1">
-                <X className="w-5 h-5 text-white/80" />
+              <button type="button" autoFocus onClick={onClose} aria-label="Hekayəni bağla"
+                className="grid size-11 place-items-center rounded-full bg-black/45 text-white">
+                <X size={21} aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -236,12 +256,14 @@ function StoryViewer({
 
         {/* TAP ZONES */}
         <button
-          onClick={goPrev}
-          className="absolute left-0 top-0 bottom-0 w-1/3 z-10"
+          type="button" aria-label="Əvvəlki hekayə"
+          onClick={() => { if (Date.now() - lastSwipe.current > 350) goPrev(); }}
+          className="absolute left-0 top-20 bottom-40 z-10 w-1/3"
         />
         <button
-          onClick={goNext}
-          className="absolute right-0 top-0 bottom-0 w-2/3 z-10"
+          type="button" aria-label="Növbəti hekayə"
+          onClick={() => { if (Date.now() - lastSwipe.current > 350) goNext(); }}
+          className="absolute right-0 top-20 bottom-40 z-10 w-2/3"
         />
 
         {/* BOTTOM PRODUCT INFO */}
@@ -249,10 +271,10 @@ function StoryViewer({
           initial={{ y: 20, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           key={product.id}
-          className="absolute bottom-0 left-0 right-0 z-20 p-5 pb-safe-bottom"
+          className="fresh-story-bottom absolute inset-x-0 bottom-0 z-20 p-4"
         >
           {/* Glassmorphism card */}
-          <div className="bg-white/10 backdrop-blur-2xl rounded-3xl p-4 border border-white/20 space-y-3">
+          <div className="space-y-3 rounded-3xl border border-white/20 bg-[#182a20]/95 p-4">
             {/* Tags */}
             <div className="flex items-center gap-2">
               {discount > 0 && (
@@ -301,16 +323,16 @@ function StoryViewer({
               <motion.button
                 whileTap={{ scale: 0.95 }}
                 onClick={() => {
-                  addToCart(product.id, product.variants?.[0]?.id, 1);
-                  setSwipedUp(true);
-                  setTimeout(() => setSwipedUp(false), 1500);
+                  setProducts([product]);
+                  const quantity = addToCart(product.id, offer.variant?.id, 1);
+                  setCartNotice({ id: product.id, text: quantity ? 'Əlavə edildi!' : 'Stok və ya səbət limiti dolub.' });
                 }}
-                disabled={stock <= 0}
-                className="flex-1 flex items-center justify-center gap-2 bg-[#B5E935] text-[#051F0A]
+                disabled={!offer.available}
+                className="flex-1 flex items-center justify-center gap-2 storefront-accent-button
                   font-black text-sm rounded-2xl py-3.5 shadow-xl active:scale-95 transition-all
                   disabled:opacity-40 disabled:cursor-not-allowed"
               >
-                {swipedUp ? (
+                {added ? (
                   <><Check className="w-4 h-4" /> Əlavə edildi!</>
                 ) : stock <= 0 ? (
                   <><Ban className="w-4 h-4" /> Bitib</>
@@ -328,6 +350,8 @@ function StoryViewer({
               </motion.button>
             </div>
 
+            <p role="status" className="sr-only">{cartNotice?.id === product.id ? cartNotice.text : ""}</p>
+
             {/* WhatsApp quick order */}
             <a
               href={`https://wa.me/994773676021?text=${encodeURIComponent(`Salam! ${product.name} sifariş etmək istəyirəm 🌿`)}`}
@@ -344,77 +368,7 @@ function StoryViewer({
             </a>
           </div>
         </motion.div>
-      </motion.div>
-    </AnimatePresence>
-  );
-}
-
-/* ══════════════════════════════════════════════════════════════════
-   STORY BUBBLE
-══════════════════════════════════════════════════════════════════ */
-function StoryBubble({
-  product,
-  index,
-  seen,
-  onClick,
-}: {
-  product: Product | null;
-  index: number;
-  seen: boolean;
-  onClick: () => void;
-}) {
-  const isAll = product === null;
-  const stock = product?.variants?.[0]?.stock ?? 999;
-  const isHot = !isAll && stock > 0 && stock <= 3;
-
-  const ringClass = seen
-    ? "bg-slate-300"
-    : isHot
-    ? "bg-gradient-to-tr from-red-400 via-orange-400 to-yellow-500"
-    : isAll
-    ? "bg-gradient-to-tr from-[#B5E935] via-emerald-400 to-teal-500"
-    : "bg-gradient-to-tr from-[#B5E935] via-lime-400 to-emerald-500";
-
-  return (
-    <motion.button
-      whileTap={{ scale: 0.92 }}
-      onClick={onClick}
-      className="flex flex-col items-center gap-1.5 shrink-0 snap-start"
-    >
-      <div className={`relative p-[2.5px] rounded-full ${ringClass}`}>
-        <div className="p-[2.5px] rounded-full bg-white">
-          <div className="relative w-[62px] h-[62px] rounded-full overflow-hidden bg-emerald-50">
-            {isAll ? (
-              <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#B5E935] to-emerald-500">
-                <Sparkles className="w-7 h-7 text-[#051F0A]" />
-              </div>
-            ) : (
-              <Image
-                src={getFirstImageUrl(product!)}
-                alt={product!.name}
-                fill
-                className="object-cover"
-              />
-            )}
-          </div>
-        </div>
-        {isHot && (
-          <div className="absolute -top-0.5 -right-0.5 w-5 h-5 bg-red-500 rounded-full
-            flex items-center justify-center shadow-lg">
-            <Flame className="w-2.5 h-2.5 text-white" />
-          </div>
-        )}
-        {seen && !isAll && (
-          <div className="absolute -top-0.5 -right-0.5 w-5 h-5 bg-slate-400 rounded-full
-            flex items-center justify-center">
-            <Eye className="w-2.5 h-2.5 text-white" />
-          </div>
-        )}
-      </div>
-      <span className="text-[10px] font-semibold text-slate-600 text-center max-w-[70px] line-clamp-1">
-        {isAll ? "Hamısı" : product!.name}
-      </span>
-    </motion.button>
+    </dialog>
   );
 }
 
@@ -426,6 +380,7 @@ function GridCard({
   saved,
   onSave,
   onQuickView,
+  onStory,
   onShare,
   index,
 }: {
@@ -433,58 +388,54 @@ function GridCard({
   saved: boolean;
   onSave: () => void;
   onQuickView: () => void;
+  onStory: () => void;
   onShare: () => void;
   index: number;
 }) {
   const addToCart = useApp((s) => s.addToCart);
-  const cardRef = useRef<HTMLDivElement>(null);
-  const inView = useInView(cardRef, { once: true, margin: "-30px" });
   const [added, setAdded] = useState(false);
 
-  const basePrice = getProductBasePrice(product);
-  const price = finalPrice(basePrice, product.discountType, product.discountValue);
-  const discount = basePrice > 0 ? Math.round((1 - price / basePrice) * 100) : 0;
-  // Use product.stock if available (from server-side fetch with variants)
-  // Otherwise calculate from all variants
-  const stock = (product.stock !== undefined && product.stock !== null) 
-    ? product.stock 
-    : (product.variants?.reduce((sum: number, v: any) => sum + (v.stock || 0), 0) ?? 0);
-  const isOut = stock <= 0;
+  const offer = productOffer(product);
+  const { basePrice, price, stock, discountPercent: discount } = offer;
+  const isOut = !offer.available;
   const isLow = stock > 0 && stock <= 5;
+  const rating = avgRating(product);
+  const fresh = freshnessLabel(product);
 
   const handleAdd = () => {
     if (isOut) return;
-    addToCart(product.id, product.variants?.[0]?.id, 1);
+    if (!addToCart(product.id, offer.variant?.id, 1)) return;
     setAdded(true);
     setTimeout(() => setAdded(false), 1800);
   };
 
   return (
     <motion.div
-      ref={cardRef}
-      initial={{ opacity: 0, y: 30, scale: 0.96 }}
-      animate={inView ? { opacity: 1, y: 0, scale: 1 } : {}}
-      transition={{
-        delay: (index % 6) * 0.06,
-        duration: 0.45,
-        ease: [0.22, 1, 0.36, 1],
-      }}
-      className="group bg-white rounded-2xl overflow-hidden
+      initial={{ y: 8 }}
+      whileInView={{ y: 0 }}
+      viewport={{ once: true, margin: "40px" }}
+      transition={{ duration: 0.45, delay: Math.min(index * 0.05, 0.4), ease: [0.22, 1, 0.36, 1] }}
+      className="card-product group bg-white rounded-2xl overflow-hidden
         shadow-[0_2px_16px_rgba(0,0,0,0.06)] hover:shadow-[0_8px_32px_rgba(0,0,0,0.12)]
         transition-shadow duration-500 border border-slate-100/80"
     >
-      {/* Image */}
+      {/* Image — toxunuş + klaviatura ilə əlçatandır (quick view) */}
       <div
-        className="relative aspect-[3/4] overflow-hidden bg-slate-100 cursor-pointer"
+        className="card-product-media relative aspect-[3/4] overflow-hidden bg-slate-100 cursor-pointer"
         onClick={onQuickView}
+        role="button"
+        tabIndex={0}
+        aria-label={`${product.name} — sürətli baxış`}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onQuickView();
+          }
+        }}
       >
-        <Image
-          src={getFirstImageUrl(product)}
-          alt={product.name}
-          fill
-          className="object-cover group-hover:scale-[1.04] transition-transform duration-700 ease-out"
-          sizes="(max-width: 640px) 50vw, 33vw"
-        />
+        <CardProductImage src={getFirstImageUrl(product)} alt={product.name}
+          fallback={categoryPhoto({ name: product.name, slug: product.category?.slug })}
+          sizes="(max-width: 640px) 48vw, 320px" />
 
         {/* Gradient overlay */}
         <div className="absolute inset-0 bg-gradient-to-t from-black/30 via-transparent to-transparent
@@ -495,13 +446,20 @@ function GridCard({
           <div className="flex items-center gap-1 bg-white/95 backdrop-blur rounded-full
             px-2 py-[3px] text-[9px] font-black text-emerald-700 shadow-sm">
             <Leaf className="w-2.5 h-2.5 text-emerald-500" />
-            TƏZƏ
+            {fresh ? fresh.toUpperCase() : 'TƏZƏ'}
           </div>
           {discount > 0 && (
             <div className="flex items-center gap-1 bg-red-500 rounded-full
               px-2 py-[3px] text-[9px] font-black text-white shadow-sm">
               <Zap className="w-2.5 h-2.5" />
               -{discount}%
+            </div>
+          )}
+          {flashDealActive(product) && (
+            <div className="flex items-center gap-1 bg-gradient-to-r from-orange-500 to-red-500 rounded-full
+              px-2 py-[3px] text-[9px] font-black text-white shadow-sm">
+              <Flame className="w-2.5 h-2.5" />
+              FLASH
             </div>
           )}
         </div>
@@ -538,17 +496,27 @@ function GridCard({
       </div>
 
       {/* Info */}
-      <div className="p-3 space-y-2">
+      <div className="space-y-2 p-3">
+        <button type="button" onClick={onStory} aria-haspopup="dialog" aria-label={`${product.name} hekayəsini aç`}
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[#edf2df] px-3 text-xs font-bold text-[#20392c] motion-safe:transition-transform motion-safe:active:scale-95">
+          <Play size={14} fill="currentColor" aria-hidden="true" /> Hekayə
+        </button>
         <div className="flex items-center justify-between">
           <span className="text-[9px] font-bold text-emerald-600 bg-emerald-50
             px-2 py-0.5 rounded-full">
             {product.originRegion || "Gədəbəy"}
           </span>
-          <div className="flex gap-0.5">
-            {[1,2,3,4,5].map((s) => (
-              <Star key={s} className={`w-2.5 h-2.5 ${s<=4?"fill-amber-400 text-amber-400":"text-slate-200"}`} />
-            ))}
-          </div>
+          {rating > 0 && (
+            <div className="flex items-center gap-0.5" aria-label={`Reytinq ${rating.toFixed(1)} / 5`}>
+              {[1, 2, 3, 4, 5].map((s) => (
+                <Star
+                  key={s}
+                  className={`w-2.5 h-2.5 ${s <= Math.round(rating) ? "fill-amber-400 text-amber-400" : "text-slate-200"}`}
+                />
+              ))}
+              <span className="ml-0.5 text-[9px] font-bold text-slate-500">{rating.toFixed(1)}</span>
+            </div>
+          )}
         </div>
 
         <h3 className="text-sm font-black text-slate-900 line-clamp-2 leading-tight">
@@ -578,7 +546,7 @@ function GridCard({
                 ? "bg-slate-100 text-slate-400 cursor-not-allowed"
                 : added
                 ? "bg-emerald-500 text-white"
-                : "bg-[#051F0A] text-[#B5E935] hover:bg-[#0A2714] active:scale-95"
+                : "storefront-buy-button"
               }`}
           >
             {added ? (
@@ -620,41 +588,35 @@ function FeedCard({
   index: number;
 }) {
   const addToCart = useApp((s) => s.addToCart);
-  const cardRef = useRef<HTMLDivElement>(null);
-  const inView = useInView(cardRef, { once: true, margin: "-40px" });
   const [qty, setQty] = useState(1);
   const [added, setAdded] = useState(false);
 
-  const basePrice = getProductBasePrice(product);
-  const price = finalPrice(basePrice, product.discountType, product.discountValue);
-  const discount = basePrice > 0 ? Math.round((1 - price / basePrice) * 100) : 0;
-  const stock = product.variants?.[0]?.stock ?? 0;
-  const isOut = stock <= 0;
+  const offer = productOffer(product);
+  const { basePrice, price, stock, discountPercent: discount } = offer;
+  const isOut = !offer.available;
+  const fresh = freshnessLabel(product);
 
   const handleAdd = () => {
     if (isOut) return;
-    addToCart(product.id, product.variants?.[0]?.id, qty);
+    if (!addToCart(product.id, offer.variant?.id, qty)) return;
     setAdded(true);
     setTimeout(() => setAdded(false), 2000);
   };
 
   return (
     <motion.div
-      ref={cardRef}
-      initial={{ opacity: 0, y: 40 }}
-      animate={inView ? { opacity: 1, y: 0 } : {}}
-      transition={{ delay: index * 0.08, duration: 0.5, ease: [0.22,1,0.36,1] }}
-      className="bg-white rounded-3xl overflow-hidden
+      initial={{ y: 8 }}
+      whileInView={{ y: 0 }}
+      viewport={{ once: true, margin: "40px" }}
+      transition={{ duration: 0.5, delay: Math.min(index * 0.06, 0.4), ease: [0.22, 1, 0.36, 1] }}
+      className="card-product bg-white rounded-3xl overflow-hidden
         shadow-[0_4px_24px_rgba(0,0,0,0.08)] border border-slate-100"
     >
       {/* Image */}
-      <div className="relative aspect-[4/3] overflow-hidden bg-slate-100">
-        <Image
-          src={getFirstImageUrl(product)}
-          alt={product.name}
-          fill
-          className="object-cover"
-        />
+      <div className="card-product-media relative aspect-[4/3] overflow-hidden bg-slate-100">
+        <CardProductImage src={getFirstImageUrl(product)} alt={product.name}
+          fallback={categoryPhoto({ name: product.name, slug: product.category?.slug })}
+          sizes="(max-width: 767px) calc(100vw - 32px), 640px" />
         <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
 
         {/* Top badges */}
@@ -662,13 +624,20 @@ function FeedCard({
           <div className="flex items-center gap-1.5 bg-[#B5E935] text-[#051F0A]
             rounded-full px-3 py-1 text-[10px] font-black shadow-lg">
             <Leaf className="w-3 h-3" />
-            BU GÜN GƏLDİ
+            {fresh ? fresh.toUpperCase() : 'BU GÜN GƏLDİ'}
           </div>
           {discount > 0 && (
             <div className="flex items-center gap-1 bg-red-500 text-white
               rounded-full px-2.5 py-1 text-[10px] font-black shadow-lg">
               <Flame className="w-2.5 h-2.5" />
               -{discount}%
+            </div>
+          )}
+          {flashDealActive(product) && (
+            <div className="flex items-center gap-1 bg-gradient-to-r from-orange-500 to-red-500 text-white
+              rounded-full px-2.5 py-1 text-[10px] font-black shadow-lg">
+              <Zap className="w-2.5 h-2.5" />
+              FLASH
             </div>
           )}
         </div>
@@ -759,7 +728,7 @@ function FeedCard({
                 ? "bg-slate-100 text-slate-400 cursor-not-allowed"
                 : added
                 ? "bg-emerald-500 text-white shadow-lg shadow-emerald-200"
-                : "bg-[#051F0A] text-[#B5E935] shadow-xl hover:shadow-2xl active:scale-95"
+                : "storefront-buy-button"
               }`}
           >
             {added ? (
@@ -794,89 +763,6 @@ function FeedCard({
 /* ══════════════════════════════════════════════════════════════════
    UPCOMING PRODUCT CARD (pre-save / notify)
 ══════════════════════════════════════════════════════════════════ */
-function UpcomingCard({
-  product,
-  notified,
-  onNotify,
-  index,
-}: {
-  product: Product;
-  notified: boolean;
-  onNotify: () => void;
-  index: number;
-}) {
-  const cardRef = useRef<HTMLDivElement>(null);
-  const inView = useInView(cardRef, { once: true, margin: "-30px" });
-
-  const basePrice = getProductBasePrice(product);
-
-  return (
-    <motion.div
-      ref={cardRef}
-      initial={{ opacity: 0, y: 24 }}
-      animate={inView ? { opacity: 1, y: 0 } : {}}
-      transition={{ delay: index * 0.07, duration: 0.45 }}
-      className="relative bg-white rounded-2xl overflow-hidden
-        border border-dashed border-slate-200 shadow-sm"
-    >
-      {/* Blurred image */}
-      <div className="relative aspect-[3/4] overflow-hidden bg-slate-100">
-        <Image
-          src={getFirstImageUrl(product)}
-          alt={product.name}
-          fill
-          className="object-cover blur-[3px] scale-105 brightness-75"
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-slate-900/80 to-slate-600/40" />
-
-        {/* Coming soon badge */}
-        <div className="absolute top-3 left-3">
-          <div className="flex items-center gap-1 bg-amber-400 text-amber-900
-            rounded-full px-2.5 py-1 text-[9px] font-black shadow-lg">
-            <Clock className="w-2.5 h-2.5" />
-            GƏLƏCƏK
-          </div>
-        </div>
-
-        {/* Center lock icon */}
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">
-          <div className="w-12 h-12 bg-white/20 backdrop-blur-sm rounded-2xl
-            flex items-center justify-center border border-white/30">
-            <Calendar className="w-6 h-6 text-white" />
-          </div>
-          <span className="text-white/70 text-xs font-bold">Tezliklə</span>
-        </div>
-      </div>
-
-      {/* Info */}
-      <div className="p-3 space-y-2">
-        <h3 className="text-sm font-black text-slate-700 line-clamp-2 leading-tight">
-          {product.name}
-        </h3>
-        <p className="text-xs text-slate-400">
-          Gözlənilən qiymət: <span className="font-bold text-slate-600">{formatCurrency(basePrice)}</span>
-        </p>
-        <motion.button
-          whileTap={{ scale: 0.95 }}
-          onClick={onNotify}
-          className={`w-full flex items-center justify-center gap-2 rounded-xl py-2.5
-            text-[11px] font-black transition-all duration-300
-            ${notified
-              ? "bg-amber-100 text-amber-700 border border-amber-200"
-              : "bg-slate-900 text-amber-400 hover:bg-slate-800"
-            }`}
-        >
-          {notified ? (
-            <><BellOff className="w-3.5 h-3.5" /> Bildiriş aktiv</>
-          ) : (
-            <><Bell className="w-3.5 h-3.5" /> Xəbər ver</>
-          )}
-        </motion.button>
-      </div>
-    </motion.div>
-  );
-}
-
 /* ══════════════════════════════════════════════════════════════════
    QUICK VIEW BOTTOM SHEET
 ══════════════════════════════════════════════════════════════════ */
@@ -903,7 +789,7 @@ function QuickViewSheet({
 
   const handleAdd = () => {
     if (isOut) return;
-    addToCart(product.id, product.variants?.[0]?.id, qty);
+    if (!addToCart(product.id, product.variants?.[0]?.id, qty)) return;
     setAdded(true);
     setTimeout(() => { setAdded(false); onClose(); }, 1500);
   };
@@ -1117,7 +1003,7 @@ function SavedDrawer({
                   return (
                     <Link
                       key={p.id}
-                      href={`/product/${p.slug || p.id}`}
+                      href={`/products/${encodeURIComponent(p.slug || p.id)}`}
                       className="flex items-center gap-3 p-3 rounded-2xl bg-slate-50
                         hover:bg-emerald-50 transition group"
                     >
@@ -1152,20 +1038,22 @@ function SavedDrawer({
    MAIN PAGE
 ══════════════════════════════════════════════════════════════════ */
 export default function FreshTodayPage() {
-  const hasHydrated = useHasHydrated();
-  const products = useApp((s) => s.products);
-  const categories = useApp((s) => s.categories);
+  const hydrated = useHydrated();
+  const { data: catalog, isFetching: catalogFetching, isError: catalogFailed, refetch: refetchCatalog } = useProgressiveStorefrontCatalog<{ products: Product[]; categories: Category[]; pagination?: CatalogPagination }>({ products: [], categories: [] });
+  const products = catalog?.products ?? [];
+  const categories = catalog?.categories ?? [];
+  useCatalogStoreSync('fresh-today', catalog?.products, { mode: 'upsert' });
 
   const [savedIds, setSavedIds] = useLocalStorage<ID[]>("ft-saved", []);
-  const [notifiedIds, setNotifiedIds] = useLocalStorage<ID[]>("ft-notified", []);
   const [seenStoryIds, setSeenStoryIds] = useLocalStorage<ID[]>("ft-seen", []);
 
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
   const [activeTab, setActiveTab] = useState<TabMode>("fresh");
   const [activeFilter, setActiveFilter] = useState<string>("all");
+  const [visibleWindow, setVisibleWindow] = useState({ category: 'all', count: 16 });
+  const visibleCount = visibleWindow.category === activeFilter ? visibleWindow.count : 16;
 
-  const [storyViewerOpen, setStoryViewerOpen] = useState(false);
-  const [storyStartIndex, setStoryStartIndex] = useState(0);
+  const [storySession, setStorySession] = useState<{ products: Product[]; index: number } | null>(null);
 
   const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
   const [showSaved, setShowSaved] = useState(false);
@@ -1178,23 +1066,15 @@ export default function FreshTodayPage() {
   }, []);
 
   /* Fresh products */
-  const freshProducts = useMemo(() => {
-    if (!products) return [];
-    const now = Date.now();
-    const twoDaysAgo = now - 48 * 60 * 60 * 1000;
-    return products
-      .filter((p) => {
-        if (p.archived) return false;
-        const isNew = p.isNewArrival || p.statusTags?.includes("newArrival");
-        const createdAt = p.createdAt ? new Date(p.createdAt).getTime() : 0;
-        return isNew || createdAt > twoDaysAgo;
-      })
-      .sort((a, b) => {
-        const aT = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-        const bT = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-        return bT - aT;
-      });
-  }, [products]);
+  const freshProducts = useMemo(() => selectFreshArrivals(products, Date.now()), [products]);
+  const arrivalsPreview = useMemo(() => freshProducts.slice(0, 8).map(product => {
+    const offer = productOffer(product);
+    return {
+      id: product.id, productName: product.name, imageSrc: getFirstImageUrl(product),
+      region: product.originRegion ?? undefined, viewed: seenStoryIds.includes(product.id),
+      pricePerUnit: offer.price > 0 ? formatCurrency(offer.price) : undefined,
+    };
+  }), [freshProducts, seenStoryIds]);
 
   /* Upcoming products */
   const upcomingProducts = useMemo(() => {
@@ -1227,18 +1107,10 @@ export default function FreshTodayPage() {
     });
   }, [setSavedIds, showToast]);
 
-  const handleNotify = useCallback((id: ID) => {
-    setNotifiedIds((prev) => {
-      const has = prev.includes(id);
-      showToast(has ? "Bildiriş ləğv edildi" : "Bildiriş quruldu! 🔔");
-      return has ? prev.filter((x) => x !== id) : [...prev, id];
-    });
-  }, [setNotifiedIds, showToast]);
-
   const handleShare = useCallback(async (product: Product) => {
     const basePrice = getProductBasePrice(product);
     const price = finalPrice(basePrice, product.discountType, product.discountValue);
-    const text = `🌿 *${product.name}*\n💰 ${formatCurrency(price)}\n\n📍 Organik Gədəbəy — Təzə kənd məhsulları\n\n🛒 Sifariş: ${window.location.origin}/product/${product.slug || product.id}`;
+    const text = `🌿 *${product.name}*\n💰 ${formatCurrency(price)}\n\n📍 Yaylaq — Təzə kənd məhsulları\n\n🛒 Sifariş: ${window.location.origin}/products/${product.slug || product.id}`;
     const waUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
     try {
       if (navigator.share) await navigator.share({ title: product.name, text, url: window.location.href });
@@ -1247,74 +1119,55 @@ export default function FreshTodayPage() {
     showToast("Paylaşma linki kopyalandı!");
   }, [showToast]);
 
+  const markStorySeen = useCallback((id: string) => {
+    setSeenStoryIds(previous => previous.includes(id) ? previous : [...previous, id]);
+  }, [setSeenStoryIds]);
+
   const openStory = (index: number) => {
-    setStoryStartIndex(index);
-    setStoryViewerOpen(true);
-    // Mark as seen
-    const p = freshProducts[index];
-    if (p && !seenStoryIds.includes(p.id)) {
-      setSeenStoryIds((prev) => [...prev, p.id]);
-    }
+    if (!freshProducts[index]) return;
+    setStorySession({ products: freshProducts, index });
   };
 
-  /* Loading state */
-  if (!hasHydrated) {
-    return (
-      <div className="min-h-screen bg-[#FDFBF4] flex flex-col items-center justify-center gap-4">
-        <motion.div
-          animate={{ rotate: 360, scale: [1, 1.1, 1] }}
-          transition={{ rotate: { repeat: Infinity, duration: 1.2, ease: "linear" }, scale: { repeat: Infinity, duration: 2 } }}
-        >
-          <Leaf className="w-10 h-10 text-emerald-500" />
-        </motion.div>
-        <motion.p
-          animate={{ opacity: [0.5, 1, 0.5] }}
-          transition={{ repeat: Infinity, duration: 1.5 }}
-          className="text-sm font-bold text-slate-500"
-        >
-          Təzə məhsullar yüklənir...
-        </motion.p>
-      </div>
-    );
-  }
-
   return (
-    <div className="min-h-screen bg-[#FDFBF4] font-sans">
+    <div className="min-h-screen bg-store-canvas">
      
       {/* ── HEADER ── */}
-      <div className="sticky top-0 z-40 bg-[#FDFBF4]/90 backdrop-blur-xl
-        border-b border-slate-200/60">
+      <div className="rounded-ui-lg border border-ui-line bg-ui-surface">
 
-        {/* Top bar */}
-        <div className="flex items-center justify-between px-4 pt-4 pb-3">
-          <div className="flex items-center gap-3">
-            <div className="relative">
-              <div className="w-10 h-10 rounded-2xl bg-[#051F0A] flex items-center justify-center">
-                <Leaf className="w-5 h-5 text-[#B5E935]" />
+        {/* Luxury masthead */}
+        <div className="px-4 pt-5 pb-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="relative flex h-2 w-2">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                </span>
+                <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-emerald-700">
+                  {hydrated ? todayLabel() : "Bu gün"}
+                </p>
               </div>
-              {/* Live dot */}
-              <span className="absolute -top-0.5 -right-0.5 w-3 h-3 bg-red-500 rounded-full
-                border-2 border-[#FDFBF4]">
-                <span className="absolute inset-0 bg-red-500 rounded-full animate-ping opacity-75" />
-              </span>
-            </div>
-            <div>
-              <h1 className="text-base font-black text-slate-900 leading-tight">
-                Bu Gün Gələnlər
+              <h1 className="mt-1.5 text-[26px] font-black leading-none tracking-tight text-slate-900">
+                Bu Gün{' '}
+                <span className="bg-gradient-to-r from-emerald-700 via-emerald-600 to-lime-500 bg-clip-text text-transparent">
+                  Gələnlər
+                </span>
               </h1>
-              <p className="text-[10px] text-emerald-600 font-bold">
-                {freshProducts.length} təzə · {upcomingProducts.length} gözlənilir
+              <p className="mt-1.5 text-[11px] font-medium text-slate-500">
+                <span className="font-bold text-emerald-700">{freshProducts.length}</span> təzə seçim
+                <span className="mx-1.5 text-slate-300">·</span>
+                <span className="font-bold text-amber-600">{upcomingProducts.length}</span> gözlənilir
               </p>
             </div>
-          </div>
 
-          <div className="flex items-center gap-2">
-            {/* View toggle */}
-            <button
-              onClick={() => setViewMode(viewMode === "grid" ? "feed" : "grid")}
-              className="w-9 h-9 rounded-xl bg-white border border-slate-200
-                flex items-center justify-center shadow-sm active:scale-95 transition-all"
-            >
+            <div className="flex shrink-0 items-center gap-2">
+              {/* View toggle */}
+              <button
+                onClick={() => setViewMode(viewMode === "grid" ? "feed" : "grid")}
+                aria-label={viewMode === "grid" ? "Lent görünüşünə keç" : "Şəbəkə görünüşünə keç"}
+                className="w-9 h-9 rounded-xl bg-white border border-slate-200
+                  flex items-center justify-center shadow-sm active:scale-95 transition-all"
+              >
               {viewMode === "grid" ? (
                 <svg className="w-4 h-4 text-slate-600" viewBox="0 0 24 24" fill="none"
                   stroke="currentColor" strokeWidth="2.5">
@@ -1355,36 +1208,9 @@ export default function FreshTodayPage() {
                 )}
               </AnimatePresence>
             </motion.button>
-          </div>
-        </div>
-
-        {/* ── STORY BAR ── */}
-        {freshProducts.length > 0 && (
-          <div className="relative py-2">
-            <div className="absolute left-0 top-0 bottom-0 w-6
-              bg-gradient-to-r from-[#FDFBF4] to-transparent z-10 pointer-events-none" />
-            <div className="absolute right-0 top-0 bottom-0 w-6
-              bg-gradient-to-l from-[#FDFBF4] to-transparent z-10 pointer-events-none" />
-            <div className="flex gap-3 overflow-x-auto scrollbar-hide px-4">
-              {/* "All" bubble */}
-              <StoryBubble
-                product={null}
-                index={-1}
-                seen={false}
-                onClick={() => openStory(0)}
-              />
-              {freshProducts.slice(0, 12).map((p, i) => (
-                <StoryBubble
-                  key={p.id}
-                  product={p}
-                  index={i}
-                  seen={seenStoryIds.includes(p.id)}
-                  onClick={() => openStory(i)}
-                />
-              ))}
             </div>
           </div>
-        )}
+        </div>
 
         {/* ── TABS ── */}
         <div className="flex items-center gap-2 px-4 pb-2.5 pt-1">
@@ -1404,7 +1230,7 @@ export default function FreshTodayPage() {
                 {tab === "fresh" ? (
                   <><Leaf className="w-3 h-3" /> Bu Gün</>
                 ) : (
-                  <><Clock className="w-3 h-3" /> Gələcək</>
+                  <><Clock className="w-3 h-3" /> Gələcək · İstək siyahım</>
                 )}
                 <span className={`text-[9px] font-black px-1.5 py-0.5 rounded-full ${
                   active ? "bg-[#B5E935]/20 text-[#B5E935]" : "bg-slate-100 text-slate-500"
@@ -1447,12 +1273,22 @@ export default function FreshTodayPage() {
       </div>
 
       {/* ── MAIN CONTENT ── */}
-      <main className="max-w-2xl mx-auto px-3 py-4 pb-24">
-        {displayProducts.length > 0 ? (
+      <div className="mx-auto w-full max-w-[var(--sf-content-width)] space-y-4 px-3 py-4 pb-24">
+        {activeTab === 'fresh' && <FreshTodayStoryBar title="Yeni məhsullara yaxından bax" stories={arrivalsPreview} showCatalogLink={false} onOpenStory={openStory} />}
+        {catalogFailed && (
+          <div role="status" className="mb-3 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+            Məhsulların hamısı yüklənmədi. <button type="button" onClick={() => void refetchCatalog()} className="min-h-11 font-bold underline">Yenidən yoxla</button>
+          </div>
+        )}
+        {catalogFetching && (!products.length || catalog?.pagination?.hasMore) && (
+          <p role="status" className="mb-3 p-2 text-sm text-emerald-900">Məhsullar yüklənir…</p>
+        )}
+        {activeTab === "fresh" && <Link href="/fresh-today/wishlist" className="mb-4 flex min-h-11 items-center justify-end text-xs font-bold text-[#133c2c]">Gələcək məhsullar · İstək siyahım və ayırmalarım →</Link>}
+        {activeTab === "upcoming" ? <FreshReservations /> : catalogFetching && !displayProducts.length ? null : displayProducts.length > 0 ? (
           activeTab === "fresh" ? (
             viewMode === "grid" ? (
-              <div className="grid grid-cols-2 gap-3">
-                {displayProducts.map((p, i) => (
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
+                {displayProducts.slice(0, visibleCount).map((p, i) => (
                   <GridCard
                     key={p.id}
                     product={p}
@@ -1460,13 +1296,14 @@ export default function FreshTodayPage() {
                     saved={savedIds.includes(p.id)}
                     onSave={() => handleSave(p.id)}
                     onQuickView={() => setQuickViewProduct(p)}
+                    onStory={() => openStory(freshProducts.findIndex(product => product.id === p.id))}
                     onShare={() => handleShare(p)}
                   />
                 ))}
               </div>
             ) : (
               <div className="space-y-4">
-                {displayProducts.map((p, i) => (
+                {displayProducts.slice(0, visibleCount).map((p, i) => (
                   <FeedCard
                     key={p.id}
                     product={p}
@@ -1478,35 +1315,7 @@ export default function FreshTodayPage() {
                 ))}
               </div>
             )
-          ) : (
-            /* Upcoming grid */
-            <div className="space-y-4">
-              {/* Header */}
-              <div className="flex items-center gap-3 bg-amber-50 border border-amber-100
-                rounded-2xl p-4">
-                <div className="w-10 h-10 bg-amber-100 rounded-xl flex items-center justify-center">
-                  <Bell className="w-5 h-5 text-amber-600" />
-                </div>
-                <div>
-                  <p className="text-sm font-black text-amber-900">Gələcək Məhsullar</p>
-                  <p className="text-xs text-amber-700">
-                    Bildiriş qurun, gələn kimi xəbər alın!
-                  </p>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                {displayProducts.map((p, i) => (
-                  <UpcomingCard
-                    key={p.id}
-                    product={p}
-                    index={i}
-                    notified={notifiedIds.includes(p.id)}
-                    onNotify={() => handleNotify(p.id)}
-                  />
-                ))}
-              </div>
-            </div>
-          )
+          ) : null
         ) : (
           /* Empty state */
           <motion.div
@@ -1546,7 +1355,17 @@ export default function FreshTodayPage() {
           </motion.div>
         )}
 
+        {/* ── HAZIR SƏBƏT İDEYALARI — yalnız "fresh" tab-da ── */}
+        {activeTab === 'fresh' && <BasketIdeasCatalog variant="catalog" />}
+
         {/* ── BOTTOM CTA ── */}
+        {activeTab === 'fresh' && visibleCount < displayProducts.length && (
+          <button type="button" onClick={() => setVisibleWindow({ category: activeFilter, count: visibleCount + 16 })}
+            className="mt-4 min-h-11 w-full rounded-full border border-[#b8c7ac] bg-ui-surface px-4 text-sm font-bold text-[#20392c] motion-safe:transition-transform motion-safe:active:scale-[.98]">
+            Daha çox məhsul göstər ({visibleCount} / {displayProducts.length})
+          </button>
+        )}
+
         {displayProducts.length > 0 && (
           <motion.div
             initial={{ opacity: 0, y: 24 }}
@@ -1596,15 +1415,15 @@ export default function FreshTodayPage() {
             </div>
           </motion.div>
         )}
-      </main>
+      </div>
 
       {/* ── STORY VIEWER ── */}
-      <StoryViewer
-        products={freshProducts}
-        startIndex={storyStartIndex}
-        open={storyViewerOpen}
-        onClose={() => setStoryViewerOpen(false)}
-      />
+      {storySession && <StoryViewer
+        products={storySession.products}
+        startIndex={storySession.index}
+        onClose={() => setStorySession(null)}
+        onView={markStorySeen}
+      />}
 
       {/* ── QUICK VIEW ── */}
       <QuickViewSheet

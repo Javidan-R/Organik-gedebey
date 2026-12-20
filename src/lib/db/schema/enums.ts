@@ -46,6 +46,7 @@ export const userRoleEnum = pgEnum('user_role', [
   'MANAGER',
   'ADMIN',
   'SUPERADMIN',
+  'SELLER',
 ]);
 
 export const addressTypeEnum = pgEnum('address_type', [
@@ -140,4 +141,22 @@ export const accountTypeEnum = pgEnum('account_type', [
   'bank',
   'pos',
   'wallet',
+]);
+// src/lib/db/schema/enums.ts
+
+
+export const pickupStatusEnum = pgEnum('pickup_status', [
+  'PENDING',
+  'PREPARING',
+  'READY',
+  'COLLECTED',
+  'EXPIRED',
+  'CANCELLED',
+]);
+
+export const pickupSlotStatusEnum = pgEnum('pickup_slot_status', [
+  'AVAILABLE',
+  'BOOKED',
+  'FULL',
+  'CLOSED',
 ]);

@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { orders, products, productVariants, users } from '@/lib/db/schema';
 import { eq, and, sql } from 'drizzle-orm';
 import { requireAuth, AuthError } from '@/lib/auth';
+import { logger } from '@/lib/logger';
 
 /**
  * Helper: run a counting query safely; return 0 on any error.
@@ -12,7 +13,7 @@ async function safeCount(promise: Promise<number>): Promise<number> {
   try {
     return await promise;
   } catch (error) {
-    console.warn('[nav-counts] Query failed, returning 0:', error);
+    logger.warn('[nav-counts] Query failed, returning 0:', error);
     return 0;
   }
 }
@@ -49,7 +50,23 @@ export async function GET(request: NextRequest) {
           const result = await db
             .select({ count: sql<number>`count(*)` })
             .from(whatsappMessages)
-            .where(eq(whatsappMessages.isRead, false));
+            .where(sql`${whatsappMessages.status} = 'unread'`);
+          return Number(result[0]?.count ?? 0);
+        } catch {
+          return 0; // table or column doesn't exist
+        }
+      })()
+    );
+
+    // Active chat sessions
+    const activeChatSessions = safeCount(
+      (async () => {
+        try {
+          const { chatSessions } = await import('@/lib/db/schema');
+          const result = await db
+            .select({ count: sql<number>`count(*)` })
+            .from(chatSessions)
+            .where(sql`${chatSessions.status} = 'active'`);
           return Number(result[0]?.count ?? 0);
         } catch {
           return 0; // table or column doesn't exist
@@ -71,13 +88,15 @@ export async function GET(request: NextRequest) {
       pendingOrdersCount,
       lowStockProductsCount,
       unreadMessagesCount,
+      activeChatSessionsCount,
       activeUsersCount,
-    ] = await Promise.all([pendingOrders, lowStockProducts, unreadMessages, activeUsers]);
+    ] = await Promise.all([pendingOrders, lowStockProducts, unreadMessages, activeChatSessions, activeUsers]);
 
     const response = NextResponse.json({
       pendingOrders: pendingOrdersCount,
       lowStockProducts: lowStockProductsCount,
       unreadMessages: unreadMessagesCount,
+      activeChatSessions: activeChatSessionsCount,
       activeUsers: activeUsersCount,
     });
 
@@ -93,7 +112,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
 
-    console.error('[nav-counts] GET error:', error);
+    logger.error('[nav-counts] GET error:', error);
     return NextResponse.json({ error: 'Server error' }, { status: 500 });
   }
 }

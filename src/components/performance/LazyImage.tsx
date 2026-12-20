@@ -23,12 +23,12 @@ export function LazyImage({
   fill,
   sizes,
 }: LazyImageProps) {
-  const [ref, isVisible] = useIntersectionObserver({ threshold: 0.1, triggerOnce: true });
+  const { ref, isVisible } = useIntersectionObserver({ threshold: 0.1, triggerOnce: true });
 
   if (!isVisible) {
     return (
       <div
-        ref={ref as any}
+        ref={ref}
         className={`bg-gray-100 animate-pulse ${className || ''}`}
         style={fill ? { position: 'absolute', inset: 0 } : { width, height }}
       />

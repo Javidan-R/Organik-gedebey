@@ -1,4 +1,4 @@
-import { useScroll, useSpring, motion } from "framer-motion"
+import { useScroll, useSpring, motion } from "@/lib/motion"
 import { FC } from "react"
 
 // NEW: Scroll Progress Bar

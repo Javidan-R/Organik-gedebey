@@ -20,7 +20,7 @@ export { DockNav } from './DockNav';
 export { EnhancedRightSide } from './EnhancedRightSide';
 export { FlashDealCard } from './FlashDealCard';
 export { FloatingQuickActions } from './FloatingQuickActions';
-export { FreshTodayStoryBar } from './FreshTodayStoryBar';
+export { FreshTodayStoryBar, type FreshStoryItem } from './FreshTodayStoryBar';
 export { FreshTodayStoryModal } from './FreshTodayStoryModal';
 export { LuckyWheel } from './LuckyWheel';
 export { MobileHeaderActions } from './MobileHeaderActions';
@@ -28,4 +28,5 @@ export { MobileSearchDrawer } from './MobileSearchDrawer';
 export { SearchOverlay } from './SearchOverlay';
 export { SeasonBanner } from './SeasonBanner';
 export { WeatherSuggestionStrip } from './WeatherSuggestionStrip';
+export { StockBadge } from './StockBadge';
 

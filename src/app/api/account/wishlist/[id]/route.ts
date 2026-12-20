@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireAuth, AuthError } from '@/lib/auth'
+import { requireCustomerAuth, AuthError } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { wishlist, products } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
+import { logger } from '@/lib/logger';
 
-export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const user = await requireAuth(request, ['CUSTOMER'])
-    const { id: productId } = params
+    const { user } = await requireCustomerAuth(request)
+    const { id: productId } = await params
 
     // Check if product exists
     const [product] = await db
@@ -34,15 +35,15 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status })
     }
-    console.error('Add to wishlist error:', error)
+    logger.error('Add to wishlist error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }
 
-export async function DELETE(request: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const user = await requireAuth(request, ['CUSTOMER'])
-    const { id: productId } = params
+    const { user } = await requireCustomerAuth(request)
+    const { id: productId } = await params
 
     const [deletedItem] = await db
       .delete(wishlist)
@@ -58,7 +59,7 @@ export async function DELETE(request: NextRequest, { params }: { params: { id: s
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status })
     }
-    console.error('Remove from wishlist error:', error)
+    logger.error('Remove from wishlist error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
   }
 }

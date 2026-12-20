@@ -5,6 +5,7 @@ import { aboutUsSections } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { requireAdminAuth, AuthError } from '@/lib/auth';
+import { logger } from '@/lib/logger';
 
 const sectionUpdateSchema = z.object({
   title: z.string().min(1).optional(),
@@ -17,10 +18,10 @@ const sectionUpdateSchema = z.object({
   sectionType: z.enum(['hero', 'story', 'values', 'regions', 'team', 'cta']).optional(),
   metadata: z.any().optional(),
 });
-
+ 
 export async function PUT(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     await requireAdminAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
@@ -33,7 +34,7 @@ export async function PUT(
         ...parsed,
         updatedAt: new Date(),
       })
-      .where(eq(aboutUsSections.id, params.id))
+      .where(eq(aboutUsSections.id, (await params).id))
       .returning();
 
     if (!updated) {
@@ -48,24 +49,24 @@ export async function PUT(
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: 'Validasiya xətası', details: error.issues }, { status: 400 });
     }
-    console.error('PUT /admin/about-us/sections/[id] error:', error);
+    logger.error('PUT /admin/about-us/sections/[id] error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     await requireAdminAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
-    await db.delete(aboutUsSections).where(eq(aboutUsSections.id, params.id));
+    await db.delete(aboutUsSections).where(eq(aboutUsSections.id, (await params).id));
     return NextResponse.json({ success: true });
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('DELETE /admin/about-us/sections/[id] error:', error);
+    logger.error('DELETE /admin/about-us/sections/[id] error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }

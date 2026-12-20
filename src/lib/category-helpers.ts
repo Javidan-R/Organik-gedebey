@@ -10,7 +10,7 @@ import {
   Flame,
   FlaskConical,
   Apple,
-  Grape,
+  Grape, 
   Leaf,
   Beef,
   Milk,
@@ -31,7 +31,7 @@ import {
   Carrot,
 } from 'lucide-react';
 
-export const DEFAULT_CATEGORY_IMAGE = '/images/category-default.jpg';
+export const DEFAULT_CATEGORY_IMAGE = '/images/home/yaylaq-sufre.jpg';
 
 /**
  * Kateqoriyanın etibarlı şəkil URL-ni qaytarır.
@@ -54,7 +54,7 @@ export function getCategoryImageAlt(category: Category | null | undefined): stri
  * Kateqoriya slug-ını təhlükəsiz şəkildə yaradır
  */
 export function generateCategorySlug(name: string, existingSlugs: string[] = []): string {
-  let slug = slugify(name);
+  const slug = slugify(name);
   let counter = 1;
   let uniqueSlug = slug;
   while (existingSlugs.includes(uniqueSlug)) {

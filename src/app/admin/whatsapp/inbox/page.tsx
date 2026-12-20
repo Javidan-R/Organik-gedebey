@@ -1,441 +1,145 @@
-// src/app/admin/whatsapp-inbox/page.tsx
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import useSWR from 'swr';
-import { useApp } from '@/lib/store';
-import { variantFinalPrice } from '@/lib/calc';
-import {
-  RefreshCw,
-  PhoneCall,
-  Sparkles,
-  AlertTriangle,
-  CheckCircle2,
-  Inbox,
-  Zap,
-  Star,
-} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { MessageSquare, PackageCheck, RefreshCw, Search, Send, Trash2 } from 'lucide-react';
+import { WhatsAppOrders } from '@/components/admin/WhatsAppOrders';
+import { useAdminAuth } from '@/hooks/useAdminAuth';
+import { orderDate } from '@/lib/commerce/order-view';
+import { adminFetch } from '@/lib/fetch-admin';
+import { getPusherClient } from '@/lib/pusher/client';
 
-// ------------------------------------
-// Utility functions (10+ helper)
-// ------------------------------------
-
-const fetcher = (u: string) => fetch(u).then((r) => r.json());
-
-type Draft = {
+type Message = {
   id: string;
-  customerName?: string;
-  text?: string;
-  createdAt?: string;
-  items?: { productId: string; qty: number }[];
+  direction: 'INBOUND' | 'OUTBOUND';
+  content: string | null;
+  mediaUrl?: string | null;
+  status: string;
+  createdAt: string;
 };
+type Conversation = { phone: string; messages: Message[]; lastMessage: string; unreadCount: number };
+type Inbox = { conversations: Conversation[]; pagination: { hasMore: boolean } };
+const statuses: Record<string, string> = { QUEUED: 'Növbədə', SENT: 'Göndərilib', DELIVERED: 'Çatdırılıb', READ: 'Oxunub', FAILED: 'Uğursuz' };
 
-function normalizeProductKey(idOrSlug: string) {
-  return (idOrSlug || '').toString().trim().toLowerCase();
-}
-
-function findProductByKey(products: any[], key: string) {
-  const n = normalizeProductKey(key);
-  return (
-    products.find(
-      (p) =>
-        normalizeProductKey(p.id) === n ||
-        normalizeProductKey(p.slug) === n,
-    ) || null
-  );
-}
-
-function mapDraftToItems(draft: Draft, products: any[]) {
-  const mapped =
-    draft.items?.map((it) => {
-      const p = findProductByKey(products, it.productId);
-      if (!p || !p.variants?.length) return null;
-      const v = p.variants[0];
-      return {
-        productId: p.id,
-        variantId: v.id,
-        qty: it.qty,
-        priceAtOrder: variantFinalPrice(p, v),
-        _productName: p.name,
-      };
-    }) ?? [];
-  return mapped.filter(Boolean) as {
-    productId: string;
-    variantId: string;
-    qty: number;
-    priceAtOrder: number;
-    _productName: string;
-  }[];
-}
-
-function hasUnknownLines(draft: Draft, products: any[]) {
-  if (!draft.items?.length) return 0;
-  let unknown = 0;
-  for (const it of draft.items) {
-    if (!findProductByKey(products, it.productId)) unknown++;
-  }
-  return unknown;
-}
-
-function estimateDraftTotal(draft: Draft, products: any[]) {
-  const items = mapDraftToItems(draft, products);
-  const total = items.reduce(
-    (s, it) => s + it.priceAtOrder * (it.qty ?? 0),
-    0,
-  );
-  return +total.toFixed(2);
-}
-
-function buildDraftLabel(draft: Draft) {
-  const name = draft.customerName || 'WhatsApp müştəri';
-  return name;
-}
-
-function formatShortText(text?: string, max = 80) {
-  if (!text) return '';
-  if (text.length <= max) return text;
-  return text.slice(0, max) + '...';
-}
-
-function formatTime(ts?: string) {
-  if (!ts) return '';
-  const d = new Date(ts);
-  return d.toLocaleString('az-AZ', {
-    hour: '2-digit',
-    minute: '2-digit',
-    day: '2-digit',
-    month: '2-digit',
+function Conversations({ initialPhone, orderId }: { initialPhone: string; orderId?: string }) {
+  const { user } = useAdminAuth();
+  const client = useQueryClient();
+  const [phone, setPhone] = useState(initialPhone);
+  const [search, setSearch] = useState('');
+  const [draft, setDraft] = useState('');
+  const [offset, setOffset] = useState(0);
+  const prefix = ['whatsapp-chats', user?.id];
+  const list = useQuery({
+    queryKey: [...prefix, offset],
+    queryFn: ({ signal }) => adminFetch<Inbox>(`/api/whatsapp/inbox?limit=100&offset=${offset}`, { signal }),
+    refetchInterval: 15_000,
+    retry: false,
   });
-}
-
-function sortDrafts(items: Draft[]) {
-  return [...items].sort((a, b) => {
-    const da = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-    const db = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-    return db - da;
+  const history = useQuery({
+    queryKey: [...prefix, 'phone', phone],
+    enabled: Boolean(phone),
+    queryFn: ({ signal }) => adminFetch<Inbox>(`/api/whatsapp/inbox?${new URLSearchParams({ phone, limit: '100' })}`, { signal }),
+    refetchInterval: 15_000,
+    retry: false,
   });
-}
-
-function canAutoImport(draft: Draft, products: any[]) {
-  if (!draft.items?.length) return false;
-  const unknown = hasUnknownLines(draft, products);
-  return unknown === 0;
-}
-
-// ------------------------------------
-// MAIN COMPONENT
-// ------------------------------------
-
-export default function WhatsappInbox() {
-  const { products, placeOrder } = useApp();
-  const { data, mutate, isLoading } = useSWR<{ items: Draft[] }>(
-    '/api/whatsapp/inbox',
-    fetcher,
-    { refreshInterval: 5000 },
-  );
-
-  const [auto, setAuto] = useState(true);
-  const [priorityIds, setPriorityIds] = useState<string[]>([]);
-
-  const drafts = useMemo(
-    () => sortDrafts(data?.items ?? []),
-    [data?.items],
-  );
-
-  const stats = useMemo(() => {
-    const total = drafts.length;
-    const autoReady = drafts.filter((d) => canAutoImport(d, products))
-      .length;
-    const unknownLines = drafts.reduce(
-      (s, d) => s + hasUnknownLines(d, products),
-      0,
-    );
-    return { total, autoReady, unknownLines };
-  }, [drafts, products]);
-
-  const togglePriority = (id: string) => {
-    setPriorityIds((prev) =>
-      prev.includes(id)
-        ? prev.filter((x) => x !== id)
-        : [...prev, id],
-    );
-  };
-
-  const importDraft = useCallback(
-    async (d: Draft) => {
-      const items = mapDraftToItems(d, products);
-      if (!items.length) return;
-
-      placeOrder({
-        id: crypto.randomUUID(),
-        createdAt: new Date().toISOString(),
-        status: 'pending',
-        channel: 'whatsapp',
-        items,
-        customerName: buildDraftLabel(d),
-        total: 0,
-        totalAmount: 0,
-        vatAmount: 0
-      });
-
-      await fetch('/api/whatsapp/inbox', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: d.id }),
-      });
-      mutate();
-    },
-    [products, placeOrder, mutate],
-  );
-
-  // Auto-import: yalnız tam uyğun olan ilk draft
   useEffect(() => {
-    if (!auto || !drafts.length) return;
-    const next = drafts.find((d) => canAutoImport(d, products));
-    if (!next) return;
-    importDraft(next);
-  }, [auto, drafts, products, importDraft]);
+    const pusher = getPusherClient();
+    if (!pusher) return;
+    const name = 'private-admin-whatsapp';
+    const channel = pusher.subscribe(name);
+    const refresh = () => void client.invalidateQueries({ queryKey: ['whatsapp-chats'] });
+    channel.bind('new-message', refresh);
+    channel.bind('conversation-updated', refresh);
+    return () => {
+      channel.unbind('new-message', refresh);
+      channel.unbind('conversation-updated', refresh);
+      pusher.unsubscribe(name);
+    };
+  }, [client]);
+
+  const write = useMutation({
+    mutationFn: ({ method, body }: { method: 'POST' | 'PATCH' | 'DELETE'; body: Record<string, string> }) =>
+      adminFetch('/api/whatsapp/inbox', { method, body }),
+    onSuccess: async (_data, variables) => {
+      if (variables.method === 'POST') setDraft('');
+      if (variables.method === 'DELETE') setPhone('');
+      await client.invalidateQueries({ queryKey: ['whatsapp-chats'] });
+    },
+    onError: (_error, variables) => {
+      if (variables.method === 'POST') void client.invalidateQueries({ queryKey: ['whatsapp-chats'] });
+    },
+  });
+  const conversations = (list.data?.conversations ?? []).filter(conversation => conversation.phone.includes(search.trim()));
+  const messages = (history.data?.conversations[0]?.messages ?? []).slice().reverse();
+  const failure = write.error || list.error || history.error;
 
   return (
-    <main className="p-4 md:p-6 space-y-6 bg-gradient-to-b from-emerald-50 via-white to-lime-50 min-h-screen">
-      {/* Header */}
-      <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-2xl md:text-3xl font-extrabold text-emerald-900 flex items-center gap-2">
-            <Inbox className="w-7 h-7 text-emerald-600" />
-            WhatsApp Inbox · ERP Bridge
-          </h1>
-          <p className="text-xs md:text-sm text-slate-600 max-w-xl">
-            WhatsApp-dan gələn sifariş mesajları buraya düşür. Buradan bir kliklə
-            ERP-nin sifariş sisteminə import edə bilərsən.
-          </p>
-        </div>
-
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-          <button
-            onClick={() => mutate()}
-            disabled={isLoading}
-            className="inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-white border border-emerald-100 shadow-sm text-xs font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-50"
-          >
-            <RefreshCw className="w-4 h-4" />
-            Yenilə
-          </button>
-
-          <label className="inline-flex items-center gap-2 rounded-2xl border border-emerald-100 bg-white/80 px-3 py-2 text-xs font-semibold text-emerald-800 shadow-sm">
-            <span
-              className={`w-2.5 h-2.5 rounded-full ${
-                auto ? 'bg-emerald-500 animate-pulse' : 'bg-slate-300'
-              }`}
-            />
-            <span>Avtomatik import</span>
-            <input
-              type="checkbox"
-              checked={auto}
-              onChange={(e) => setAuto(e.target.checked)}
-              className="ml-1"
-            />
-          </label>
-        </div>
-      </header>
-
-      {/* Stats */}
-      <section className="grid md:grid-cols-3 gap-4">
-        <StatCard
-          icon={<PhoneCall className="w-5 h-5" />}
-          title="Gözləyən mesaj"
-          value={stats.total}
-          subtitle="WhatsApp-dan gələn aktiv draftlar"
-        />
-        <StatCard
-          icon={<Sparkles className="w-5 h-5" />}
-          title="Avto-importa hazır"
-          value={stats.autoReady}
-          subtitle="Tam tanınan məhsullu draftlar"
-        />
-        <StatCard
-          icon={<AlertTriangle className="w-5 h-5" />}
-          title="Naməlum sətrlər"
-          value={stats.unknownLines}
-          subtitle="Məhsulla eşləşməyən sətr sayı"
-          tone="danger"
-        />
-      </section>
-
-      {/* List */}
-      <section className="card card-pad space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="font-bold text-slate-800 flex items-center gap-2">
-            <Inbox className="w-5 h-5 text-emerald-600" />
-            Gələn draft siyahısı
-          </h2>
-          <span className="text-[11px] text-slate-500">
-            Yeni mesajlar 5 saniyədən bir yoxlanılır
-          </span>
-        </div>
-
-        {!drafts.length ? (
-          <div className="text-xs md:text-sm text-slate-500 py-8 text-center">
-            Hazırda gözləyən WhatsApp sifarişi yoxdur.
+    <section className="space-y-3">
+      {failure && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">{failure.message}</p>}
+      <div className="grid gap-4 lg:grid-cols-[minmax(220px,1fr)_2fr]">
+        <aside className="rounded-ui border border-ui-line bg-ui-surface p-3">
+          <div className="mb-3 flex gap-2">
+            <label className="flex min-w-0 flex-1 items-center gap-2 rounded-ui-sm bg-ui-tint px-3"><Search size={16} /><span className="sr-only">Nömrəyə görə axtar</span>
+              <input className="min-w-0 flex-1 py-2 text-sm outline-none" placeholder="Telefon nömrəsi" value={search} onChange={event => setSearch(event.target.value)} />
+            </label>
+            <button type="button" aria-label="Söhbətləri yenilə" className="p-2" onClick={() => void client.invalidateQueries({ queryKey: ['whatsapp-chats'] })}><RefreshCw size={16} /></button>
           </div>
-        ) : (
-          <ul className="space-y-3">
-            {drafts.map((d) => {
-              const total = estimateDraftTotal(d, products);
-              const unknown = hasUnknownLines(d, products);
-              const canImport = canAutoImport(d, products);
-              const isPriority = priorityIds.includes(d.id);
-
-              return (
-                <li
-                  key={d.id}
-                  className="rounded-2xl border border-emerald-50 bg-white shadow-sm px-3 py-3 md:px-4 md:py-3 flex flex-col gap-3 md:flex-row md:items-center md:justify-between"
-                >
-                  {/* Left block */}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="text-xs font-semibold text-emerald-800 flex items-center gap-1">
-                        <PhoneCall className="w-4 h-4" />
-                        {buildDraftLabel(d)}
-                      </span>
-                      {isPriority && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-2 py-0.5">
-                          <Star className="w-3 h-3" /> Prioritet
-                        </span>
-                      )}
-                    </div>
-                    {d.text && (
-                      <p className="text-xs md:text-sm text-slate-700 truncate">
-                        {formatShortText(d.text)}
-                      </p>
-                    )}
-                    <div className="flex flex-wrap items-center gap-2 mt-1">
-                      <Badge
-                        tone="primary"
-                        label={`${(d.items?.length ?? 0)} sətr`}
-                      />
-                      <Badge
-                        tone={canImport ? 'success' : 'warning'}
-                        label={
-                          canImport
-                            ? 'Tam uyğun · import hazır'
-                            : unknown
-                            ? `Naməlum sətr: ${unknown}`
-                            : 'Qismən uyğun'
-                        }
-                      />
-                      {d.createdAt && (
-                        <span className="text-[10px] text-slate-400">
-                          {formatTime(d.createdAt)}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Right block */}
-                  <div className="flex flex-col sm:flex-row items-end sm:items-center gap-3">
-                    <div className="text-right sm:text-center">
-                      <p className="text-[11px] text-slate-500">Təxmini məbləğ</p>
-                      <p className="text-lg font-extrabold text-emerald-700">
-                        {total.toFixed(2)} ₼
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => togglePriority(d.id)}
-                        className="inline-flex items-center justify-center gap-1 px-3 py-1 rounded-xl border border-amber-100 text-[11px] font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100"
-                      >
-                        <Star className="w-3 h-3" />
-                        {isPriority ? 'Prioritetdən çıxar' : 'Prioritet et'}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => importDraft(d)}
-                        className="inline-flex items-center justify-center gap-1 px-3 py-1 rounded-xl bg-emerald-600 text-[11px] font-semibold text-white shadow-md hover:bg-emerald-700"
-                      >
-                        <Zap className="w-3 h-3" />
-                        ERP-ə import
-                      </button>
-                    </div>
-                  </div>
-                </li>
-              );
-            })}
+          {list.isPending && <p role="status" className="p-3 text-sm">Söhbətlər yüklənir…</p>}
+          {list.data && conversations.length === 0 && <p className="p-3 text-sm text-slate-600">Bu səhifədə söhbət yoxdur.</p>}
+          <ul className="max-h-[64vh] overflow-y-auto">
+            {conversations.map(chat => (
+              <li key={chat.phone}>
+                <button type="button" disabled={write.isPending} aria-pressed={phone === chat.phone}
+                  onClick={() => { setPhone(chat.phone); setDraft(''); write.reset(); if (chat.unreadCount > 0) write.mutate({ method: 'PATCH', body: { phone: chat.phone } }); }}
+                  className="w-full rounded-xl px-3 py-2.5 text-left hover:bg-slate-50 aria-pressed:bg-emerald-50">
+                  <span className="flex justify-between gap-2 text-sm font-semibold"><span>{chat.phone}</span>{chat.unreadCount > 0 && <span className="text-emerald-800">{chat.unreadCount}</span>}</span>
+                  <span className="block truncate text-xs text-slate-600">{chat.messages[0]?.content || orderDate(chat.lastMessage, true)}</span>
+                </button>
+              </li>
+            ))}
           </ul>
-        )}
-
-        {/* Footnote */}
-        <div className="mt-2 text-[11px] text-slate-400 flex items-center gap-1">
-          <CheckCircle2 className="w-3 h-3" />
-          Import zamanı sistemdə “whatsapp” kanallı pending sifariş yaradılır.
+          {(offset > 0 || list.data?.pagination.hasMore) && <div className="mt-3 flex justify-between text-xs">
+            <button type="button" disabled={offset === 0 || list.isFetching} onClick={() => setOffset(value => value - 100)}>Əvvəlki</button>
+            <button type="button" disabled={!list.data?.pagination.hasMore || list.isFetching} onClick={() => setOffset(value => value + 100)}>Növbəti</button>
+          </div>}
+        </aside>
+        <div className="min-h-72 rounded-ui border border-ui-line bg-ui-surface">
+          {!phone ? <p className="p-6 text-sm text-slate-600">Mesajlara baxmaq üçün söhbət seçin.</p> : <>
+            <header className="flex items-center justify-between border-b border-slate-100 p-4">
+              <h2 className="font-bold">{phone}</h2>
+              {user?.role !== 'SELLER' && <button type="button" disabled={write.isPending} aria-label="Söhbəti sil" className="rounded-lg p-2 text-red-800"
+                onClick={() => { if (window.confirm('Söhbət silinsin?')) write.mutate({ method: 'DELETE', body: { phone } }); }}><Trash2 size={17} /></button>}
+            </header>
+            <div className="max-h-[52vh] min-h-44 space-y-3 overflow-y-auto p-4">
+              {history.isPending && <p role="status" className="text-sm">Mesajlar yüklənir…</p>}
+              {messages.map(message => <article key={message.id} className={`w-fit max-w-[90%] rounded-xl px-3 py-2 text-sm ${message.direction === 'OUTBOUND' ? 'ml-auto bg-emerald-50' : 'bg-slate-100'}`}>
+                <p className="whitespace-pre-wrap break-words">{message.content || 'Media mesajı'}</p>
+                {message.mediaUrl?.startsWith('https://') && <a href={message.mediaUrl} target="_blank" rel="noreferrer" className="text-emerald-900 underline">Fayla bax</a>}
+                <small className="text-slate-600">{orderDate(message.createdAt, true)}{message.direction === 'OUTBOUND' && ` · ${statuses[message.status] ?? message.status}`}</small>
+              </article>)}
+            </div>
+            <form className="flex items-end gap-2 border-t border-slate-100 p-4" onSubmit={event => { event.preventDefault(); if (draft.trim() && !write.isPending) write.mutate({ method: 'POST', body: { phone, message: draft.trim(), ...(phone === initialPhone && orderId ? { orderId } : {}) } }); }}>
+              <label className="flex-1"><span className="sr-only">WhatsApp mesajı</span><textarea rows={2} maxLength={1600} className="w-full rounded-xl border border-ui-line p-2 text-sm" value={draft} onChange={event => setDraft(event.target.value)} placeholder="Mesaj yazın" /></label>
+              <button type="submit" disabled={!draft.trim() || write.isPending} className="flex items-center gap-2 rounded-xl bg-emerald-800 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"><Send size={16} /> Göndər</button>
+            </form>
+          </>}
         </div>
-      </section>
-    </main>
+      </div>
+    </section>
   );
 }
 
-// ------------------------------------
-// Small components
-// ------------------------------------
-
-function StatCard({
-  icon,
-  title,
-  value,
-  subtitle,
-  tone = 'default',
-}: {
-  icon: React.ReactNode;
-  title: string;
-  value: number | string;
-  subtitle?: string;
-  tone?: 'default' | 'danger';
-}) {
-  const toneClass =
-    tone === 'danger'
-      ? 'border-red-100 bg-red-50/70'
-      : 'border-emerald-50 bg-white';
+export default function WhatsAppInbox() {
+  const [view, setView] = useState<'orders' | 'messages'>('orders');
+  const [thread, setThread] = useState<{ phone: string; orderId?: string }>({ phone: '' });
   return (
-    <div
-      className={`rounded-2xl p-4 border shadow-sm flex flex-col gap-1 ${toneClass}`}
-    >
-      <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-        <span className="w-6 h-6 flex items-center justify-center text-emerald-700">
-          {icon}
-        </span>
-        {title}
+    <div className="mx-auto max-w-6xl space-y-5">
+      <h1 className="text-2xl font-bold text-emerald-950">WhatsApp</h1>
+      <div role="group" aria-label="WhatsApp bölmələri" className="inline-flex gap-1 rounded-xl bg-slate-200/70 p-1 text-sm">
+        <button type="button" aria-pressed={view === 'orders'} className="flex items-center gap-2 rounded-lg px-3 py-2 aria-pressed:bg-white aria-pressed:font-bold" onClick={() => setView('orders')}><PackageCheck size={17} /> Sifarişlər</button>
+        <button type="button" aria-pressed={view === 'messages'} className="flex items-center gap-2 rounded-lg px-3 py-2 aria-pressed:bg-white aria-pressed:font-bold" onClick={() => setView('messages')}><MessageSquare size={17} /> Söhbətlər</button>
       </div>
-      <div className="text-xl md:text-2xl font-extrabold text-slate-900">
-        {value}
-      </div>
-      {subtitle && (
-        <div className="text-[11px] md:text-xs text-slate-500">
-          {subtitle}
-        </div>
-      )}
+      {view === 'orders' ? <WhatsAppOrders onOpenConversation={(phone, orderId) => { setThread({ phone, orderId }); setView('messages'); }} /> : <Conversations initialPhone={thread.phone} orderId={thread.orderId} />}
     </div>
-  );
-}
-
-function Badge({
-  label,
-  tone,
-}: {
-  label: string;
-  tone: 'primary' | 'success' | 'warning';
-}) {
-  const map: Record<typeof tone, string> = {
-    primary: 'bg-emerald-50 text-emerald-700 border-emerald-100',
-    success: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-    warning: 'bg-amber-50 text-amber-700 border-amber-200',
-  };
-  return (
-    <span
-      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${map[tone]}`}
-    >
-      {label}
-    </span>
   );
 }

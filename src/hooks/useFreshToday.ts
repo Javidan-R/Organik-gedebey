@@ -1,156 +1,49 @@
-/**
- * Fresh Today Feature Hooks
- * 
- * Collection of hooks for managing fresh products, upcoming products,
- * and related state management for the Fresh Today feature.
- */
-
-import { useState, useEffect, useCallback, useMemo } from 'react';
+ 'use client';
+import { useState, useCallback, useMemo } from 'react';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { requestJson } from '@/lib/api/client';
 import type { Product } from '@/types/products';
+export { useLocalStorage } from './useLocalStorage';
 
-// Types for API responses
 export interface FreshProductsResponse {
   products: Product[];
-  pagination: {
-    hasMore: boolean;
-    nextOffset: number;
-  };
+  pagination: { hasMore: boolean; nextOffset: number; total: number; offset: number; limit: number };
 }
-
 export interface UpcomingProductsResponse {
   products: Product[];
-  pagination: {
-    hasMore: boolean;
-  };
+  pagination: { hasMore: boolean };
 }
 
-/**
- * Hook to fetch fresh products with pagination
- */
-export function useFreshProducts(days: number = 7, limit: number = 20) {
-  const [data, setData] = useState<FreshProductsResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [offset, setOffset] = useState(0);
-
-  const fetchFreshProducts = useCallback(async (currentOffset: number = 0) => {
-    try {
-      setLoading(true);
-      setError(null);
-      
-      const response = await fetch(
-        `/api/products/fresh?days=${days}&limit=${limit}&offset=${currentOffset}`,
-        { cache: 'no-store' }
-      );
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch fresh products');
-      }
-
-      const result: FreshProductsResponse = await response.json();
-      
-      setData(prev => {
-        if (currentOffset === 0) return result;
-        return {
-          ...result,
-          products: [...(prev?.products || []), ...result.products]
-        };
-      });
-      
-      setOffset(currentOffset);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unknown error');
-    } finally {
-      setLoading(false);
-    }
-  }, [days, limit]);
-
-  const loadMore = useCallback(() => {
-    if (!data?.pagination.hasMore || loading) return;
-    fetchFreshProducts(offset + limit);
-  }, [data?.pagination.hasMore, loading, offset, limit, fetchFreshProducts]);
-
-  const refresh = useCallback(() => {
-    setOffset(0);
-    fetchFreshProducts(0);
-  }, [fetchFreshProducts]);
-
-  useEffect(() => {
-    fetchFreshProducts(0);
-  }, [fetchFreshProducts]);
-
-  return { data, loading, error, loadMore, refresh, hasMore: data?.pagination.hasMore ?? false };
-}
-
-/**
- * Hook to fetch upcoming products
- */
-export function useUpcomingProducts(limit: number = 20) {
-  const [data, setData] = useState<UpcomingProductsResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    async function fetchUpcoming() {
-      try {
-        setLoading(true);
-        setError(null);
-        
-        const response = await fetch(`/api/products/upcoming?limit=${limit}`, { cache: 'no-store' });
-
-        if (!response.ok) {
-          throw new Error('Failed to fetch upcoming products');
-        }
-
-        const result: UpcomingProductsResponse = await response.json();
-        setData(result);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Unknown error');
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    fetchUpcoming();
-  }, [limit]);
-
-  return { data, loading, error };
-}
-
-/**
- * Hook for managing localStorage with type safety
- */
-export function useLocalStorage<T>(key: string, initial: T) {
-  const [value, setValue] = useState<T>(() => {
-    if (typeof window === 'undefined') return initial;
-    try {
-      const item = localStorage.getItem(key);
-      return item ? JSON.parse(item) : initial;
-    } catch {
-      return initial;
-    }
+export function useFreshProducts(days = 7, limit = 20) {
+  const query = useInfiniteQuery({
+    queryKey: ['catalog', 'fresh', days, limit], initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) => requestJson<FreshProductsResponse>(`/api/products/fresh?days=${days}&limit=${limit}&offset=${pageParam}`, { signal, cache: 'no-store' }),
+    getNextPageParam: (page, _pages, previousOffset) => page.pagination.hasMore && page.pagination.nextOffset > previousOffset
+      ? page.pagination.nextOffset : undefined,
+    staleTime: 60_000,
   });
-
-  const setStoredValue = useCallback((newValue: T | ((val: T) => T)) => {
-    try {
-      const valueToStore = newValue instanceof Function ? newValue(value) : newValue;
-      setValue(valueToStore);
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(key, JSON.stringify(valueToStore));
-      }
-    } catch (error) {
-      console.error(`[useLocalStorage] Error setting ${key}:`, error);
-    }
-  }, [key, value]);
-
-  return [value, setStoredValue] as const;
+  const data = useMemo(() => {
+    if (!query.data?.pages.length) return null;
+    const products = new Map(query.data.pages.flatMap(page => page.products).map(product => [product.id, product]));
+    return { ...query.data.pages[query.data.pages.length - 1], products: [...products.values()] };
+  }, [query.data]);
+  return { data, loading: query.isPending || query.isFetchingNextPage, error: query.error?.message ?? null,
+    loadMore: () => { if (query.hasNextPage && !query.isFetching) void query.fetchNextPage(); },
+    refresh: query.refetch, hasMore: query.hasNextPage };
 }
-
+export function useUpcomingProducts(limit = 20) {
+  const query = useQuery({
+    queryKey: ['catalog', 'upcoming', limit],
+    queryFn: ({ signal }) => requestJson<UpcomingProductsResponse>(`/api/products/upcoming?limit=${limit}`, { signal, cache: 'no-store' }),
+    staleTime: 60_000,
+  });
+  return { data: query.data ?? null, loading: query.isPending, error: query.error?.message ?? null };
+}
 
 /**
  * Hook to filter products by category
  */
-export function useFilteredProducts(products: Product[], categories: any[], activeFilter: string) {
+export function useFilteredProducts(products: Product[], categories: ReadonlyArray<{ id: string; slug?: string | null }>, activeFilter: string) {
   return useMemo(() => {
     if (activeFilter === 'all') return products;
     

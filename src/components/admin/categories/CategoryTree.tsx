@@ -3,7 +3,7 @@
 
 'use client';
 
-import React, { useState, useCallback, useEffect } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import {
   DndContext,
   closestCenter,
@@ -16,15 +16,13 @@ import {
   DragStartEvent,
   UniqueIdentifier,
 } from '@dnd-kit/core';
-import {
-  arrayMove,
+import { 
   SortableContext,
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
   useSortable,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { motion, AnimatePresence } from 'framer-motion';
 import {
   ChevronRight,
   ChevronDown,
@@ -40,6 +38,7 @@ import Image from 'next/image';
 import { classNames } from '@/lib/utils/classnames';
 import { getCategoryImageUrl, getCategoryImageAlt } from '@/lib/category-helpers';
 import toast from 'react-hot-toast';
+import { reorderCategorySiblings } from '@/lib/commerce/category-order';
 import { Button } from '@/components/atoms/button';
 import type { Category, CategoryTree } from '@/types/category';
 
@@ -64,7 +63,6 @@ interface TreeItemProps {
   onEdit: (cat: Category) => void;
   onArchive: (cat: Category) => void;
   onDelete: (cat: Category) => void;
-  isDragOverlay?: boolean;
 }
 
 function TreeItem({
@@ -75,9 +73,8 @@ function TreeItem({
   onEdit,
   onArchive,
   onDelete,
-  isDragOverlay = false,
 }: TreeItemProps) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: category.id,
   });
 
@@ -98,22 +95,22 @@ function TreeItem({
       className={classNames(
         'group flex items-center gap-2 py-2 px-2 rounded-xl hover:bg-slate-50 transition-colors',
         isDragging && 'opacity-50',
-        isDragOverlay && 'bg-white shadow-lg ring-1 ring-emerald-200 opacity-100',
         category.archived && 'opacity-60'
       )}
-      {...attributes}
     >
       {/* Drag handle */}
-      <div
+      <button type="button" ref={setActivatorNodeRef} aria-label={`${category.name} sırasını dəyiş`}
         className="flex-shrink-0 cursor-grab p-1 rounded hover:bg-slate-200 transition touch-none"
+        {...attributes}
         {...listeners}
       >
-        <GripVertical className="w-4 h-4 text-slate-400" />
-      </div>
+        <GripVertical className="w-4 h-4 text-slate-400" aria-hidden="true" />
+      </button>
 
       {/* Expand/collapse */}
       {hasChildren ? (
         <button
+          type="button" aria-expanded={isExpanded} aria-label={`${category.name} alt kateqoriyaları`}
           onClick={() => onToggle(category.id)}
           className="flex-shrink-0 p-1 rounded hover:bg-slate-200 transition"
         >
@@ -215,6 +212,16 @@ function TreeItem({
 
 // ─── Main Component ──────────────────────────────────────────────────────────
 
+type VisibleCategory = CategoryTree & { depth: number; parentId: string | null; displayOrder: number };
+
+function flattenVisibleCategories(tree: CategoryTree[], expanded: ReadonlySet<string>, depth = 0, result: VisibleCategory[] = []) {
+  for (const node of tree) {
+    result.push({ ...node, parentId: node.parentId ?? null, displayOrder: node.displayOrder ?? 0, depth });
+    if (expanded.has(node.id)) flattenVisibleCategories(node.children ?? [], expanded, depth + 1, result);
+  }
+  return result;
+}
+
 export function CategoryTree({
   categories,
   onEdit,
@@ -224,9 +231,9 @@ export function CategoryTree({
   isLoading = false,
 }: CategoryTreeProps) {
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
-  const [items, setItems] = useState<CategoryTree[]>(categories);
   const [activeId, setActiveId] = useState<UniqueIdentifier | null>(null);
   const [isReordering, setIsReordering] = useState(false);
+  const reorderPending = useRef(false);
 
   // ─── DnD Sensors ──────────────────────────────────────────────────────────
 
@@ -243,32 +250,7 @@ export function CategoryTree({
 
   // ─── Tree Flattening ──────────────────────────────────────────────────────
 
-  const flattenTree = useCallback(
-    (tree: CategoryTree[], parentId: string | null = null, depth: number = 0): any[] => {
-      let flat: any[] = [];
-      tree.forEach((node, index) => {
-        flat.push({
-          ...node,
-          parentId,
-          depth,
-          displayOrder: index,
-        });
-        if (expandedIds.has(node.id) && node.children && node.children.length > 0) {
-          flat = flat.concat(flattenTree(node.children, node.id, depth + 1));
-        }
-      });
-      return flat;
-    },
-    [expandedIds]
-  );
-
-  const flatItems = flattenTree(items);
-
-  // ─── Sync with props ─────────────────────────────────────────────────────
-
-  useEffect(() => {
-    setItems(categories);
-  }, [categories]);
+  const flatItems = useMemo(() => flattenVisibleCategories(categories, expandedIds), [categories, expandedIds]);
 
   // ─── Handlers ─────────────────────────────────────────────────────────────
 
@@ -284,6 +266,8 @@ export function CategoryTree({
     });
   };
 
+  const activeCategory = flatItems.find(item => item.id === activeId);
+
   const handleDragStart = (event: DragStartEvent) => {
     setActiveId(event.active.id);
   };
@@ -292,63 +276,19 @@ export function CategoryTree({
     const { active, over } = event;
     setActiveId(null);
 
-    if (!over) return;
-    if (active.id === over.id) return;
+    if (!over || reorderPending.current) return;
+    const reordered = reorderCategorySiblings(flatItems, String(active.id), String(over.id));
+    if (!reordered.length) return;
 
+    reorderPending.current = true;
     setIsReordering(true);
     try {
-      const activeIndex = flatItems.findIndex((item) => item.id === active.id);
-      const overIndex = flatItems.findIndex((item) => item.id === over.id);
-
-      if (activeIndex === -1 || overIndex === -1) return;
-
-      const reorderedFlat = arrayMove(flatItems, activeIndex, overIndex);
-
-      // Rebuild tree from flat list
-      const buildTreeFromFlat = (flat: any[]): CategoryTree[] => {
-        const map = new Map<string, any>();
-        const roots: CategoryTree[] = [];
-
-        flat.forEach((item) => {
-          map.set(item.id, { ...item, children: [] });
-        });
-
-        flat.forEach((item) => {
-          const node = map.get(item.id);
-          if (item.parentId && map.has(item.parentId)) {
-            const parent = map.get(item.parentId);
-            parent.children.push(node);
-          } else {
-            roots.push(node);
-          }
-        });
-
-        return roots;
-      };
-
-      const newTree = buildTreeFromFlat(reorderedFlat);
-      setItems(newTree);
-
-      const reorderData = reorderedFlat.map((item, index) => ({
-        id: item.id,
-        displayOrder: index,
-        parentId: item.parentId || null,
-      }));
-
-      await onReorder(reorderData);
-      toast.success('Sıralama yeniləndi', {
-        icon: '✅',
-        duration: 3000,
-        position: 'top-center',
-      });
+      await onReorder(reordered);
+      toast.success('Sıralama yeniləndi');
     } catch (error) {
-      toast.error('Sıralama yenilənərkən xəta', {
-        icon: '❌',
-        duration: 4000,
-        position: 'top-center',
-      });
-      setItems(categories);
+      toast.error(error instanceof Error ? error.message : 'Sıralama yenilənərkən xəta');
     } finally {
+      reorderPending.current = false;
       setIsReordering(false);
     }
   };
@@ -366,12 +306,12 @@ export function CategoryTree({
 
   // ─── Empty State ────────────────────────────────────────────────────────
 
-  if (items.length === 0) {
+  if (categories.length === 0) {
     return (
       <div className="text-center py-12 text-slate-500">
         <Folder className="w-12 h-12 mx-auto text-slate-300 mb-3" />
         <p className="text-base font-medium">Heç bir kateqoriya yoxdur</p>
-        <p className="text-sm text-slate-400 mt-1">Yeni kateqoriya yaratmaq üçün "Yeni kateqoriya" düyməsini istifadə edin.</p>
+        <p className="text-sm text-slate-400 mt-1">Yeni kateqoriya yaratmaq üçün «Yeni kateqoriya» düyməsini istifadə edin.</p>
       </div>
     );
   }
@@ -384,12 +324,13 @@ export function CategoryTree({
       collisionDetection={closestCenter}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
+      onDragCancel={() => setActiveId(null)}
     >
       <SortableContext
         items={flatItems.map((item) => item.id)}
         strategy={verticalListSortingStrategy}
       >
-        <div className="space-y-0.5 bg-white rounded-xl border border-slate-200 p-2">
+        <div aria-busy={isReordering} className="space-y-0.5 bg-ui-surface rounded-ui-sm border border-ui-line p-2">
           {flatItems.map((item) => (
             <TreeItem
               key={item.id}
@@ -406,18 +347,9 @@ export function CategoryTree({
       </SortableContext>
 
       <DragOverlay>
-        {activeId ? (
-          <TreeItem
-            category={flatItems.find((item) => item.id === activeId) as CategoryTree}
-            depth={0}
-            isExpanded={false}
-            onToggle={() => {}}
-            onEdit={() => {}}
-            onArchive={() => {}}
-            onDelete={() => {}}
-            isDragOverlay
-          />
-        ) : null}
+        {activeCategory && <div aria-hidden="true" className="flex gap-2 rounded-ui-sm bg-ui-surface p-3 shadow-lg">
+          <GripVertical size={18} /><strong>{activeCategory.name}</strong>
+        </div>}
       </DragOverlay>
     </DndContext>
   );

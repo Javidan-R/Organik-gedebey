@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logger';
 /**
  * Service Worker Registration & Management
  * Enables offline support and background sync
@@ -5,7 +6,7 @@
 
 export async function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) {
-    console.warn('Service Workers not supported')
+    logger.warn('Service Workers not supported')
     return null
   }
 
@@ -14,7 +15,7 @@ export async function registerServiceWorker() {
       scope: '/',
     })
 
-    console.log('✅ Service Worker registered:', registration.scope)
+    logger.info('✅ Service Worker registered:', registration.scope)
 
     // Check for updates
     registration.addEventListener('updatefound', () => {
@@ -22,7 +23,7 @@ export async function registerServiceWorker() {
       if (newWorker) {
         newWorker.addEventListener('statechange', () => {
           if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-            console.log('🔄 New Service Worker available')
+            logger.info('🔄 New Service Worker available')
             // Notify user of update
           }
         })
@@ -31,7 +32,7 @@ export async function registerServiceWorker() {
 
     return registration
   } catch (error) {
-    console.error('Failed to register Service Worker:', error)
+    logger.error('Failed to register Service Worker:', error)
     return null
   }
 }
@@ -47,9 +48,9 @@ export async function unregisterServiceWorker() {
     for (const registration of registrations) {
       await registration.unregister()
     }
-    console.log('Service Worker unregistered')
+    logger.info('Service Worker unregistered')
   } catch (error) {
-    console.error('Failed to unregister:', error)
+    logger.error('Failed to unregister:', error)
   }
 }
 

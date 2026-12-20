@@ -1,38 +1,22 @@
-// components/AppProviders.tsx
 'use client';
+import { Providers } from '@/app/providers';
+import { StorefrontDataSync } from '@/components/StorefrontDataSync';
+import { SessionSync } from '@/components/auth/SessionSync';
+import { StoreHydration } from '@/components/Hydrations';
+import { NotificationListener } from '@/components/NotificationListener';
+import { Toaster } from 'react-hot-toast';
 
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useState } from 'react';
-import { SessionProvider } from 'next-auth/react';
-import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
-
-export function AppProviders({
-  children,
-  session,
-}: {
-  children: React.ReactNode;
-  session?: any;
-}) {
-  const [queryClient] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          queries: {
-            staleTime: 5 * 60 * 1000, // 5 dəqiqə
-            gcTime: 10 * 60 * 1000, // 10 dəqiqə
-            refetchOnWindowFocus: true,
-            retry: 1,
-          },
-        },
-      }),
-  );
-
+export function AppProviders({ children }: { children: React.ReactNode }) {
   return (
-    <SessionProvider session={session}>
-      <QueryClientProvider client={queryClient}>
-        {children}
-        <ReactQueryDevtools initialIsOpen={false} />
-      </QueryClientProvider>
-    </SessionProvider>
+    <Providers>
+      <StoreHydration />
+      <SessionSync />
+      <StorefrontDataSync />
+      {/* Real-time bildirişlər + qlobal toast — hər səhifədə işləyir.
+          Səhifə-səviyyəli <Toaster> mount-ları silinib, tək instance kifayətdir. */}
+      <NotificationListener />
+      <Toaster position="top-center" />
+      {children}
+    </Providers>
   );
 }

@@ -1,17 +1,18 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import Script from 'next/script';
 import './globals.css';
 
+import { APP_CONFIG } from '@/lib/config';
 import { AppProviders } from '@/components/AppProviders';
 import { ServiceWorkerRegister } from '@/components/performance/ServiceWorkerRegister';
 import { WebVitals } from '@/components/performance/WebVitals';
 
 export const metadata: Metadata = {
   title: {
-    default: 'Organik Gədəbəy – Təbii Kənd Məhsulları',
-    template: '%s | Organik Gədəbəy',
+    default: 'Yaylaq – Təbii Kənd Məhsulları',
+    template: '%s | Yaylaq',
   },
-  description: 'Gədəbəy dağlarından birbaşa süfrənizə: ən təbii bal, qaymaq, pendir, bəhməz, sirkə, quru meyvələr. 100% təbii, əl istehsalı.',
+  description: 'Yaylaqda bal, pendir, qaymaq və Azərbaycanın digər kənd nemətlərini seçin. Ünvana çatdırılma və mağazadan təhvil mövcuddur.',
   keywords: [
     'organik məhsullar',
     'kənd məhsulları',
@@ -20,13 +21,13 @@ export const metadata: Metadata = {
     'qaymaq',
     'pendir',
   ],
-  authors: [{ name: 'Organik Gədəbəy', url: 'https://organikgedebey.az' }],
-  metadataBase: new URL(process.env.NEXT_PUBLIC_URL || 'https://organikgedebey.az'),
+  authors: [{ name: 'Yaylaq', url: 'https://yaylaq.az' }],
+  metadataBase: new URL(APP_CONFIG.url),
   openGraph: {
-    title: 'Organik Gədəbəy – Təbii Kənd Məhsulları',
-    description: 'Gədəbəy dağlarından birbaşa süfrənizə...',
-    url: process.env.NEXT_PUBLIC_URL || 'https://organikgedebey.az',
-    siteName: 'Organik Gədəbəy',
+    title: 'Yaylaq – Təbii Kənd Məhsulları',
+    description: 'Azərbaycanın kənd nemətləri, gündəlik və bayram süfrəniz üçün.',
+    url: APP_CONFIG.url,
+    siteName: 'Yaylaq',
     locale: 'az_AZ',
     type: 'website',
     images: [
@@ -34,17 +35,24 @@ export const metadata: Metadata = {
         url: '/og-image.jpg',
         width: 1200,
         height: 630,
-        alt: 'Organik Gədəbəy',
+        alt: 'Yaylaq',
       },
     ],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Organik Gədəbəy',
+    title: 'Yaylaq',
     description: 'Təbii kənd məhsulları',
     images: ['/og-image.jpg'],
-    creator: '@organikgedebey',
+    creator: '@yaylaq',
   },
+};
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+  themeColor: '#20392c',
 };
 
 export default function RootLayout({
@@ -55,17 +63,22 @@ export default function RootLayout({
   const gaId = process.env.NEXT_PUBLIC_GA_ID;
 
   return (
-    <html lang="az" suppressHydrationWarning>
+    <html lang="az" data-scroll-behavior="smooth" suppressHydrationWarning>
       <head>
-        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5" />
-        <meta name="theme-color" content="#4f9f4f" />
-        <link rel="icon" href="/favicon.ico" />
-        <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-        <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
-        <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
+        <meta name="mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+        <meta name="apple-mobile-web-app-title" content="Yaylaq" />
+        <meta name="format-detection" content="telephone=no" />
+        <meta name="msapplication-TileColor" content="#4f9f4f" />
+        <meta name="msapplication-config" content="/browserconfig.xml" />
+        <link rel="icon" href="/yaylaq-mark.jpg" />
+        <link rel="apple-touch-icon" href="/yaylaq-mark.jpg" />
         <link rel="manifest" href="/manifest.json" />
         <link rel="preconnect" href="https://res.cloudinary.com" />
         <link rel="dns-prefetch" href="https://res.cloudinary.com" />
+        <link rel="preconnect" href="https://images.unsplash.com" />
+        <link rel="dns-prefetch" href="https://images.unsplash.com" />
 
         {gaId && (
           <>

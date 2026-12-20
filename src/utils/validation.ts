@@ -63,28 +63,28 @@ export function formatAndValidatePhone(phone: string): { valid: boolean; formatt
 /**
  * Validate positive number
  */
-export function isPositiveNumber(value: any): boolean {
+export function isPositiveNumber(value: unknown): value is number {
   return typeof value === 'number' && !isNaN(value) && value > 0;
 }
 
 /**
  * Validate non-negative number
  */
-export function isNonNegativeNumber(value: any): boolean {
+export function isNonNegativeNumber(value: unknown): value is number {
   return typeof value === 'number' && !isNaN(value) && value >= 0;
 }
 
 /**
  * Validate integer
  */
-export function isInteger(value: any): boolean {
+export function isInteger(value: unknown): value is number {
   return typeof value === 'number' && !isNaN(value) && Number.isInteger(value);
 }
 
 /**
  * Validate number in range
  */
-export function isNumberInRange(value: any, min: number, max: number): boolean {
+export function isNumberInRange(value: unknown, min: number, max: number): boolean {
   return isNonNegativeNumber(value) && value >= min && value <= max;
 }
 
@@ -95,14 +95,14 @@ export function isNumberInRange(value: any, min: number, max: number): boolean {
 /**
  * Validate non-empty string
  */
-export function isNonEmptyString(value: any): boolean {
+export function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
 /**
  * Validate string length
  */
-export function isStringLengthInRange(value: any, min: number, max: number): boolean {
+export function isStringLengthInRange(value: unknown, min: number, max: number): boolean {
   return isNonEmptyString(value) && value.length >= min && value.length <= max;
 }
 
@@ -197,14 +197,14 @@ export function hasDuplicateIds(arr: Array<{ id: string }>): boolean {
 /**
  * Validate price
  */
-export function isValidPrice(value: any): boolean {
+export function isValidPrice(value: unknown): boolean {
   return isNonNegativeNumber(value) && value <= 1000000; // Reasonable max price
 }
 
 /**
  * Validate discount value
  */
-export function isValidDiscountValue(value: any, type: 'percentage' | 'fixed'): boolean {
+export function isValidDiscountValue(value: unknown, type: 'percentage' | 'fixed'): boolean {
   if (!isNonNegativeNumber(value)) return false;
   
   if (type === 'percentage') {
@@ -217,6 +217,6 @@ export function isValidDiscountValue(value: any, type: 'percentage' | 'fixed'): 
 /**
  * Validate stock quantity
  */
-export function isValidStock(value: any): boolean {
+export function isValidStock(value: unknown): boolean {
   return isNonNegativeNumber(value) && isInteger(value) && value <= 10000;
 }

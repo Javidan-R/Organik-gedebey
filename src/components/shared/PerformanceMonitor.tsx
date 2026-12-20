@@ -26,6 +26,7 @@ export function PerformanceMonitor() {
       window.addEventListener('keydown', handleKeyPress);
       return () => window.removeEventListener('keydown', handleKeyPress);
     }
+    return undefined;
   }, [getWebVitals]);
 
   if (process.env.NODE_ENV !== 'development' || !isVisible) {

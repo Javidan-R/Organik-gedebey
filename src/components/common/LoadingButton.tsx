@@ -1,9 +1,12 @@
 
+'use client';
+
+import type { ButtonHTMLAttributes } from 'react';
+
 type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost';
 
-type LoadingButtonProps = {
+type LoadingButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & {
   children: React.ReactNode;
-  onClick: () => void;
   isLoading?: boolean;
   disabled?: boolean;
   variant?: ButtonVariant;
@@ -17,6 +20,8 @@ function LoadingButton({
   disabled,
   variant = 'primary',
   className = '',
+  type = 'button',
+  ...props
 }: LoadingButtonProps) {
   const base =
     'inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold shadow-md transition active:scale-[0.97]';
@@ -40,7 +45,9 @@ function LoadingButton({
 
   return (
     <button
-      type="button"
+      {...props}
+      type={type}
+      aria-busy={isLoading}
       onClick={onClick}
       disabled={isLoading || disabled}
       className={`${base} ${colors} ${className} ${

@@ -1,117 +1,64 @@
-/**
- * Performance Metrics Collection API
- * Collects Web Vitals, Core Web Vitals, and performance alerts
- */
+import { NextRequest, NextResponse } from 'next/server';
+import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
+import { AuthError, requireAuth } from '@/lib/auth';
+import { db } from '@/lib/db';
+import { webVitals } from '@/lib/db/schema';
+import { logger } from '@/lib/logger';
+import { vitalNames, type VitalName, type VitalSummary } from '@/lib/performance/vitals';
 
-import { NextRequest, NextResponse } from 'next/server'
-import { cache, deduplicator } from '@/lib/performance/cache'
+export { POST } from '@/app/api/analytics/web-vitals/route';
 
-interface PerformanceAlert {
-  type: 'slow_metric' | 'memory_leak' | 'high_cpu' | 'network_error'
-  subtype?: string
-  name?: string
-  duration?: number
-  threshold?: number
-  timestamp: number
-  url: string
-}
+const PRIVATE_HEADERS = { 'Cache-Control': 'private, no-store' };
 
-// In-memory store for metrics (in production, use a database)
-const metricsStore: any[] = []
-const alertsStore: PerformanceAlert[] = []
-
-/**
- * POST /api/metrics/vitals
- * Collect Web Vitals data
- */
-export async function POST(request: NextRequest) {
-  try {
-    const data = await request.json()
-
-    const metric = {
-      ...data,
-      receivedAt: new Date().toISOString(),
-      userAgent: request.headers.get('user-agent'),
-      country: request.headers.get('cf-ipl-country'), // Cloudflare header
-    }
-
-    // Store metric
-    metricsStore.push(metric)
-
-    // Keep last 1000 metrics
-    if (metricsStore.length > 1000) {
-      metricsStore.shift()
-    }
-
-    // Alert on poor metrics
-    if (metric.rating === 'poor') {
-      const alert: PerformanceAlert = {
-        type: 'slow_metric',
-        name: metric.name,
-        duration: metric.value,
-        threshold: 0,
-        timestamp: Date.now(),
-        url: metric.url,
-      }
-
-      alertsStore.push(alert)
-
-      // Send to Sentry/monitoring in production
-      if (process.env.NODE_ENV === 'production' && process.env.SENTRY_DSN) {
-        // Capture alert
-        console.warn('📊 Poor metric detected:', metric.name, metric.value)
-      }
-    }
-
-    return NextResponse.json({ success: true }, { status: 200 })
-  } catch (error) {
-    console.error('Failed to process metric:', error)
-    return NextResponse.json({ error: 'Failed to process metric' }, { status: 500 })
-  }
-}
-
-/**
- * GET /api/metrics/vitals/summary
- * Get performance metrics summary
- */
 export async function GET(request: NextRequest) {
   try {
-    if (process.env.NODE_ENV !== 'production') {
-      return NextResponse.json(
-        {
-          metrics: metricsStore.slice(-100),
-          alerts: alertsStore.slice(-50),
-          summary: {
-            totalMetrics: metricsStore.length,
-            avgMetrics: calculateAverages(metricsStore),
-            poorMetricsCount: metricsStore.filter((m) => m.rating === 'poor')
-              .length,
-          },
-        },
-        { status: 200 }
-      )
-    }
+    await requireAuth(request, ['ADMIN', 'MANAGER', 'SUPERADMIN']);
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const filter = and(gte(webVitals.createdAt, since), inArray(webVitals.metricName, vitalNames));
+    const [grouped, poor] = await Promise.all([
+      db.select({
+        name: webVitals.metricName,
+        average: sql<number>`avg(${webVitals.value})`.mapWith(Number),
+        samples: sql<number>`count(*)`.mapWith(Number),
+        poor: sql<number>`count(*) filter (where ${webVitals.rating} = 'poor')`.mapWith(Number),
+      }).from(webVitals).where(filter).groupBy(webVitals.metricName),
+      db.select({
+        id: webVitals.id,
+        name: webVitals.metricName,
+        value: webVitals.value,
+        path: webVitals.url,
+        timestamp: webVitals.createdAt,
+      }).from(webVitals)
+        .where(and(filter, eq(webVitals.rating, 'poor')))
+        .orderBy(desc(webVitals.createdAt), desc(webVitals.id))
+        .limit(20),
+    ]);
 
-    return NextResponse.json({ error: 'Not available' }, { status: 403 })
+    const summary: VitalSummary = {
+      totalMetrics: grouped.reduce((total, row) => total + row.samples, 0),
+      poorMetricsCount: grouped.reduce((total, row) => total + row.poor, 0),
+      metrics: grouped.map(row => ({ ...row, name: row.name as VitalName })),
+      alerts: poor.map(row => ({
+        ...row,
+        value: Number(row.value),
+        path: sanitizeStoredPath(row.path),
+        timestamp: row.timestamp.toISOString(),
+      })),
+    };
+    return NextResponse.json(summary, { headers: PRIVATE_HEADERS });
   } catch (error) {
-    console.error('Failed to get metrics:', error)
-    return NextResponse.json({ error: 'Failed to get metrics' }, { status: 500 })
+    if (error instanceof AuthError) {
+      return NextResponse.json({ error: error.message }, { status: error.status, headers: PRIVATE_HEADERS });
+    }
+    logger.error('[web-vitals] Xülasə yüklənmədi', { error });
+    return NextResponse.json({ error: 'Performans məlumatı yüklənmədi' }, { status: 503, headers: PRIVATE_HEADERS });
   }
 }
 
-function calculateAverages(metrics: any[]): Record<string, number> {
-  const byType: Record<string, number[]> = {}
-
-  for (const metric of metrics) {
-    if (!byType[metric.name]) byType[metric.name] = []
-    byType[metric.name].push(metric.value)
+function sanitizeStoredPath(value: string) {
+  try {
+    return new URL(value, 'https://relative.invalid').pathname;
+  } catch {
+    return '/';
   }
-
-  const averages: Record<string, number> = {}
-  for (const [name, values] of Object.entries(byType)) {
-    const sum = values.reduce((a, b) => a + b, 0)
-    averages[name] = Math.round(sum / values.length)
-  }
-
-  return averages
 }

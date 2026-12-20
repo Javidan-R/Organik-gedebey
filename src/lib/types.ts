@@ -1,6 +1,9 @@
+import type { ProductRegionSetting } from '@/lib/commerce/regions';
+import type { HomeEditorialSceneId, HomeSceneId } from '@/data/home-scenes';
 // src/lib/types.ts
 
-import { Product, Variant as ProductVariant, Review as ProductReview, Category as ProductCategory } from "@/types/products";
+import { Product, Variant as ProductVariant, Review as ProductReview } from "@/types/products";
+import { Category as ProductCategory } from "@/types/category";
 
 
 
@@ -64,6 +67,30 @@ export type AdminUIState = {
 // Mövcud Tiplərin Düzəlişi və Genişləndirilməsi
 // ————————————————————————————————————————————————————————
 
+export type HomeHeroSlide = {
+  id?: string;
+  label?: string;
+  regionId?: string;
+  image?: string;
+  kicker?: string;
+  badge?: string;
+  title?: string;
+  accent?: string;
+  text?: string;
+  ctaText?: string;
+  ctaLink?: string;
+  secondaryText?: string;
+  secondaryLink?: string;
+  position?: string;
+};
+
+export type HomeStoryId = 'morning' | 'gift' | 'village';
+export type HomeStoryCard = {
+  title?: string;
+  description?: string;
+  image?: string;
+};
+
 export type StorefrontConfig = {
   // Əsas
   storeName: string;            // Mağaza adı — həm UI, həm metadata
@@ -84,9 +111,28 @@ export type StorefrontConfig = {
   heroButtonText: string;
   heroButtonLink: string;
   heroImageUrl?: string;
-  heroHighlightText?: string;  
-  heroSliderTitle?:string;
+  heroHighlightText?: string;
+  heroPhotoStoriesEnabled?: boolean;
+  heroCarouselEnabled?: boolean;
+  heroSpotlightEnabled?: boolean;
+  heroSlideProductIds?: Partial<Record<HomeEditorialSceneId, string>>;
+  heroCarouselAutoplay?: boolean;
+  heroCarouselSeconds?: number;
+  heroSceneImages?: Partial<Record<Exclude<HomeSceneId, 'pasture'>, string>>;
+  homeStoryCards?: Partial<Record<HomeStoryId, HomeStoryCard>>;
+  homeVillageTitle?: string;
+  homeVillageDescription?: string;
+  homeVillageImageUrl?: string;
+  heroRegionCollectionEnabled?: boolean;
+  heroSliderTitle?: string;
+  homeSectionLayout?: import('@/lib/storefront/home-layout').HomeSectionPlacement[];
+  heroMarketTitle?: string;
+  heroMarketDescription?: string;
+  heroMarketProductIds?: string[];
   heroSubtitleHighlight?:string;
+  /** Premium marketing slaydları — boşdursa defolt səhnələr istifadə olunur */
+  heroSlides?: HomeHeroSlide[];
+  productRegions?: ProductRegionSetting[];
    heroSecondaryText: string,
   heroSecondaryLink: string,
    // İtalik / rəngli hissə
@@ -151,6 +197,7 @@ export type StorefrontConfig = {
   // Analitika
   googleAnalyticsId?: string;
   facebookPixelId?: string;
+  gtmId?: string;
   // Xüsusi
   customCss?: string;
   customJs?: string;
@@ -158,7 +205,10 @@ export type StorefrontConfig = {
   trustBadges: Array<{ icon: string; title: string; description: string; link?: string }>;
   // Maliyyə
   vatRate?: number;
+  working_hours?: string;
   shippingFee?: number;
+  freeShippingThreshold?: number;
+  deliveryPolicy?: import('./commerce/delivery').DeliveryPolicy;
   // Layout & Spacing
   containerWidth?: 'narrow' | 'default' | 'wide' | 'full';
   spacingSize?: 'compact' | 'medium' | 'relaxed' | 'spacious';
@@ -166,12 +216,89 @@ export type StorefrontConfig = {
   headingFont?: string;
   // Animations
   enablePageTransitions?: boolean;
-  animationSpeed?: 'slow' | 'normal' | 'fast';
+  animationSpeed?: 'slow' | 'normal' | 'fast' | 'instant';
   // UI Effects
   enableHoverEffects?: boolean;
   enableShadows?: boolean;
   enableRoundedCorners?: boolean;
   enableGradients?: boolean;
+  // === Runtime genişləndirmələr (Ayarlar mərkəzi → storefront) ===
+  maintenanceMode?: boolean;
+  maintenanceMessage?: string;
+  showAnnouncementBanner?: boolean;
+  announcementText?: string;
+  announcementColor?: string;
+  mainNavigation?: Array<{ label: string; href: string; icon?: string }>;
+  testimonials?: Array<{ name: string; role?: string; text: string; rating?: number; avatar?: string }>;
+  faq?: Array<{ question: string; answer: string }>;
+  // === Funksionallıq flag-ları ===
+  enableWishlist?: boolean;
+  enableReviews?: boolean;
+  enableLiveChat?: boolean;
+  enableWhatsappButton?: boolean;
+  enableLowStockBadge?: boolean;
+  enableVatOnPrices?: boolean;
+  // === Məhsul kartı ===
+  productCardConfig?: {
+    layout?: 'grid' | 'list';
+    showRating?: boolean;
+    showDiscountBadge?: boolean;
+    showStockIndicator?: boolean;
+    showAddToCartButton?: boolean;
+    cardStyle?: 'default' | 'compact' | 'premium';
+  };
+  // === Katalog görünüşü ===
+  productViewMode?: string;
+  productsPerPage?: string;
+  defaultSort?: string;
+  gridColumns?: string;
+  showProductDescription?: boolean;
+  showStockQuantity?: boolean;
+  showAddToCartNotification?: boolean;
+  // === Dinamik elementlər / widget-lar ===
+  recentlyViewed?: { enabled?: boolean; maxItems?: number };
+  backToTop?: { enabled?: boolean; showAfter?: number };
+  stockIndicator?: { enabled?: boolean; type?: 'bar' | 'text'; threshold?: number };
+  socialSharing?: { enabled?: boolean; platforms?: string[] };
+  minimumOrderAmount?: { enabled?: boolean; amount?: number; message?: string };
+  /** Səbət biznes qaydaları — /admin/basket-config tərəfindən idarə olunur */
+  basketRules?: {
+    minOrderAmount?: number;
+    maxBasketItems?: number;
+    maxLineQuantity?: number;
+    freeDeliveryThreshold?: number;
+    standardDeliveryFee?: number;
+    stockReservationMinutes?: number;
+    onPriceChange?: 'warn' | 'autoUpdate' | 'block';
+    onOutOfStock?: 'remove' | 'warn' | 'keep';
+    guestMerge?: 'merge' | 'replace' | 'keepGuest';
+    basketTimeoutDays?: number;
+    crossSellEnabled?: boolean;
+    couponEnabled?: boolean;
+    volumeDiscount?: { enabled?: boolean; threshold?: number; percent?: number };
+  };
+  deliveryDatePicker?: { enabled?: boolean; minDays?: number; maxDays?: number };
+  cookieConsent?: { enabled?: boolean; message?: string; policyLink?: string };
+  businessHours?: { open?: string; close?: string; label?: string };
+  mapUrl?: string;
+  // === Analitika & chat ===
+  googleTagManagerId?: string;
+  liveChatScript?: string;
+  customAnalyticsCode?: string;
+  // === Sosial şəbəkələr (geniş) ===
+  socialLinks?: {
+    facebook?: string; instagram?: string; twitter?: string;
+    youtube?: string; tiktok?: string; whatsapp?: string;
+  };
+  dailyReport?: {
+    budgetPercent?: number;
+    marginTarget?: number;
+    idleDays?: number;
+    monthlySalesTarget?: number;
+    expenseRatioLimit?: number;
+    marginFloor?: number;
+    spoilageLimit?: number;
+  };
 };
 
 

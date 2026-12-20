@@ -5,7 +5,8 @@ import { db } from '@/lib/db';
 import { baskets, basketProducts } from '@/lib/db/schema';
 import { eq, and } from 'drizzle-orm';
 import { z } from 'zod';
-
+import { logger } from '@/lib/logger';
+ 
 // ─── Schema ──────────────────────────────────────────────────────────────────
 const addProductToBasketSchema = z.object({
   basketId: z.string().uuid(),
@@ -18,12 +19,12 @@ const addProductToBasketSchema = z.object({
 // ─── GET - Get baskets that contain this product ───────────────────────────────
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
 
-    const productId = params.id;
+    const productId = (await params).id;
 
     // Find all baskets that contain this product
     const basketProductRelations = await db
@@ -62,7 +63,7 @@ export async function GET(
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('Product baskets GET error:', error);
+    logger.error('Product baskets GET error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }
@@ -70,12 +71,12 @@ export async function GET(
 // ─── POST - Add product to a basket ────────────────────────────────────────────
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     await requireAuth(request, ['ADMIN', 'SUPERADMIN']);
 
-    const productId = params.id;
+    const productId = (await params).id;
     const body = await request.json();
     const validatedData = addProductToBasketSchema.parse(body);
 
@@ -130,7 +131,7 @@ export async function POST(
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: 'Validasiya xətası', details: error.issues }, { status: 400 });
     }
-    console.error('Product baskets POST error:', error);
+    logger.error('Product baskets POST error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }
@@ -138,12 +139,12 @@ export async function POST(
 // ─── DELETE - Remove product from a basket ───────────────────────────────────────
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     await requireAuth(request, ['ADMIN', 'SUPERADMIN']);
 
-    const productId = params.id;
+    const productId = (await params).id;
     const { searchParams } = new URL(request.url);
     const basketId = searchParams.get('basketId');
     const basketVariantId = searchParams.get('basketVariantId');
@@ -166,7 +167,7 @@ export async function DELETE(
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('Product baskets DELETE error:', error);
+    logger.error('Product baskets DELETE error:', error);
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }

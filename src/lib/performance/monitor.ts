@@ -97,25 +97,6 @@ class PerformanceMonitor {
     const warning = `⚠️ Slow ${type}: ${entry.name} (${entry.duration.toFixed(0)}ms)`
     console.warn(warning)
 
-    // Send to analytics
-    if (process.env.NODE_ENV === 'production') {
-      this.sendAlert({
-        type: 'slow_metric',
-        subtype: type,
-        name: entry.name,
-        duration: entry.duration,
-        threshold: this.thresholds[type as keyof typeof this.thresholds] || 0,
-      })
-    }
-  }
-
-  private sendAlert(alert: any) {
-    if (navigator.sendBeacon) {
-      navigator.sendBeacon(
-        '/api/metrics/alerts',
-        JSON.stringify(alert)
-      )
-    }
   }
 
   getMetrics(): PerformanceMetrics | null {

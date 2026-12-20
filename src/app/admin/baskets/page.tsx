@@ -1,20 +1,31 @@
 // src/app/admin/baskets/page.tsx
 'use client';
 
-import { useMemo, useState, useCallback, useEffect } from 'react';
+import { useMemo, useState, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Plus,
-  Search,
+  Search, 
   LayoutGrid,
   Rows3,
   SlidersHorizontal,
   PackageSearch,
   BarChart3,
+  Layers,
+  ShoppingBasket,
+  Check,
+  Archive,
+  ArchiveRestore,
+  Trash2,
+  X,
 } from 'lucide-react';
 import { Button } from '@/components/atoms/button';
 import { Input } from '@/components/atoms/input';
 import { Select } from '@/components/atoms/select';
+import TableTemplatesManager from '@/components/admin/baskets/TableTemplatesManager';
+import { useAdminCategories } from '@/hooks/useCategories';
+import { useProducts } from '@/hooks/useProducts';
+import '@/components/admin/baskets/basket-studio.css';
 import BasketCard from '@/components/admin/baskets/BasketCard';
 import BasketEditModal from '@/components/admin/baskets/BasketEditModal';
 import { SkeletonGrid } from '@/components/admin/molecules/SkeletonGrid';
@@ -80,9 +91,13 @@ function applyFiltersAndSort(
 // Əsas Komponent
 // ═══════════════════════════════════════════════════════════════
 export default function AdminBaskets() {
+  const [workspace, setWorkspace] = useState<'baskets' | 'tables'>('baskets');
+  useProducts();
+  useAdminCategories();
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [editingBasket, setEditingBasket] = useState<Basket | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   // Filtlər
   const [filters, setFilters] = useState<FilterState>({
@@ -120,6 +135,67 @@ export default function AdminBaskets() {
 
   const activeCount = baskets.filter((b) => !b.archived).length;
   const archivedCount = baskets.filter((b) => b.archived).length;
+
+  // ══════════════════════════════════════════════════════
+  // Bulk seçim
+  // ══════════════════════════════════════════════════════
+  const toggleSelect = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const allFilteredSelected =
+    filteredBaskets.length > 0 &&
+    filteredBaskets.every((b) => selectedIds.has(b.id));
+
+  const toggleSelectAll = useCallback(() => {
+    setSelectedIds((prev) => {
+      if (filteredBaskets.every((b) => prev.has(b.id))) {
+        const next = new Set(prev);
+        filteredBaskets.forEach((b) => next.delete(b.id));
+        return next;
+      }
+      const next = new Set(prev);
+      filteredBaskets.forEach((b) => next.add(b.id));
+      return next;
+    });
+  }, [filteredBaskets]);
+
+  // Seçim filtr dəyişəndə saxlanılır — bulk əməliyyatlar görünməyənləri də əhatə edə bilər
+
+  const runBulk = useCallback(
+    async (action: 'archive' | 'unarchive' | 'delete') => {
+      const ids = [...selectedIds];
+      if (ids.length === 0) return;
+      if (action === 'delete' && !confirm(`${ids.length} səbəti silmək istədiyinizə əminsiniz? Bu əməliyyat geri qayıdılmazdır.`)) return;
+      const mutation =
+        action === 'archive'
+          ? archiveBasketMutation
+          : action === 'unarchive'
+            ? unarchiveBasketMutation
+            : deleteBasketMutation;
+      let ok = 0;
+      let fail = 0;
+      for (const id of ids) {
+        try {
+          await mutation.mutateAsync(id);
+          ok++;
+        } catch {
+          fail++;
+        }
+      }
+      const labels = { archive: 'arxivləşdirildi', unarchive: 'arxivdən çıxarıldı', delete: 'silindi' };
+      if (fail === 0) toast.success(`${ok} səbət ${labels[action]}`);
+      else toast.error(`${ok} uğurlu, ${fail} uğursuz`);
+      setSelectedIds(new Set());
+      refetch();
+    },
+    [selectedIds, archiveBasketMutation, unarchiveBasketMutation, deleteBasketMutation, refetch]
+  );
 
   // ══════════════════════════════════════════════════════
   // Handler-lar
@@ -197,15 +273,16 @@ export default function AdminBaskets() {
   // UI
   // ══════════════════════════════════════════════════════
   return (
-    <div className="min-h-screen bg-gradient-to-br from-emerald-50 via-white to-slate-50">
+    <div className="basket-admin-workspace">
       {/* ─── Header ──────────────────────────── */}
       <div className="sticky top-0 z-30 border-b border-emerald-100/50 bg-white/70 backdrop-blur-xl">
         <div className="mx-auto max-w-7xl px-4 py-4 md:px-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h1 className="text-2xl font-bold text-gray-900">Səbətlər</h1>
+              <span className="studio-kicker">KATALOQ / SƏBƏT STUDİYASI</span>
+              <h1 className="text-2xl font-bold text-gray-900 mt-1">Səbətlər və süfrə seçimləri</h1>
               <p className="text-sm text-gray-600 mt-1">
-                {activeCount} aktiv • {archivedCount} arxivlənmiş
+                Hazır paketlər, məhsul tərkibi və ana səhifə süfrələri bir yerdə.
               </p>
             </div>
             <div className="flex items-center gap-3">
@@ -237,6 +314,17 @@ export default function AdminBaskets() {
 
       {/* ─── Filter Panel ───────────────────── */}
       <main className="mx-auto max-w-7xl px-4 py-6 md:px-6">
+        <nav className="basket-workspace-nav" aria-label="Səbət idarəetməsi">
+          <button type="button" aria-pressed={workspace === 'baskets'} onClick={() => setWorkspace('baskets')}><ShoppingBasket size={17} /> Hazır səbətlər <span>{baskets.length}</span></button>
+          <button type="button" aria-pressed={workspace === 'tables'} onClick={() => setWorkspace('tables')}><Layers size={17} /> Ana səhifə süfrələri</button>
+        </nav>
+        {workspace === 'tables' ? <TableTemplatesManager /> : <>
+        <div className="basket-workspace-stats">
+          <div><span>Yüklənən səbətlər</span><b>{baskets.length}</b><small>Cari seçim üzrə kataloq</small></div>
+          <div><span>Vitrinə açıq</span><b>{baskets.filter(b => !b.archived && b.isActive).length}</b><small>Aktiv və arxivdə olmayan</small></div>
+          <div><span>Stokda azalan</span><b>{baskets.filter(b => (b.stock || 0) > 0 && (b.stock || 0) < 10).length}</b><small>10 ədəddən az qalan</small></div>
+          <div><span>Tərkibi hazırlanmalı</span><b>{baskets.filter(b => !b.products?.length).length}</b><small>Kataloq məhsulu əlavə edin</small></div>
+        </div>
         <div className="mb-8 overflow-hidden rounded-2xl border border-emerald-100/50 bg-white/80 shadow-lg backdrop-blur-sm">
           <div className="p-5">
             <div className="flex flex-col gap-4 md:flex-row">
@@ -277,8 +365,9 @@ export default function AdminBaskets() {
                 >
                   <SlidersHorizontal className="h-4 w-4" /> Ətraflı
                 </Button>
-                <div className="flex overflow-hidden rounded-lg border border-slate-200 bg-white">
+                <div className="flex overflow-hidden rounded-lg border border-ui-line bg-ui-surface">
                   <button
+                    aria-label="Kart görünüşü" aria-pressed={viewMode === 'grid'}
                     onClick={() => setViewMode('grid')}
                     className={`p-2 transition ${
                       viewMode === 'grid'
@@ -289,6 +378,7 @@ export default function AdminBaskets() {
                     <LayoutGrid className="h-4 w-4" />
                   </button>
                   <button
+                    aria-label="Siyahı görünüşü" aria-pressed={viewMode === 'list'}
                     onClick={() => setViewMode('list')}
                     className={`p-2 transition ${
                       viewMode === 'list'
@@ -324,7 +414,7 @@ export default function AdminBaskets() {
                             stockFilter: e.target.value as any,
                           }))
                         }
-                        className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-sm shadow-sm focus:border-emerald-500 focus:outline-none"
+                        className="w-full rounded-ui-sm border border-ui-line bg-ui-surface p-2.5 text-sm shadow-ui focus:border-emerald-500 focus:outline-none"
                       >
                         <option value="all">Hamısı</option>
                         <option value="in_stock">Stokda var</option>
@@ -364,7 +454,7 @@ export default function AdminBaskets() {
                             sortKey: e.target.value as any,
                           }))
                         }
-                        className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-sm shadow-sm focus:border-emerald-500 focus:outline-none"
+                        className="w-full rounded-ui-sm border border-ui-line bg-ui-surface p-2.5 text-sm shadow-ui focus:border-emerald-500 focus:outline-none"
                       >
                         <option value="newest">Ən yeni</option>
                         <option value="price_asc">Qiymət (artan)</option>
@@ -378,6 +468,65 @@ export default function AdminBaskets() {
             </AnimatePresence>
           </div>
         </div>
+        <div className="flex items-center justify-between gap-3 mb-5 text-xs text-slate-500">
+          <label className="flex items-center gap-2 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={allFilteredSelected}
+              onChange={toggleSelectAll}
+              className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+            />
+            <span>{filteredBaskets.length} səbət göstərilir</span>
+          </label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={filters.showArchived} onChange={e => setFilters(prev => ({ ...prev, showArchived: e.target.checked }))} /> Arxivdə olanları göstər</label>
+        </div>
+
+        {/* ─── Bulk əməliyyat paneli ─────────── */}
+        <AnimatePresence>
+          {selectedIds.size > 0 && (
+            <motion.div
+              initial={{ opacity: 0, y: -12, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -12, scale: 0.98 }}
+              className="mb-5 flex flex-wrap items-center gap-3 rounded-2xl border-2 border-emerald-700/30 bg-emerald-950 px-4 py-3 text-white shadow-xl shadow-emerald-950/20"
+            >
+              <span className="text-xs font-black uppercase tracking-wider">
+                {selectedIds.size} səbət seçildi
+              </span>
+              <div className="flex flex-wrap items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => runBulk('archive')}
+                  className="flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 px-3.5 py-2 text-[11px] font-black uppercase tracking-wider transition"
+                >
+                  <Archive className="w-3.5 h-3.5" /> Arxivlə
+                </button>
+                <button
+                  type="button"
+                  onClick={() => runBulk('unarchive')}
+                  className="flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 px-3.5 py-2 text-[11px] font-black uppercase tracking-wider transition"
+                >
+                  <ArchiveRestore className="w-3.5 h-3.5" /> Arxivdən çıxar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => runBulk('delete')}
+                  className="flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 px-3.5 py-2 text-[11px] font-black uppercase tracking-wider transition"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Sil
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds(new Set())}
+                  aria-label="Seçimi təmizlə"
+                  className="rounded-xl bg-white/10 hover:bg-white/20 p-2 transition"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* ─── Məzmun ───────────────────────── */}
         {isLoading ? (
@@ -437,18 +586,33 @@ export default function AdminBaskets() {
             }
           >
             {filteredBaskets.map((basket) => (
-              <BasketCard
-                key={basket.id}
-                basket={basket}
-                onEdit={setEditingBasket}
-                onArchive={handleArchive}
-                onUnarchive={handleUnarchive}
-                onDelete={handleDelete}
-                viewMode={viewMode}
-              />
+              <div key={basket.id} className="relative">
+                <button
+                  type="button"
+                  onClick={() => toggleSelect(basket.id)}
+                  aria-label={selectedIds.has(basket.id) ? 'Seçimi ləğv et' : 'Səbəti seç'}
+                  aria-pressed={selectedIds.has(basket.id)}
+                  className={`absolute top-3 right-3 z-20 flex h-6 w-6 items-center justify-center rounded-full border-2 shadow-md transition-all ${
+                    selectedIds.has(basket.id)
+                      ? 'border-emerald-700 bg-emerald-700 text-white scale-110'
+                      : 'border-slate-300 bg-white/90 text-transparent hover:border-emerald-500 hover:text-emerald-600'
+                  }`}
+                >
+                  <Check className="w-3.5 h-3.5" strokeWidth={3.5} />
+                </button>
+                <BasketCard
+                  basket={basket}
+                  onEdit={setEditingBasket}
+                  onArchive={handleArchive}
+                  onUnarchive={handleUnarchive}
+                  onDelete={handleDelete}
+                  viewMode={viewMode}
+                />
+              </div>
             ))}
           </div>
         )}
+        </>}
       </main>
 
       {/* ─── Edit Modal ─────────────────────── */}

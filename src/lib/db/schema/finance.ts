@@ -109,6 +109,7 @@ export const financeLedger = pgTable(
   (table) => ({
     accountIdx: index('finance_ledger_account_idx').on(table.accountId),
     dateIdx: index('finance_ledger_date_idx').on(table.date),
+    accountDateIdx: index('finance_ledger_account_date_idx').on(table.accountId, table.date),
     refIdx: index('finance_ledger_ref_idx').on(table.refKind, table.refId),
   })
 );

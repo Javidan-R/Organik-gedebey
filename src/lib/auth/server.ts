@@ -30,27 +30,13 @@ export const customerCookieOptions: Partial<ResponseCookie> = {
   path: '/',
   maxAge: 7 * 24 * 60 * 60, // 7 gün
 }
-// ─── getCustomerFromRequest ────────────────────────────────────────────────
-// Sync helper — cookie-dən JWT decode (verify etmir, yalnız payload oxuyur)
-// API route-larında istifadə üçün əlavə edilmişdir.
-// NOT: Tam doğrulama üçün requireAuth() istifadə edin.
-import { COOKIE_CUSTOMER } from '@/lib/auth/jwt'
+// Customer-only session validation for legacy account routes.
 import type { NextRequest } from 'next/server'
 
-export function getCustomerFromRequest(req: NextRequest): { sub: string; email: string; role: string } | null {
+export async function getCustomerFromRequest(req: NextRequest): Promise<{ sub: string; email: string; role: string } | null> {
   try {
-    const token = req.cookies.get(COOKIE_CUSTOMER)?.value
-    if (!token) return null
-    // JWT payload-ı decode et (base64) — verify etmirik çünki bu sync helper-dir
-    // Real routes-da requireAuth() istifadə edin
-    const parts = token.split('.')
-    if (parts.length !== 3) return null
-    const payloadPart = parts[1]
-    if (!payloadPart) return null
-    const payload = JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf8'))
-    if (!payload?.sub) return null
-    return { sub: payload.sub, email: payload.email ?? '', role: payload.role ?? 'CUSTOMER' }
-  } catch {
-    return null
-  }
+    const { requireCustomerAuth } = await import('@/lib/auth');
+    const { user } = await requireCustomerAuth(req);
+    return { sub: user.id, email: user.email, role: user.role };
+  } catch { return null; }
 }

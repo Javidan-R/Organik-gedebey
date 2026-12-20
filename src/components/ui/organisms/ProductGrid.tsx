@@ -6,13 +6,17 @@ import {
   useCallback,
   useMemo,
   useEffect,
-  useRef,
   memo,
   useTransition,
 } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
+import { usePagination } from '@/hooks/usePagination';
+import { JsonLd } from '@/components/seo/JsonLd';
+import { APP_CONFIG } from '@/lib/config';
+import { productOffer } from '@/lib/commerce/product-offer';
+import { avgRating } from '@/lib/calc';
 import { Product } from "@/types/products";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence } from "@/lib/motion";
 import { RusticProductCard } from "./RusticProductCard";
 import {
   Grid,
@@ -51,8 +55,10 @@ interface ProductGridProps {
   variant?: ProductGridVariant;
   showControls?: boolean;
   initialViewMode?: "grid" | "list";
+  viewMode?: "grid" | "list";
   initialSort?: SortKey;
   itemsPerPage?: number;
+  gridColumns?: 2 | 3 | 4;
   className?: string;
   enableUrlSync?: boolean;
 }
@@ -109,21 +115,17 @@ function sortProducts(products: Product[], sort: SortKey): Product[] {
     case "price-asc":
       return arr.sort(
         (a, b) =>
-          (a.variants?.[0]?.price ?? a.price ?? 0) -
-          (b.variants?.[0]?.price ?? b.price ?? 0)
+          productOffer(a).price -
+          productOffer(b).price
       );
     case "price-desc":
       return arr.sort(
         (a, b) =>
-          (b.variants?.[0]?.price ?? b.price ?? 0) -
-          (a.variants?.[0]?.price ?? a.price ?? 0)
+          productOffer(b).price -
+          productOffer(a).price
       );
     case "rating": {
-      const getRating = (p: Product) =>
-        p.reviews?.length
-          ? p.reviews.reduce((s, r) => s + (r.rating ?? 0), 0) /
-            p.reviews.length
-          : 0;
+      const getRating = avgRating;
       return arr.sort((a, b) => getRating(b) - getRating(a));
     }
     case "name":
@@ -131,36 +133,6 @@ function sortProducts(products: Product[], sort: SortKey): Product[] {
     default:
       return arr;
   }
-}
-
-// ─── usePagination hook ──────────────────────────────────────────
-function usePagination(
-  totalItems: number,
-  itemsPerPage: number,
-  currentPage: number,
-  onPageChange: (page: number) => void
-) {
-  const totalPages = Math.max(1, Math.ceil(totalItems / itemsPerPage));
-  const safePage = Math.min(currentPage, totalPages);
-
-  const pages = useMemo(() => {
-    const delta = 2;
-    const range: (number | "...")[] = [];
-    for (let i = 1; i <= totalPages; i++) {
-      if (
-        i === 1 ||
-        i === totalPages ||
-        (i >= safePage - delta && i <= safePage + delta)
-      ) {
-        range.push(i);
-      } else if (range[range.length - 1] !== "...") {
-        range.push("...");
-      }
-    }
-    return range;
-  }, [totalPages, safePage]);
-
-  return { totalPages, safePage, pages };
 }
 
 // ─── Filter types & hook ─────────────────────────────────────────
@@ -188,33 +160,21 @@ function useProductFilters(products: Product[], filters: Filters): Product[] {
       const min = parseFloat(filters.minPrice);
       if (!isNaN(min))
         filtered = filtered.filter(
-          (p) => (p.variants?.[0]?.price ?? p.price ?? 0) >= min
+          (p) => productOffer(p).price >= min
         );
     }
     if (filters.maxPrice) {
       const max = parseFloat(filters.maxPrice);
       if (!isNaN(max))
         filtered = filtered.filter(
-          (p) => (p.variants?.[0]?.price ?? p.price ?? 0) <= max
+          (p) => productOffer(p).price <= max
         );
     }
     if (filters.inStock) {
-      filtered = filtered.filter((p) => {
-        const stock =
-          p.variants?.reduce((s, v) => s + (v.stock ?? 0), 0) ?? 0;
-        return stock > 0;
-      });
+      filtered = filtered.filter(p => productOffer(p).available);
     }
     if (filters.onDiscount) {
-      filtered = filtered.filter((p) => {
-        const now = new Date();
-        return (
-          p.discountType &&
-          p.discountValue &&
-          (!p.discountStart || new Date(p.discountStart) <= now) &&
-          (!p.discountEnd || new Date(p.discountEnd) >= now)
-        );
-      });
+      filtered = filtered.filter(p => { const offer = productOffer(p); return offer.price < offer.basePrice; });
     }
     return filtered;
   }, [products, filters]);
@@ -223,7 +183,7 @@ function useProductFilters(products: Product[], filters: Filters): Product[] {
 // ─── SkeletonCard ─────────────────────────────────────────────────
 const SkeletonCard = memo(function SkeletonCard() {
   return (
-    <div className="animate-pulse rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+    <div className="animate-pulse rounded-ui border border-ui-line bg-ui-surface p-4 shadow-ui">
       <div className="aspect-[4/3] w-full rounded-xl bg-slate-200" />
       <div className="mt-3 h-4 w-3/4 rounded bg-slate-200" />
       <div className="mt-2 h-3 w-1/2 rounded bg-slate-200" />
@@ -232,25 +192,6 @@ const SkeletonCard = memo(function SkeletonCard() {
   );
 });
 
-// ─── useIntersection hook ─────────────────────────────────────────
-function useIntersection(
-  ref: React.RefObject<Element | null>,
-  onIntersect: () => void,
-  enabled: boolean
-) {
-  useEffect(() => {
-    if (!enabled || !ref.current) return;
-    const el = ref.current;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) onIntersect();
-      },
-      { rootMargin: "200px" }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [ref, onIntersect, enabled]);
-}
 
 // ─── CardWrapper ──────────────────────────────────────────────────
 const CardWrapper = memo(function CardWrapper({
@@ -271,11 +212,11 @@ const CardWrapper = memo(function CardWrapper({
   const badge = VARIANT_BADGE[variant];
   return (
     <motion.div
-      initial={index < 12 ? { opacity: 0, y: 12 } : false}
+      initial={index < 6 ? { y: 6 } : false}
       animate={{ opacity: 1, y: 0 }}
       transition={
-        index < 12
-          ? { duration: 0.25, delay: Math.min(index * 0.04, 0.4) }
+        index < 6
+          ? { duration: 0.2, delay: index * 0.018 }
           : undefined
       }
       className="relative group"
@@ -296,6 +237,8 @@ const CardWrapper = memo(function CardWrapper({
         currency={currency}
         addToCart={addToCart}
         layout={viewMode}
+        priority={index < 4}
+        index={index}
       />
     </motion.div>
   );
@@ -341,7 +284,7 @@ const ControlsBar = memo(function ControlsBar({
         <div className="relative">
           <button
             onClick={() => setSortOpen((p) => !p)}
-            className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold shadow-sm hover:border-emerald-300 transition-colors"
+            className="flex items-center gap-2 rounded-ui-sm border border-ui-line bg-ui-surface px-3 py-2 text-xs font-semibold shadow-ui hover:border-emerald-300 transition-colors"
             aria-expanded={sortOpen}
             aria-haspopup="listbox"
           >
@@ -365,7 +308,7 @@ const ControlsBar = memo(function ControlsBar({
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 6, scale: 0.97 }}
                   transition={{ duration: 0.15 }}
-                  className="absolute right-0 top-full mt-1.5 z-30 w-44 bg-white rounded-2xl shadow-2xl border border-slate-100 overflow-hidden"
+                  className="absolute right-0 top-full mt-1.5 z-30 w-44 bg-ui-surface rounded-ui shadow-2xl border border-ui-line overflow-hidden"
                   role="listbox"
                 >
                   {SORT_OPTIONS.map((opt) => (
@@ -391,7 +334,7 @@ const ControlsBar = memo(function ControlsBar({
             )}
           </AnimatePresence>
         </div>
-        <div className="flex items-center bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
+        <div className="flex items-center bg-ui-surface border border-ui-line rounded-ui-sm overflow-hidden shadow-ui">
           {(
             [
               { mode: "grid" as const, icon: Grid },
@@ -473,7 +416,7 @@ const FilterPanel = memo(function FilterPanel({
                   value={filters.search}
                   onChange={(e) => setFilters({ ...filters, search: e.target.value })}
                   placeholder="Məhsul adı..."
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-emerald-500 outline-none"
+                  className="w-full rounded-xl border border-ui-line px-3 py-2 text-xs focus:border-emerald-500 outline-none"
                 />
               </div>
               <div>
@@ -488,7 +431,7 @@ const FilterPanel = memo(function FilterPanel({
                     onChange={(e) =>
                       setFilters({ ...filters, minPrice: e.target.value })
                     }
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-emerald-500 outline-none"
+                    className="w-full rounded-xl border border-ui-line px-3 py-2 text-xs focus:border-emerald-500 outline-none"
                   />
                   <input
                     type="number"
@@ -497,7 +440,7 @@ const FilterPanel = memo(function FilterPanel({
                     onChange={(e) =>
                       setFilters({ ...filters, maxPrice: e.target.value })
                     }
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-emerald-500 outline-none"
+                    className="w-full rounded-xl border border-ui-line px-3 py-2 text-xs focus:border-emerald-500 outline-none"
                   />
                 </div>
               </div>
@@ -575,26 +518,21 @@ function ProductListStructuredData({ products }: { products: Product[] }) {
       item: {
         "@type": "Product",
         name: p.name,
-        url: `https://gedebey.az/products/${p.slug}`,
+        url: new URL(`/products/${encodeURIComponent(p.slug || p.id)}`, APP_CONFIG.url).href,
         image: p.images?.[0]?.url ?? "",
         offers: {
           "@type": "Offer",
-          price: p.variants?.[0]?.price ?? p.price,
+          price: productOffer(p).price,
           priceCurrency: "AZN",
           availability:
-            (p.variants?.reduce((s, v) => s + (v.stock ?? 0), 0) ?? 0) > 0
+            productOffer(p).available
               ? "https://schema.org/InStock"
               : "https://schema.org/OutOfStock",
         },
       },
     })),
   };
-  return (
-    <script
-      type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
-    />
-  );
+  return <JsonLd data={jsonLd} />;
 }
 
 // ─── Main ProductGrid ─────────────────────────────────────────────
@@ -605,8 +543,10 @@ export function ProductGrid({
   variant = "default",
   showControls = true,
   initialViewMode = "grid",
+  viewMode: controlledViewMode,
   initialSort = "default",
   itemsPerPage = 12,
+  gridColumns,
   className = "",
   enableUrlSync = false,
 }: ProductGridProps) {
@@ -625,87 +565,55 @@ export function ProductGrid({
     };
   }, [enableUrlSync, searchParams]);
 
-  const [viewMode, setViewMode] = useState<"grid" | "list">(initialViewMode);
+  const [localViewMode, setViewMode] = useState<"grid" | "list">(initialViewMode);
+  const viewMode = controlledViewMode ?? localViewMode;
   const [sortKey, setSortKey] = useState<SortKey>(initialSort);
   const [currentPage, setCurrentPage] = useState(1);
   const [filters, setFilters] = useState<Filters>(initialFilters);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
-  const sentinelRef = useRef<HTMLDivElement>(null);
 
   const filtered = useProductFilters(products, filters);
   const sorted = useMemo(
     () => sortProducts(filtered, sortKey),
     [filtered, sortKey]
   );
-  const { totalPages, safePage, pages } = usePagination(
-    sorted.length,
-    itemsPerPage,
-    currentPage,
-    setCurrentPage
-  );
-
-  useEffect(() => {
-    if (safePage !== currentPage) setCurrentPage(safePage);
-  }, [safePage, currentPage]);
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [filters, sortKey]);
-
-  const visible = useMemo(() => {
-    const start = (safePage - 1) * itemsPerPage;
-    return sorted.slice(start, start + itemsPerPage);
-  }, [sorted, safePage, itemsPerPage]);
+  const { totalPages, safePage, pages, offset, pageSize } = usePagination(sorted.length, itemsPerPage, currentPage);
+  const visible = useMemo(() => sorted.slice(offset, offset + pageSize), [sorted, offset, pageSize]);
 
   // URL sync
   useEffect(() => {
     if (!enableUrlSync) return;
-    const params = new URLSearchParams();
+    const params = new URLSearchParams(window.location.search);
+    for (const key of ["q", "minPrice", "maxPrice", "inStock", "onDiscount", "sort", "page"]) params.delete(key);
     if (filters.search) params.set("q", filters.search);
     if (filters.minPrice) params.set("minPrice", filters.minPrice);
     if (filters.maxPrice) params.set("maxPrice", filters.maxPrice);
     if (filters.inStock) params.set("inStock", "1");
     if (filters.onDiscount) params.set("onDiscount", "1");
     if (sortKey !== "default") params.set("sort", sortKey);
-    if (currentPage > 1) params.set("page", String(currentPage));
-    const newUrl = params.toString()
-      ? `?${params.toString()}`
-      : window.location.pathname;
-    router.replace(newUrl, { scroll: false });
-  }, [filters, sortKey, currentPage, enableUrlSync, router]);
+    if (safePage > 1) params.set("page", String(safePage));
+    const nextSearch = params.toString();
+    if (nextSearch !== window.location.search.slice(1)) {
+      router.replace(`${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`, { scroll: false });
+    }
+  }, [filters, sortKey, safePage, enableUrlSync, router]);
 
-  const handleSort = useCallback(
-    (key: SortKey) => startTransition(() => setSortKey(key)),
-    []
-  );
+  const handleSort = useCallback((key: SortKey) => startTransition(() => {
+    setSortKey(key);
+    setCurrentPage(1);
+  }), []);
   const handleView = useCallback(
     (mode: "grid" | "list") => startTransition(() => setViewMode(mode)),
     []
   );
-  const clearFilters = useCallback(
-    () =>
-      startTransition(() =>
-        setFilters({
-          search: "",
-          minPrice: "",
-          maxPrice: "",
-          inStock: false,
-          onDiscount: false,
-        })
-      ),
-    []
-  );
-  const handleLoadMore = useCallback(() => {
-    if (currentPage < totalPages)
-      startTransition(() => setCurrentPage((p) => p + 1));
-  }, [currentPage, totalPages]);
-
-  useIntersection(
-    sentinelRef,
-    handleLoadMore,
-    currentPage < totalPages && !isPending
-  );
+  const applyFilters = useCallback((next: Filters) => startTransition(() => {
+    setFilters(next);
+    setCurrentPage(1);
+  }), []);
+  const clearFilters = useCallback(() => applyFilters({
+    search: "", minPrice: "", maxPrice: "", inStock: false, onDiscount: false,
+  }), [applyFilters]);
 
   if (products.length === 0) {
     return (
@@ -756,7 +664,7 @@ export function ProductGrid({
         isOpen={isFiltersOpen}
         onClose={() => setIsFiltersOpen(false)}
         filters={filters}
-        setFilters={(f) => startTransition(() => setFilters(f))}
+        setFilters={applyFilters}
         clearFilters={clearFilters}
         totalFiltered={sorted.length}
       />
@@ -772,7 +680,15 @@ export function ProductGrid({
         key={`${viewMode}-${sortKey}`}
         className={
           viewMode === "grid"
-            ? "grid grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-3 lg:grid-cols-4 lg:gap-4"
+            ? `grid grid-cols-2 gap-2.5 sm:gap-3 ${
+                gridColumns === 2
+                  ? "md:grid-cols-2 lg:grid-cols-2 lg:gap-3"
+                  : gridColumns === 3
+                    ? "md:grid-cols-3 lg:grid-cols-3 lg:gap-3"
+                    : gridColumns === 4
+                      ? "md:grid-cols-4 lg:grid-cols-4 lg:gap-4"
+                      : "md:grid-cols-3 lg:grid-cols-4 lg:gap-4"
+              }`
             : "flex flex-col gap-3"
         }
       >
@@ -793,11 +709,12 @@ export function ProductGrid({
 
       {totalPages > 1 && (
         <div className="flex justify-center pt-6">
-          <nav className="flex items-center gap-1.5">
+          <nav aria-label="Məhsul səhifələri" className="flex items-center gap-1.5">
             <button
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              disabled={currentPage === 1}
-              className="h-8 w-8 rounded-xl border border-slate-200 flex items-center justify-center text-xs font-bold disabled:opacity-40 hover:bg-slate-50 transition-colors"
+              onClick={() => setCurrentPage(safePage - 1)}
+              type="button" aria-label="Əvvəlki səhifə"
+              disabled={safePage === 1}
+              className="h-8 w-8 rounded-xl border border-ui-line flex items-center justify-center text-xs font-bold disabled:opacity-40 hover:bg-slate-50 transition-colors"
             >
               ‹
             </button>
@@ -809,9 +726,10 @@ export function ProductGrid({
               ) : (
                 <button
                   key={page}
-                  onClick={() => setCurrentPage(page as number)}
+                  onClick={() => setCurrentPage(page)}
+                  type="button" aria-current={safePage === page ? "page" : undefined}
                   className={`h-8 w-8 rounded-xl text-xs font-bold transition-all ${
-                    currentPage === page
+                    safePage === page
                       ? "bg-emerald-600 text-white shadow-md"
                       : "border border-slate-200 hover:bg-slate-50"
                   }`}
@@ -821,11 +739,10 @@ export function ProductGrid({
               )
             )}
             <button
-              onClick={() =>
-                setCurrentPage((p) => Math.min(totalPages, p + 1))
-              }
-              disabled={currentPage === totalPages}
-              className="h-8 w-8 rounded-xl border border-slate-200 flex items-center justify-center text-xs font-bold disabled:opacity-40 hover:bg-slate-50 transition-colors"
+              onClick={() => setCurrentPage(safePage + 1)}
+              type="button" aria-label="Növbəti səhifə"
+              disabled={safePage === totalPages}
+              className="h-8 w-8 rounded-xl border border-ui-line flex items-center justify-center text-xs font-bold disabled:opacity-40 hover:bg-slate-50 transition-colors"
             >
               ›
             </button>
@@ -833,7 +750,7 @@ export function ProductGrid({
         </div>
       )}
 
-      {!isPending && currentPage > 1 && (
+      {!isPending && safePage > 1 && (
         <div className="flex justify-center pt-2">
           <button
             onClick={() => setCurrentPage(1)}
@@ -845,28 +762,7 @@ export function ProductGrid({
         </div>
       )}
 
-      {currentPage < totalPages && (
-        <div ref={sentinelRef} className="flex justify-center pt-2">
-          <Button
-            variant="secondary"
-            onClick={handleLoadMore}
-            disabled={isPending}
-            className="flex items-center gap-2 rounded-2xl border-2 border-emerald-200 bg-white text-emerald-700 font-bold hover:bg-emerald-50 hover:border-emerald-400 transition-all shadow-sm disabled:opacity-60"
-          >
-            {isPending ? (
-              <>
-                <span className="h-4 w-4 rounded-full border-2 border-emerald-400 border-t-transparent animate-spin" />
-                Yüklənir...
-              </>
-            ) : (
-              <>
-                <Sparkles className="w-4 h-4" />
-                Daha çox göstər
-              </>
-            )}
-          </Button>
-        </div>
-      )}
+
     </div>
   );
 }

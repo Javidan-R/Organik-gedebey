@@ -1,236 +1,124 @@
 // src/app/admin/products/page.tsx
-// Düzəlişlər:
-// - useAdminCategories → useCategories (React Query cache-dən)
-// - Select onChange: birbaşa string qəbul edir (event deyil)
-// - Bütün fetch-lər credentials: 'include' ilə (hook-lar daxilində)
-// - Tip uyğunsuzluqları aradan qaldırıldı
-
 'use client';
 
-import { useMemo, useState, useCallback, useEffect } from 'react';
+import Link from 'next/link';
+import { useMemo, useState, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Plus,
-  Search,
-  AlertTriangle,
-  Archive,
-  PackageSearch,
-  Filter,
-  Sparkles,
-  LayoutGrid,
-  Rows3,
-  SlidersHorizontal,
-  X,
-  Percent,
-  Layers,
-  Star,
-  BadgeDollarSign,
+  Plus, Search, AlertTriangle, Archive, PackageSearch,
+  Filter, LayoutGrid, Rows3, SlidersHorizontal,
+  X, Percent, Layers, Star, BadgeDollarSign,
 } from 'lucide-react';
 
-import { useApp } from '@/lib/store';
-import { useProducts } from '@/hooks/useProducts';
-import { useCategories } from '@/lib/cache/category-cache'; // ✅ React Query cache-dən
-import { useCreateProduct } from '@/hooks/useProducts';
+import toast from 'react-hot-toast';
+import {
+  useProducts as useProductsAPI, useArchiveProduct, useUnarchiveProduct, useDeleteProduct,
 
+} from '@/hooks/useProducts';
+import { useAdminCategories as useCategoriesAPI } from '@/hooks/useCategories'; // və ya kateqoriya hook-unun olduğu yol
 import { Input } from '@/components/atoms/input';
 import { Select } from '@/components/atoms/select';
 import { Button } from '@/components/atoms/button';
 import { ProductCard } from '@/components/admin/products/ProductCard';
-import ProductEditModal from '@/components/admin/products/ProductEditModal';
+import dynamic from 'next/dynamic';
+const ProductEditModal = dynamic(() => import('@/components/admin/products/ProductEditModal'), { loading: () => <p role="status" className="fixed bottom-4 left-4 rounded-ui-sm bg-ui-surface p-4 shadow-lg">Redaktor yüklənir…</p> });
 import { SkeletonGrid } from '@/components/admin/molecules/SkeletonGrid';
+import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { ProductStatistic } from '@/components/admin/products/ProductStatistic';
 import { ID, Product, ProductCardViewMode } from '@/types/products';
 import { FilterState, useProductFilters } from '@/utils/useProductFilter';
-import { cryptoId } from '@/lib/store';
 
-// ─── NEW PRODUCT STUB ──────────────────────────────────────────
-export const newProductStub: Partial<Product> = {
-  name: 'Yeni Məhsul',
-  slug: '',
-  description: '',
-  categoryId: '',
-  tags: ['organik'],
-  images: [],
-  unit: 'ədəd',
-  grade: 'A',
-  minStock: 10,
-  price: 0,
-  reviews: [],
-  statusTags: ['newArrival'],
-  createdAt: new Date().toISOString(),
-  archived: false,
-  variants: [
-    {
-      id: '',
-      name: 'Standart',
-      price: 0,
-      stock: 0,
-      costPrice: 0,
-      arrivalCost: 0,
-      unit: 'ədəd',
-      grade: 'A',
-      minStock: 10,
-      batchDate: new Date().toISOString(),
-      createdAt: new Date().toISOString(),
-      label: '',
-    },
-  ],
-};
+type ProductEditor = { mode: 'create' } | { mode: 'edit'; product: Product };
 
-// ─── MAIN PAGE ──────────────────────────────────────────────────
 export default function AdminProducts() {
-  // ── React Query ──────────────────────────────────────────────
-  const { data: productsData, isLoading: productsLoading } = useProducts();
-  // ✅ useCategories hook-u admin üçün uyğun olanı qaytarır (isActive, archived filtrləri ilə)
-  const { data: categoriesData, isLoading: categoriesLoading } = useCategories({
-    isActive: true,
-    archived: false,
-  });
-  const createProductMutation = useCreateProduct();
-
-  // ── Zustand ──────────────────────────────────────────────────
-  const products = useApp((state) => state.products);
-  const categories = useApp((state) => state.categories);
-  const archiveProduct = useApp((state) => state.archiveProduct);
-  const unarchiveProduct = useApp((state) => state.unarchiveProduct);
-  const deleteProduct = useApp((state) => state.deleteProduct);
-
-  // ── UI State ──────────────────────────────────────────────────
-  const [viewMode, setViewMode] = useState<ProductCardViewMode>('grid');
+  const [viewMode, setViewMode]         = useState<ProductCardViewMode>('grid');
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [editor, setEditor] = useState<ProductEditor | null>(null);
 
   const [filters, setFilters] = useState<FilterState>({
-    searchTerm: '',
-    categoryId: '',
-    showArchived: false,
-    stockFilter: 'all',
-    discountOnly: false,
-    minPrice: '',
-    maxPrice: '',
-    minRating: '',
-    sortKey: 'newest',
+    searchTerm: '', categoryId: '', showArchived: false,
+    stockFilter: 'all', discountOnly: false,
+    minPrice: '', maxPrice: '', minRating: '', sortKey: 'newest',
   });
 
-  // ── Memoized Data ────────────────────────────────────────────
-  const categoryMap = useMemo(
-    () =>
-      categories.reduce(
-        (acc, c) => ({ ...acc, [c.id]: c.name }),
-        {} as Record<ID, string>,
-      ),
-    [categories],
-  );
-
-  const activeProductCount = useMemo(
-    () => products.filter((p) => !p.archived).length,
-    [products],
-  );
-  const archivedProductCount = useMemo(
-    () => products.filter((p) => p.archived).length,
-    [products],
-  );
+  // ── Data ──────────────────────────────────────────────────────
+  const productsQuery = useProductsAPI();
+  const categoriesQuery = useCategoriesAPI();
+  const archiveMutation = useArchiveProduct();
+  const unarchiveMutation = useUnarchiveProduct();
+  const deleteMutation = useDeleteProduct();
+  // Server data is authoritative; persisted browser data must not hide updates or deletions.
+  const products = productsQuery.data ?? [];
+  const categories = categoriesQuery.data ?? [];
 
   const filteredProducts = useProductFilters(products, filters);
 
-  // ── Filter Handlers ────────────────────────────────────────────
-  const handleFilterChange = useCallback(
-    <K extends keyof FilterState>(key: K, value: FilterState[K]) => {
-      setFilters((prev) => ({ ...prev, [key]: value }));
-    },
-    [],
+  const categoryMap = useMemo(
+    () => Object.fromEntries(categories.map(category => [category.id, category.name])) as Record<ID, string>,
+    [categories],
   );
 
+  const archivedProductCount = products.filter(product => product.archived).length;
+  const activeProductCount = products.length - archivedProductCount;
+
+  const handleFilterChange = useCallback(<K extends keyof FilterState>(key: K, value: FilterState[K]) => {
+    setFilters(prev => ({ ...prev, [key]: value }));
+  }, []);
+
   const handleResetAdvanced = useCallback(() => {
-    setFilters((prev) => ({
+    setFilters(prev => ({
       ...prev,
-      stockFilter: 'all',
-      discountOnly: false,
-      minPrice: '',
-      maxPrice: '',
-      minRating: '',
-      sortKey: 'newest',
+      stockFilter: 'all', discountOnly: false,
+      minPrice: '', maxPrice: '', minRating: '', sortKey: 'newest',
     }));
   }, []);
 
-  // ── Product Actions ────────────────────────────────────────────
-  const handleArchiveProduct = useCallback(
-    (id: ID) => archiveProduct(id),
-    [archiveProduct],
-  );
-  const handleUnarchiveProduct = useCallback(
-    (id: ID) => unarchiveProduct(id),
-    [unarchiveProduct],
-  );
-  const handleDeleteProduct = useCallback(
-    (id: ID) => deleteProduct(id),
-    [deleteProduct],
-  );
+  // ── Actions ───────────────────────────────────────────────────
+  // NOTE: Delete confirmation is now handled INSIDE ProductCard.
+  // The page just passes the raw deleteProduct function.
+  const handleArchiveProduct = useCallback(async (id: ID) => {
+    try { await archiveMutation.mutateAsync(id); }
+    catch (error) { toast.error(error instanceof Error ? error.message : 'Məhsul arxivləşdirilmədi'); }
+  }, [archiveMutation.mutateAsync]);
+  const handleUnarchiveProduct = useCallback(async (id: ID) => {
+    try { await unarchiveMutation.mutateAsync(id); }
+    catch (error) { toast.error(error instanceof Error ? error.message : 'Məhsul bərpa edilmədi'); }
+  }, [unarchiveMutation.mutateAsync]);
+  const handleDeleteProduct = useCallback((id: ID) => deleteMutation.mutateAsync(id), [deleteMutation.mutateAsync]);
 
-  const handleCreateNew = useCallback(() => {
-    const now = new Date().toISOString();
-    const id1 = cryptoId();
-    const id2 = cryptoId();
-    const base = (filters.searchTerm || 'yeni-mehsul')
-      .toLowerCase()
-      .replace(/[^\wşəğüçıö\s-]/gi, ' ')
-      .trim()
-      .replace(/\s+/g, '-') || 'yeni-mehsul';
+  const handleCreateNew = useCallback(() => setEditor({ mode: 'create' }), []);
+  const handleEdit = useCallback((product: Product | null) => {
+    setEditor(product ? { mode: 'edit', product } : null);
+  }, []);
 
-    const fresh: Product = {
-      ...(newProductStub as Product),
-      id: id1,
-      name: 'Yeni Məhsul',
-      slug: `${base}-${id2.slice(0, 6)}`,
-      createdAt: now,
-      reviews: [],
-      images: [],
-      archived: false,
-      variants: [
-        {
-          id: cryptoId(),
-          name: 'Standart',
-          price: 0,
-          stock: 0,
-          costPrice: 0,
-          arrivalCost: 0,
-          unit: 'ədəd',
-          grade: 'A',
-          minStock: 10,
-          batchDate: now,
-          createdAt: now,
-          label: '',
-        },
-      ],
-    };
-    setEditingProduct(fresh);
-  }, [filters.searchTerm]);
+  const showSkeleton = productsQuery.isPending || categoriesQuery.isPending;
 
-  // ── Loading State ─────────────────────────────────────────────
-  const showSkeleton = productsLoading || categoriesLoading;
+  const pullToRefresh = usePullToRefresh(() => {
+    void productsQuery.refetch();
+    void categoriesQuery.refetch();
+  });
 
-  // ─── RENDER ────────────────────────────────────────────────────
   return (
-    <div className="relative min-h-screen bg-gradient-to-b from-emerald-50 via-slate-50 to-white">
+    <div className="admin-page-enter relative min-h-screen bg-slate-50">
+      {pullToRefresh.element}
+
       {/* ── HEADER ─────────────────────────────────────────────── */}
       <header className="sticky top-0 z-30 border-b border-emerald-100 bg-white/80 px-4 py-3 shadow-sm backdrop-blur-md md:px-6">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-emerald-600">
-              <Sparkles className="h-4 w-4" /> Admin · Məhsullar
-            </div>
-            <h1 className="mt-1 flex items-center gap-2 text-2xl font-extrabold text-slate-900 md:text-3xl">
-              <PackageSearch className="h-7 w-7 text-emerald-600" />
-              Məhsulların İdarə Edilməsi
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="mt-1 flex items-center gap-2 text-xl font-extrabold text-slate-900 sm:text-2xl md:text-3xl">
+              <PackageSearch className="h-6 w-6 shrink-0 text-emerald-600 sm:h-7 sm:w-7" />
+              Məhsullar
             </h1>
           </div>
-          <div className="hidden items-center gap-3 md:flex">
-            <div className="rounded-2xl bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 shadow-inner">
-              Aktiv: <span className="font-bold">{activeProductCount}</span> · Arxiv:{' '}
+          <div className="flex shrink-0 items-center gap-3">
+            <div className="hidden rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-900 md:block">
+              Aktiv:{' '}
+              <span className="font-bold">{activeProductCount}</span> · Arxiv:{' '}
               <span className="font-bold">{archivedProductCount}</span>
             </div>
-            <Button variant="primary" onClick={handleCreateNew}>
-              <Plus className="h-4 w-4" /> <span>Yeni Məhsul</span>
+            <Button type="button" variant="primary" onClick={handleCreateNew} className="px-3 sm:px-4">
+              <Plus className="h-4 w-4" /> <span className="hidden sm:inline">Yeni məhsul</span><span className="sm:hidden">Yeni</span>
             </Button>
           </div>
         </div>
@@ -238,28 +126,31 @@ export default function AdminProducts() {
 
       {/* ── MAIN ───────────────────────────────────────────────── */}
       <main className="mx-auto flex max-w-6xl flex-col gap-6 px-4 pb-24 pt-4 md:px-6 md:pt-6">
+        {(productsQuery.isError || categoriesQuery.isError) && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800">Məlumat yüklənmədi. <button type="button" className="underline" onClick={() => { void productsQuery.refetch(); void categoriesQuery.refetch(); }}>Yenidən cəhd et</button></div>}
+        <Link className="w-fit rounded-ui-sm border border-emerald-200 bg-ui-surface px-4 py-2 text-sm font-semibold text-emerald-900" href="/admin/inventory/intake">Mal qəbulu və stok bərpası →</Link>
         <ProductStatistic />
 
-        {/* ── FILTER PANEL ────────────────────────────────────── */}
+        {/* Filter panel */}
         <section className="rounded-3xl border border-emerald-100 bg-white/85 p-4 shadow-xl shadow-emerald-50 backdrop-blur-md md:p-5">
           <div className="flex flex-col gap-4 md:flex-row md:items-center w-full">
             <Input
-              label="Məhsul Axtarışı"
-              name="productSearch"
+              label="Məhsul Axtarışı" name="productSearch"
               value={filters.searchTerm}
-              onChange={(value) => handleFilterChange('searchTerm', value)}
+              onChange={value => handleFilterChange('searchTerm', value)}
               placeholder="Ad, teq, slug və təsvir üzrə axtar..."
               icon={<Search className="h-4 w-4" />}
-              className="flex-1 w-80"
+              containerClassName="flex-1 min-w-0"
             />
             <Select
-              label="Kateqoriya"
-              name="categoryFilter"
+              label="Kateqoriya" name="categoryFilter"
               value={filters.categoryId}
-              onChange={(value) => handleFilterChange('categoryId', value as ID | '')} // ✅ birbaşa string
+              onChange={(valOrEvent: any) => {
+                const val = typeof valOrEvent === 'string' ? valOrEvent : valOrEvent?.target?.value ?? '';
+                handleFilterChange('categoryId', val as ID | '');
+              }}
               options={[
                 { value: '', label: 'Bütün kateqoriyalar' },
-                ...categories.map((c) => ({ value: c.id, label: c.name })),
+                ...categories.map(c => ({ value: c.id, label: c.name })),
               ]}
               icon={<Filter className="h-4 w-4" />}
               className="w-full md:w-64"
@@ -295,24 +186,16 @@ export default function AdminProducts() {
             </div>
 
             {/* View mode toggle */}
-            <div className="ml-auto inline-flex items-center gap-1 rounded-2xl bg-slate-50 px-1 py-1 shadow-inner">
-              {(['grid', 'list'] as const).map((mode) => (
+            <div className="ml-auto inline-flex items-center gap-1 rounded-ui bg-ui-tint px-1 py-1 shadow-inner">
+              {(['grid', 'list'] as const).map(mode => (
                 <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setViewMode(mode)}
+                  key={mode} type="button" onClick={() => setViewMode(mode)}
                   className={`inline-flex items-center gap-1 rounded-2xl px-2 py-1 text-xs font-semibold transition ${
-                    viewMode === mode
-                      ? 'bg-emerald-600 text-white shadow-sm'
-                      : 'text-slate-600 hover:bg-slate-100'
+                    viewMode === mode ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
                   }`}
                 >
-                  {mode === 'grid' ? (
-                    <LayoutGrid className="h-4 w-4" />
-                  ) : (
-                    <Rows3 className="h-4 w-4" />
-                  )}
-                  {mode === 'grid' ? 'Grid' : 'List'}
+                  {mode === 'grid' ? <LayoutGrid className="h-4 w-4" /> : <Rows3 className="h-4 w-4" />}
+                  {mode === 'grid' ? 'Kartlar' : 'Siyahı'}
                 </button>
               ))}
             </div>
@@ -320,18 +203,17 @@ export default function AdminProducts() {
             {/* Advanced filter toggle */}
             <button
               type="button"
-              onClick={() => setAdvancedOpen((v) => !v)}
+              onClick={() => setAdvancedOpen(v => !v)}
               className={`inline-flex items-center gap-1 rounded-2xl px-3 py-1.5 text-[11px] font-semibold shadow-inner transition md:text-xs ${
-                advancedOpen
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+                advancedOpen ? 'bg-emerald-600 text-white' : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
               }`}
             >
               <SlidersHorizontal className="h-3.5 w-3.5" /> Ətraflı filtr
             </button>
 
             <p className="text-[11px] text-slate-500 md:text-xs">
-              Göstərilən: <span className="font-semibold text-slate-900">{filteredProducts.length}</span>
+              Göstərilən:{' '}
+              <span className="font-semibold text-slate-900">{filteredProducts.length}</span>
             </p>
           </div>
 
@@ -346,7 +228,7 @@ export default function AdminProducts() {
                 transition={{ duration: 0.22 }}
                 className="overflow-hidden"
               >
-                <div className="mt-4 rounded-2xl border border-slate-100 bg-slate-50/80 p-3 text-xs text-slate-700 shadow-inner md:p-4">
+                <div className="mt-4 rounded-2xl border border-ui-line bg-slate-50/80 p-3 text-xs text-slate-700 shadow-inner md:p-4">
                   <div className="mb-3 flex items-center justify-between gap-2">
                     <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                       <SlidersHorizontal className="h-3.5 w-3.5" /> Ətraflı filtr parametrləri
@@ -354,7 +236,7 @@ export default function AdminProducts() {
                     <button
                       type="button"
                       onClick={handleResetAdvanced}
-                      className="inline-flex items-center gap-1 rounded-xl bg-white px-2 py-1 text-[11px] font-semibold text-slate-500 hover:bg-slate-100"
+                      className="inline-flex items-center gap-1 rounded-ui-sm bg-ui-surface px-2 py-1 text-[11px] font-semibold text-slate-500 hover:bg-slate-100"
                     >
                       <X className="h-3 w-3" /> Sıfırla
                     </button>
@@ -367,15 +249,13 @@ export default function AdminProducts() {
                         <BadgeDollarSign className="h-3.5 w-3.5 text-emerald-600" /> Qiymət aralığı (AZN)
                       </p>
                       <div className="flex gap-2">
-                        {(['minPrice', 'maxPrice'] as const).map((k) => (
+                        {(['minPrice', 'maxPrice'] as const).map(k => (
                           <input
-                            key={k}
-                            type="number"
-                            min={0}
-                            className="w-full rounded-xl border border-slate-200 bg-white px-2 py-1 text-[11px] shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                            key={k} type="number" min={0}
+                            className="w-full rounded-ui-sm border border-ui-line bg-ui-surface px-2 py-1 text-[11px] shadow-ui focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
                             placeholder={k === 'minPrice' ? 'Min' : 'Max'}
                             value={filters[k]}
-                            onChange={(e) => handleFilterChange(k, e.target.value)}
+                            onChange={e => handleFilterChange(k, e.target.value)}
                           />
                         ))}
                       </div>
@@ -387,17 +267,9 @@ export default function AdminProducts() {
                         <Layers className="h-3.5 w-3.5 text-emerald-600" /> Stok statusu
                       </p>
                       <div className="flex flex-wrap gap-1">
-                        {(
-                          [
-                            ['all', 'Hamısı'],
-                            ['in_stock', 'Stokda'],
-                            ['low_stock', 'Az stok'],
-                            ['out_of_stock', 'Stoksuz'],
-                          ] as const
-                        ).map(([v, l]) => (
+                        {([['all','Hamısı'],['in_stock','Stokda'],['low_stock','Az stok'],['out_of_stock','Stoksuz']] as const).map(([v, l]) => (
                           <button
-                            key={v}
-                            type="button"
+                            key={v} type="button"
                             onClick={() => handleFilterChange('stockFilter', v)}
                             className={`rounded-xl px-2 py-1 text-[11px] font-medium transition ${
                               filters.stockFilter === v
@@ -422,23 +294,18 @@ export default function AdminProducts() {
                             type="checkbox"
                             className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-600 accent-emerald-600"
                             checked={filters.discountOnly}
-                            onChange={(e) =>
-                              handleFilterChange('discountOnly', e.target.checked)
-                            }
+                            onChange={e => handleFilterChange('discountOnly', e.target.checked)}
                           />
                           Yalnız endirimdə olanlar
                         </label>
                         <div className="flex items-center gap-1">
                           <Star className="h-3.5 w-3.5 text-amber-500" />
                           <input
-                            type="number"
-                            min={0}
-                            max={5}
-                            step={0.1}
-                            className="w-full rounded-xl border border-slate-200 bg-white px-2 py-1 text-[11px] shadow-sm"
+                            type="number" min={0} max={5} step={0.1}
+                            className="w-full rounded-ui-sm border border-ui-line bg-ui-surface px-2 py-1 text-[11px] shadow-ui"
                             placeholder="Min reytinq (0-5)"
                             value={filters.minRating}
-                            onChange={(e) => handleFilterChange('minRating', e.target.value)}
+                            onChange={e => handleFilterChange('minRating', e.target.value)}
                           />
                         </div>
                       </div>
@@ -450,11 +317,9 @@ export default function AdminProducts() {
                         <Filter className="h-3.5 w-3.5 text-slate-700" /> Sortlama
                       </p>
                       <select
-                        className="w-full rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-[11px] shadow-sm focus:border-emerald-500 focus:outline-none"
+                        className="w-full rounded-ui-sm border border-ui-line bg-ui-surface px-2 py-1.5 text-[11px] shadow-ui focus:border-emerald-500 focus:outline-none"
                         value={filters.sortKey}
-                        onChange={(e) =>
-                          handleFilterChange('sortKey', e.target.value as FilterState['sortKey'])
-                        }
+                        onChange={e => handleFilterChange('sortKey', e.target.value as FilterState['sortKey'])}
                       >
                         <option value="newest">Ən yenilər</option>
                         <option value="price_asc">Qiymət: artan</option>
@@ -469,33 +334,22 @@ export default function AdminProducts() {
           </AnimatePresence>
         </section>
 
-        {/* ── MOBILE VIEW MODE + CREATE ──────────────────────────── */}
+        {/* Mobile view-mode + create */}
         <div className="flex items-center justify-between gap-2 md:hidden">
-          <div className="inline-flex items-center gap-1 rounded-2xl bg-slate-50 px-1 py-1 shadow-inner">
-            {(['grid', 'list'] as const).map((mode) => (
+          <div className="inline-flex items-center gap-1 rounded-ui bg-ui-tint px-1 py-1 shadow-inner">
+            {(['grid', 'list'] as const).map(mode => (
               <button
-                key={mode}
-                type="button"
-                onClick={() => setViewMode(mode)}
+                key={mode} type="button" onClick={() => setViewMode(mode)}
                 className={`inline-flex items-center gap-1 rounded-2xl px-2 py-1 text-[11px] font-semibold transition ${
-                  viewMode === mode
-                    ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'text-slate-600 hover:bg-slate-100'
+                  viewMode === mode ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
                 }`}
               >
-                {mode === 'grid' ? (
-                  <LayoutGrid className="h-3.5 w-3.5" />
-                ) : (
-                  <Rows3 className="h-3.5 w-3.5" />
-                )}
-                {mode === 'grid' ? 'Grid' : 'List'}
+                {mode === 'grid' ? <LayoutGrid className="h-3.5 w-3.5" /> : <Rows3 className="h-3.5 w-3.5" />}
+                {mode === 'grid' ? 'Kartlar' : 'Siyahı'}
               </button>
             ))}
           </div>
-          <Button
-            type="button"
-            variant="primary"
-            onClick={handleCreateNew}
+          <Button type="button" variant="primary" onClick={handleCreateNew}
             className="inline-flex items-center gap-1 px-3 py-2 text-xs"
           >
             <Plus className="h-3.5 w-3.5" /> Yeni
@@ -523,12 +377,13 @@ export default function AdminProducts() {
                     }
                   >
                     <AnimatePresence>
-                      {filteredProducts.map((p) => (
+                      {filteredProducts.map((p, productIndex) => (
                         <ProductCard
                           key={p.id}
                           p={p}
+                          index={productIndex}
                           categoryMap={categoryMap}
-                          setEditingProduct={setEditingProduct}
+                          setEditingProduct={handleEdit}
                           archiveProduct={handleArchiveProduct}
                           unarchiveProduct={handleUnarchiveProduct}
                           deleteProduct={handleDeleteProduct}
@@ -543,7 +398,7 @@ export default function AdminProducts() {
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: 10 }}
-                    className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-slate-200 bg-white px-6 py-12 text-center shadow-sm"
+                    className="flex flex-col items-center justify-center rounded-ui-lg border border-dashed border-ui-line bg-ui-surface px-6 py-12 text-center shadow-ui"
                   >
                     <AlertTriangle className="mb-4 h-14 w-14 text-amber-500" />
                     <h3 className="mb-2 text-2xl font-bold text-slate-900">Məhsul tapılmadı</h3>
@@ -560,24 +415,26 @@ export default function AdminProducts() {
           )}
         </section>
 
-        {/* ── MOBILE FAB ─────────────────────────────────────────── */}
-        <Button
+        {/* Mobil FAB — sürətli məhsul yaratma */}
+        <button
           type="button"
-          variant="primary"
           onClick={handleCreateNew}
-          className="fixed bottom-6 right-4 z-40 inline-flex h-14 w-14 items-center justify-center rounded-full shadow-xl shadow-emerald-400/40 md:hidden"
+          className="admin-fab"
+          aria-label="Yeni məhsul yarat"
         >
-          <Plus className="h-6 w-6" />
-        </Button>
+          <Plus className="h-5 w-5" />
+          Yeni məhsul
+        </button>
 
-        {/* ── EDIT MODAL ─────────────────────────────────────────── */}
+        {/* Edit modal */}
         <AnimatePresence>
-          {editingProduct && (
+          {editor && (
             <ProductEditModal
-              key={editingProduct.id}
-              initial={editingProduct}
-              open={!!editingProduct}
-              onClose={() => setEditingProduct(null)}
+              key={editor.mode === 'edit' ? editor.product.id : 'create'}
+              initial={editor.mode === 'edit' ? editor.product : null}
+              mode={editor.mode}
+              open
+              onClose={() => setEditor(null)}
             />
           )}
         </AnimatePresence>

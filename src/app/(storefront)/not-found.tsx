@@ -10,7 +10,7 @@ export default function NotFound() {
         <p className="text-xl text-emerald-700 mb-8">Səhifə tapılmadı</p>
         <Link
           href="/"
-          className="inline-flex items-center gap-2 px-6 py-3 bg-emerald-600 text-white rounded-full font-bold hover:bg-emerald-700 transition-all"
+          className="inline-flex items-center gap-2 px-6 py-3 storefront-buy-button font-bold"
         >
           <ArrowLeft className="w-4 h-4" />
           Ana səhifəyə qayıt

@@ -3,10 +3,12 @@
 
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useEffect, useState, useRef, useId } from 'react';
 import { X, Upload, Image as ImageIcon, Loader2 } from 'lucide-react';
-import Image from 'next/image';
+import Image from '@/components/StorefrontImage';
+import { useForm, useWatch, type FieldPath, type FieldPathValue } from 'react-hook-form';
+import { adminFetch } from '@/lib/fetch-admin';
+import { createCategorySchema, updateCategorySchema } from '@/lib/validations/category';
 import { classNames } from '@/lib/utils/classnames';
 import { generateCategorySlug } from '@/lib/category-helpers';
 import toast from 'react-hot-toast';
@@ -22,90 +24,39 @@ interface CategoryFormModalProps {
   initialData?: Category | null;
   onClose: () => void;
   onSave: (data: CategoryCreateInput) => Promise<void>;
+} 
+
+export function CategoryFormModal(props: CategoryFormModalProps) {
+  if (!props.open) return null;
+  return <CategoryForm key={props.initialData?.id ?? 'new'} {...props} />;
 }
 
-export function CategoryFormModal({
-  open,
-  mode,
-  initialData,
-  onClose,
-  onSave,
-}: CategoryFormModalProps) {
-  const [formData, setFormData] = useState<CategoryCreateInput>({
-    name: '',
-    slug: '',
-    description: '',
-    imageUrl: '',
-    imageId: '',
-    imageAlt: '',
-    color: '#22C55E',
-    icon: 'Folder',
-    parentId: null,
-    displayOrder: 0,
-    isFeatured: false,
-    isActive: true,
-    metaTitle: '',
-    metaDescription: '',
-    metaKeywords: '',
+function CategoryForm({ mode, initialData, onClose, onSave }: CategoryFormModalProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    element.showModal();
+    return () => { if (element.open) element.close(); };
+  }, []);
+  const formId = useId();
+  const { control, setValue, handleSubmit, formState: { isSubmitting } } = useForm<CategoryCreateInput>({
+    defaultValues: {
+      name: '', slug: '', description: '', imageUrl: '', imageId: '', imageAlt: '',
+      color: '#22C55E', icon: 'Folder', parentId: null, displayOrder: 0,
+      isFeatured: false, isActive: true, metaTitle: '', metaDescription: '', metaKeywords: '',
+      ...initialData,
+    },
   });
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const formData = useWatch({ control });
   const [isUploading, setIsUploading] = useState(false);
   const [imageError, setImageError] = useState(false);
   const [slugLocked, setSlugLocked] = useState(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const slug = slugLocked && mode === 'create' ? generateCategorySlug(formData.name ?? '') : formData.slug ?? '';
 
-  useEffect(() => {
-    if (open && mode === 'edit' && initialData) {
-      setFormData({
-        name: initialData.name || '',
-        slug: initialData.slug || '',
-        description: initialData.description || '',
-        imageUrl: initialData.imageUrl || '',
-        imageId: initialData.imageId || '',
-        imageAlt: initialData.imageAlt || '',
-        color: initialData.color || '#22C55E',
-        icon: initialData.icon || 'Folder',
-        parentId: initialData.parentId || null,
-        displayOrder: initialData.displayOrder || 0,
-        isFeatured: initialData.isFeatured ?? false,
-        isActive: initialData.isActive ?? true,
-        metaTitle: initialData.metaTitle || '',
-        metaDescription: initialData.metaDescription || '',
-        metaKeywords: initialData.metaKeywords || '',
-      });
-      setSlugLocked(true);
-    } else if (open && mode === 'create') {
-      setFormData({
-        name: '',
-        slug: '',
-        description: '',
-        imageUrl: '',
-        imageId: '',
-        imageAlt: '',
-        color: '#22C55E',
-        icon: 'Folder',
-        parentId: null,
-        displayOrder: 0,
-        isFeatured: false,
-        isActive: true,
-        metaTitle: '',
-        metaDescription: '',
-        metaKeywords: '',
-      });
-      setSlugLocked(false);
-      setImageError(false);
-    }
-  }, [open, mode, initialData]);
-
-  useEffect(() => {
-    if (!slugLocked && formData.name) {
-      const newSlug = generateCategorySlug(formData.name);
-      setFormData((prev) => ({ ...prev, slug: newSlug }));
-    }
-  }, [formData.name, slugLocked]);
-
-  const handleChange = (field: keyof CategoryCreateInput, value: any) => {
-    setFormData((prev) => ({ ...prev, [field]: value }));
+  const handleChange = <K extends FieldPath<CategoryCreateInput>>(field: K, value: FieldPathValue<CategoryCreateInput, K>) => {
+    setValue(field, value, { shouldDirty: true });
   };
 
   const handleImageUpload = async (file: File) => {
@@ -113,24 +64,16 @@ export function CategoryFormModal({
     try {
       const formData = new FormData();
       formData.append('file', file);
-      const res = await fetch('/api/admin/categories/upload', {
-        method: 'POST',
-        body: formData,
+      const data = await adminFetch<{ imageUrl: string; imageId: string }>('/api/admin/categories/upload', {
+        method: 'POST', body: formData,
       });
-      if (!res.ok) {
-        const error = await res.json();
-        throw new Error(error.error || 'Yükləmə xətası');
-      }
-      const data = await res.json();
-      setFormData((prev) => ({
-        ...prev,
-        imageUrl: data.imageUrl,
-        imageId: data.imageId,
-        imageAlt: file.name.split('.')[0] || '',
-      }));
+      setImageError(false);
+      handleChange('imageUrl', data.imageUrl);
+      handleChange('imageId', data.imageId);
+      handleChange('imageAlt', file.name.replace(/\.[^.]+$/, ''));
       toast.success('Şəkil yükləndi');
-    } catch (error: any) {
-      toast.error(error.message || 'Şəkil yüklənərkən xəta');
+    } catch (error) {
+      toast.error((error instanceof Error && error.message) || 'Şəkil yüklənərkən xəta');
     } finally {
       setIsUploading(false);
     }
@@ -139,52 +82,35 @@ export function CategoryFormModal({
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      handleImageUpload(file);
+      void handleImageUpload(file);
+      e.target.value = '';
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formData.name.trim()) {
-      toast.error('Kateqoriya adı tələb olunur');
+  const submit = handleSubmit(async values => {
+    if (isUploading) return;
+    const schema = mode === 'create' ? createCategorySchema : updateCategorySchema;
+    const parsed = schema.safeParse({ ...values, slug: slug || undefined, imageUrl: values.imageUrl || null, imageId: values.imageId || null });
+    if (!parsed.success) {
+      toast.error(parsed.error.issues[0]?.message || 'Kateqoriya məlumatlarını yoxlayın');
       return;
     }
-    if (!formData.slug.trim()) {
-      toast.error('Slug tələb olunur');
-      return;
-    }
-    setIsSubmitting(true);
     try {
-      await onSave(formData);
+      await onSave({ ...values, ...parsed.data, slug });
     } catch (error) {
-      // error handled in parent
-    } finally {
-      setIsSubmitting(false);
+      toast.error(error instanceof Error ? error.message : 'Kateqoriya saxlanmadı');
     }
-  };
+  });
 
   return (
-    <AnimatePresence>
-      {open && (
-        <>
-          <motion.div
-            className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={onClose}
-          />
-          <motion.div
-            className="fixed inset-0 z-50 flex items-center justify-center p-4"
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95 }}
-          >
-            <div className="w-full max-w-2xl max-h-[90vh] bg-white rounded-2xl shadow-2xl overflow-hidden flex flex-col">
+    <dialog ref={dialog} aria-labelledby={`${formId}-title`} aria-busy={isSubmitting || isUploading}
+      onCancel={event => { event.preventDefault(); if (!isSubmitting && !isUploading) onClose(); }}
+      className="m-auto w-[calc(100%_-_2rem)] max-w-2xl rounded-ui bg-ui-surface p-0 shadow-2xl backdrop:bg-black/55">
+            <div className="flex max-h-[90dvh] flex-col overflow-hidden">
               {/* Header */}
               <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
                 <div>
-                  <h2 className="text-lg font-bold text-slate-900">
+                  <h2 id={`${formId}-title`} className="text-lg font-bold text-slate-900">
                     {mode === 'create' ? 'Yeni kateqoriya' : 'Kateqoriyanı redaktə et'}
                   </h2>
                   <p className="text-sm text-slate-500">
@@ -192,7 +118,7 @@ export function CategoryFormModal({
                   </p>
                 </div>
                 <button
-                  onClick={onClose}
+                  onClick={onClose} disabled={isSubmitting || isUploading}
                   className="p-2 rounded-lg hover:bg-slate-100 transition"
                 >
                   <X className="w-5 h-5 text-slate-500" />
@@ -200,7 +126,7 @@ export function CategoryFormModal({
               </div>
 
               {/* Form */}
-              <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6">
+              <form id={formId} onSubmit={submit} className="flex-1 overflow-y-auto p-6">
                 <div className="space-y-5">
                   {/* Image Upload */}
                   <div>
@@ -208,7 +134,7 @@ export function CategoryFormModal({
                       Kateqoriya şəkli
                     </label>
                     <div className="flex items-center gap-4">
-                      <div className="relative w-24 h-24 rounded-xl border-2 border-dashed border-slate-300 overflow-hidden bg-slate-50 flex-shrink-0">
+                      <div className="relative w-24 h-24 rounded-ui-sm border-2 border-dashed border-slate-300 overflow-hidden bg-ui-tint flex-shrink-0">
                         {isUploading ? (
                           <div className="w-full h-full flex items-center justify-center">
                             <Loader2 className="w-6 h-6 text-emerald-500 animate-spin" />
@@ -217,7 +143,7 @@ export function CategoryFormModal({
                           <Image
                             src={formData.imageUrl}
                             alt="Kateqoriya şəkli"
-                            fill
+                            fill sizes="96px"
                             className="object-cover"
                             onError={() => setImageError(true)}
                           />
@@ -248,7 +174,7 @@ export function CategoryFormModal({
                         {formData.imageUrl && (
                           <button
                             type="button"
-                            onClick={() => setFormData((prev) => ({ ...prev, imageUrl: '', imageId: '' }))}
+                            onClick={() => { handleChange('imageUrl', ''); handleChange('imageId', ''); setImageError(false); }}
                             className="text-xs text-red-500 hover:text-red-600 text-left"
                           >
                             Şəkli sil
@@ -265,7 +191,7 @@ export function CategoryFormModal({
                   <Input
                     label="Kateqoriya adı"
                     name="name"
-                    value={formData.name}
+                    value={formData.name ?? ''}
                     onChange={(val) => handleChange('name', val)}
                     placeholder="Məs: Təzə tərəvəzlər"
                     required
@@ -277,7 +203,7 @@ export function CategoryFormModal({
                       <span>Slug (URL)</span>
                       <button
                         type="button"
-                        onClick={() => setSlugLocked(!slugLocked)}
+                        onClick={() => { if (slugLocked) handleChange('slug', slug); setSlugLocked(!slugLocked); }}
                         className="text-xs text-emerald-600 hover:text-emerald-700 font-medium"
                       >
                         {slugLocked ? '🔒 Avtomatik' : '🔓 Əl ilə'}
@@ -287,7 +213,7 @@ export function CategoryFormModal({
                       <span className="text-sm text-slate-400">/category/</span>
                       <input
                         type="text"
-                        value={formData.slug}
+                        value={slug}
                         onChange={(e) => handleChange('slug', e.target.value)}
                         disabled={slugLocked}
                         className={classNames(
@@ -321,7 +247,7 @@ export function CategoryFormModal({
                           type="color"
                           value={formData.color || '#22C55E'}
                           onChange={(e) => handleChange('color', e.target.value)}
-                          className="w-10 h-10 rounded-xl border border-slate-200 cursor-pointer"
+                          className="w-10 h-10 rounded-xl border border-ui-line cursor-pointer"
                         />
                         <Input
                           name="color"
@@ -392,14 +318,14 @@ export function CategoryFormModal({
               </form>
 
               {/* Footer */}
-              <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-slate-200 bg-slate-50">
-                <Button variant="ghost" onClick={onClose}>
+              <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-ui-line bg-ui-tint">
+                <Button variant="ghost" onClick={onClose} disabled={isSubmitting || isUploading}>
                   Ləğv et
                 </Button>
                 <Button
                   type="submit"
-                  onClick={handleSubmit}
-                  disabled={isSubmitting}
+                  form={formId}
+                  disabled={isSubmitting || isUploading}
                   variant="primary"
                   loading={isSubmitting}
                   loadingText="Saxlanılır..."
@@ -408,9 +334,6 @@ export function CategoryFormModal({
                 </Button>
               </div>
             </div>
-          </motion.div>
-        </>
-      )}
-    </AnimatePresence>
+    </dialog>
   );
 }

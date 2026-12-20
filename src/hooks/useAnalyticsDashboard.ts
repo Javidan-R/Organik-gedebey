@@ -38,7 +38,7 @@ export function useDashboardSummary(range: DashboardRangeKey, customStart?: stri
   const qs = buildRangeQuery(range, customStart, customEnd);
   return useQuery<DashboardSummary>({
     queryKey: ['dashboard-summary', range, customStart, customEnd],
-    queryFn: () => adminFetch(`/api/dashboard/summary?${qs}`),
+    queryFn: ({ signal }) => adminFetch(`/api/dashboard/summary?${qs}`, { signal }),
     staleTime: 1000 * 60, // 1 dəq — server-tərəfdə Redis artıq cache edir
   });
 }
@@ -55,7 +55,7 @@ export function useDashboardProducts(
   const qs = buildRangeQuery(range, customStart, customEnd);
   return useQuery<{ products: ProductStat[] }>({
     queryKey: ['dashboard-products', range, sort, limit, customStart, customEnd],
-    queryFn: () => adminFetch(`/api/dashboard/products?${qs}&sort=${sort}&limit=${limit}`),
+    queryFn: ({ signal }) => adminFetch(`/api/dashboard/products?${qs}&sort=${sort}&limit=${limit}`, { signal }),
     staleTime: 1000 * 60,
   });
 }
@@ -67,7 +67,7 @@ export function useDashboardBreakdown(range: DashboardRangeKey, customStart?: st
   const qs = buildRangeQuery(range, customStart, customEnd);
   return useQuery<{ categories: CategoryStat[]; hourly: HourlyStat[] }>({
     queryKey: ['dashboard-breakdown', range, customStart, customEnd],
-    queryFn: () => adminFetch(`/api/dashboard/breakdown?${qs}`),
+    queryFn: ({ signal }) => adminFetch(`/api/dashboard/breakdown?${qs}`, { signal }),
     staleTime: 1000 * 60,
   });
 }
@@ -82,7 +82,7 @@ export type InventoryAlerts = {
 export function useInventoryAlerts() {
   return useQuery<InventoryAlerts>({
     queryKey: ['dashboard-inventory-alerts'],
-    queryFn: () => adminFetch('/api/dashboard/inventory-alerts'),
+    queryFn: ({ signal }) => adminFetch('/api/dashboard/inventory-alerts', { signal }),
     staleTime: 1000 * 30,
     refetchInterval: 1000 * 60, // 1 dəqiqədə bir avtomatik yenilənir
   });
@@ -117,9 +117,9 @@ export type DashboardForecast = {
 export function useDashboardForecast(historyDays = 30, daysAhead = 7, velocityDays = 14) {
   return useQuery<DashboardForecast>({
     queryKey: ['dashboard-forecast', historyDays, daysAhead, velocityDays],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       adminFetch(
-        `/api/dashboard/forecast?historyDays=${historyDays}&daysAhead=${daysAhead}&velocityDays=${velocityDays}`
+        `/api/dashboard/forecast?historyDays=${historyDays}&daysAhead=${daysAhead}&velocityDays=${velocityDays}`, { signal }
       ),
     staleTime: 1000 * 60 * 5,
     refetchInterval: 1000 * 60 * 10,

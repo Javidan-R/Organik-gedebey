@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { notifications } from '@/lib/db/schema';
 import { eq, and, desc, sql } from 'drizzle-orm';
 import type { NotificationType, NotificationChannel } from '@/types/notification';
+import { sendRealtimeNotification } from '@/lib/pusher/server';
 
 export type CreateNotificationInput = {
   userId: string;
@@ -13,15 +14,15 @@ export type CreateNotificationInput = {
   refType?: string | null;
   refId?: string | null;
   channel?: NotificationChannel;
-  data?: Record<string, any>;
-};
+  data?: Record<string, unknown>;
+}; 
 
 export class NotificationService {
   /**
    * Yeni notification yaradır, DB-yə insert edir və real-time trigger göndərir.
    */
   static async create(input: CreateNotificationInput) {
-    const values: any = {
+    const values: typeof notifications.$inferInsert = {
       userId: input.userId,
       type: input.type,
       title: input.title,
@@ -33,28 +34,21 @@ export class NotificationService {
       createdAt: new Date(),
     };
 
-
     const [notification] = await db
       .insert(notifications)
-      .values(values as any)
+      .values(values)
       .returning();
 
-    // Pusher trigger
-    if (process.env.PUSHER_APP_ID && process.env.PUSHER_KEY && process.env.PUSHER_SECRET && process.env.PUSHER_CLUSTER) {
-      try {
-        const Pusher = require('pusher');
-        const pusher = new Pusher({
-          appId: process.env.PUSHER_APP_ID,
-          key: process.env.PUSHER_KEY,
-          secret: process.env.PUSHER_SECRET,
-          cluster: process.env.PUSHER_CLUSTER,
-          useTLS: true,
-        });
-        await pusher.trigger(`private-user-${input.userId}`, 'notification', notification);
-      } catch (error) {
-        console.error('Pusher trigger error:', error);
-      }
-    }
+    // Real-time push — event adı müştəri tərəfdəki 'new-notification' ilə
+    // üst-üstə düşməlidir (əvvəl 'notification' idi → toast heç vaxt gəlmirdi)
+    await sendRealtimeNotification(input.userId, {
+      type: input.type,
+      title: input.title,
+      message: input.message,
+      refId: input.refId ?? undefined,
+      refType: input.refType ?? undefined,
+      data: input.data,
+    });
 
     return notification;
   }
@@ -104,7 +98,7 @@ export class NotificationService {
    */
   static async getForUser(userId: string, limit: number = 50) {
     try {
-      return db
+      return await db
         .select({
           id: notifications.id,
           userId: notifications.userId,
@@ -120,7 +114,7 @@ export class NotificationService {
         })
         .from(notifications)
         .where(eq(notifications.userId, userId))
-        .orderBy(desc(notifications.createdAt))
+        .orderBy(desc(notifications.createdAt), desc(notifications.id))
         .limit(limit);
     } catch (error) {
       console.error('[NotificationService] Get for user error:', error);

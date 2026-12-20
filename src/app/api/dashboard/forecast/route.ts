@@ -15,9 +15,10 @@ import { requireAuth, AuthError } from '@/lib/auth';
 import { forecastLinear, estimateStockoutRisk } from '@/lib/dashboard/forecast';
 import { getDailyRevenueHistory, getVariantSalesVelocity } from '@/lib/db/repositories/analyticsRepository';
 import { getCachedOrCompute } from '@/lib/cache/dashboardCache';
+import { logger } from '@/lib/logger';
 
 export async function GET(request: NextRequest) {
-  try {
+  try { 
     await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER', 'WAREHOUSE_STAFF']);
 
     const { searchParams } = new URL(request.url);
@@ -78,7 +79,7 @@ export async function GET(request: NextRequest) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('[dashboard/forecast] GET error:', error);
+    logger.error('[dashboard/forecast] GET error:', { error });
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }

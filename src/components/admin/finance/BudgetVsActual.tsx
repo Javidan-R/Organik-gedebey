@@ -16,7 +16,7 @@ interface BudgetVsActualProps {
   } | null;
   onEditBudget: () => void;
 }
-
+ 
 export default function BudgetVsActual({ budgetData, onEditBudget }: BudgetVsActualProps) {
   if (!budgetData) return null;
 
@@ -27,7 +27,7 @@ export default function BudgetVsActual({ budgetData, onEditBudget }: BudgetVsAct
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.4 }}
-      className="p-5 rounded-2xl bg-white shadow-sm border border-slate-200"
+      className="p-5 rounded-ui bg-ui-surface shadow-ui border border-ui-line"
     >
       <div className="flex justify-between items-center mb-4">
         <h3 className="text-md font-bold text-slate-800 flex items-center gap-2">

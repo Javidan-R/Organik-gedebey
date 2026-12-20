@@ -4,6 +4,8 @@
 // ============================================================
 
 import type React from 'react';
+import type { Category } from './category';
+export type { Category } from './category';
 
 // ─── Primitiv köməkçi tiplər ────────────────────────────────
 export type ID = string;
@@ -76,7 +78,7 @@ export type Variant = {
   name: string;
   sku?: string;
   price: number;
-  costPrice: number;
+  costPrice?: number;
   arrivalCost?: number;
   stock: number;
   minStock?: number;
@@ -85,6 +87,9 @@ export type Variant = {
   isDefault?: boolean;
   grade: ProductGrade;
   batchDate: string; // ISO string
+  batchNumber?: string;
+  expiryDate?: string;
+  dimensions?: string;
   shelfLifeDays?: number;
   allergens?: string[];
   colorHex?: string;
@@ -116,24 +121,11 @@ export type RecipeItem = {
   steps: string[];
   servings: number;
 };
-export type Category = {
-  id: ID;
-  name: string;
-  slug: string;
-  description?: string;
-  image?: string;
-  parentId?: ID | null;
-  color?: string;
-  createdAt?: string;
-  archived?: boolean;   // burada null yoxdur
-  featured?: boolean;
-  _count?: {
-    products?: number;
-  };
-};
 
 // ─── Əsas Product tipi ───────────────────────────────────────
 export type Product = {
+  protectedVariantIds?: ID[];
+  supplier?: string | null;
   metaKeywords?: string[];
   isVegan?: boolean;
   isGlutenFree?: boolean;
@@ -160,8 +152,8 @@ export type Product = {
   unit?: UnitType;
 
   // ── Endirim ─────────────────────────────────────────────
-discountType?: 'percentage' | 'fixed' | 'PERCENTAGE' | 'FIXED' | null; 
- discountValue?: number;
+  discountType?: 'percentage' | 'fixed' | 'PERCENTAGE' | 'FIXED' | null;
+  discountValue?: number;
   discountStart?: string | null;
   discountEnd?: string | null;
   discountPercent?: number; // @deprecated
@@ -197,6 +189,11 @@ discountType?: 'percentage' | 'fixed' | 'PERCENTAGE' | 'FIXED' | null;
   flashDeal?: boolean;
   flashDealStart?: string;
   flashDealEnd?: string;
+  // "Bu gün gələnlər" marketinq sahələri (DB-də products cədvəlində)
+  arrivedAt?: string | null;
+  freshLabel?: string | null;
+  isHot?: boolean;
+  upcomingTime?: string | null;
   statusTags?: ProductStatus[];
 
   // ── Keyfiyyət ────────────────────────────────────────────
@@ -248,6 +245,7 @@ export type ProductCardProps = {
   unarchiveProduct: (id: ID) => void;
   deleteProduct: (id: ID) => void;
   viewMode?: ProductCardViewMode;
+  index?: number;
 };
 
 // ─── ProductEditModal props ──────────────────────────────────

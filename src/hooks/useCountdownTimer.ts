@@ -1,32 +1,25 @@
-import { useState, useRef, useCallback, useEffect } from "react"
+import { useState, useEffect } from 'react';
 
-export function useCountdownTimer(): [number | null, (sec: number | null) => string] {
-  const [secondsLeft, setSecondsLeft] = useState<number | null>(null)
-  const intervalRef = useRef<NodeJS.Timeout | null>(null)
+function formatTimer(seconds: number | null) {
+  if (seconds === null) return '—';
+  return [Math.floor(seconds / 3600), Math.floor(seconds % 3600 / 60), seconds % 60]
+    .map(value => String(value).padStart(2, '0')).join(':');
+}
 
-  const calcSecondsLeft = useCallback((): number => {
-    const now = new Date()
-    const end = new Date()
-    end.setHours(23, 59, 59, 999)
-    return Math.max(0, Math.floor((end.getTime() - now.getTime()) / 1000))
-  }, [])
- 
-  const formatTimer = useCallback((sec: number | null): string => {
-    if (sec === null || sec < 0) return '—'
-    const h = Math.floor(sec / 3600)
-    const m = Math.floor((sec % 3600) / 60)
-    const s = sec % 60
-    return [h, m, s].map(u => String(u).padStart(2, '0')).join(':')
-  }, [])
-
+export function useCountdownTimer(endsAt?: number): [number | null, typeof formatTimer] {
+  const deadline = Number.isFinite(endsAt) ? endsAt : undefined;
+  const [current, setCurrent] = useState<{ deadline: number; seconds: number }>();
   useEffect(() => {
-    if (intervalRef.current) clearInterval(intervalRef.current)
-    setTimeout(() => setSecondsLeft(calcSecondsLeft()), 0)
-    intervalRef.current = setInterval(() => {
-      setSecondsLeft(prev => (prev === null || prev <= 0) ? 0 : prev - 1)
-    }, 1000)
-    return () => { if (intervalRef.current) clearInterval(intervalRef.current) }
-  }, [calcSecondsLeft])
-
-  return [secondsLeft, formatTimer]
+    if (deadline === undefined) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      const remaining = Math.max(0, deadline - Date.now());
+      const seconds = Math.ceil(remaining / 1000);
+      setCurrent({ deadline, seconds });
+      if (seconds > 0) timer = setTimeout(tick, remaining % 1000 || 1000);
+    };
+    timer = setTimeout(tick, 0);
+    return () => clearTimeout(timer);
+  }, [deadline]);
+  return [current && current.deadline === deadline ? current.seconds : null, formatTimer];
 }

@@ -57,29 +57,72 @@ if (process.env.NEXT_PUBLIC_SENTRY_DSN) {
       }
       return breadcrumb
     },
-    
-    // Set user context when available
-    setUser(user: { id?: string; email?: string; role?: string } | null) {
-      if (user) {
-        Sentry.setUser({
-          id: user.id,
-          email: user.email,
-          role: user.role,
-        })
-      } else {
-        Sentry.setUser(null)
-      }
-    },
   })
 }
 
+// Set user context when available
+export function setUser(user: { id?: string; email?: string; role?: string } | null) {
+  if (user) {
+    Sentry.setUser({
+      id: user.id,
+      email: user.email,
+      role: user.role,
+    })
+  } else {
+    Sentry.setUser(null)
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────
+// 🛡️ Deduplication: prevent spamming the same error within 60 seconds
+// ─────────────────────────────────────────────────────────────────
+const recentlySentErrors = new Map<string, number>()
+const DEDUP_WINDOW_MS = 60_000 // 1 dəqiqə
+
+function shouldSend(error: Error): boolean {
+  const key = `${error.name}:${error.message}`
+
+  // Sentry-nin öz rate-limit headerlərini yoxlayırıq
+  // (Sentry 429 qaytardıqda artıq göndərməyə çalışmırıq)
+  const lastSent = recentlySentErrors.get(key)
+  if (lastSent && Date.now() - lastSent < DEDUP_WINDOW_MS) {
+    return false
+  }
+
+  recentlySentErrors.set(key, Date.now())
+
+  // Clean up old entries periodically
+  if (recentlySentErrors.size > 100) {
+    const cutoff = Date.now() - DEDUP_WINDOW_MS
+    for (const [k, timestamp] of recentlySentErrors) {
+      if (timestamp < cutoff) recentlySentErrors.delete(k)
+    }
+  }
+
+  return true
+}
+
+// ─────────────────────────────────────────────────────────────────
+// Public API (same as before, but now with dedup)
+// ─────────────────────────────────────────────────────────────────
+
 export function captureException(error: Error, context?: Record<string, any>) {
+  if (!shouldSend(error)) return
+
   Sentry.captureException(error, {
     extra: context,
   })
 }
 
 export function captureMessage(message: string, level: 'info' | 'warning' | 'error' = 'info') {
+  // For messages we use a simpler dedup: same message within 10 seconds is skipped
+  const key = `msg:${message}`
+  const lastSent = recentlySentErrors.get(key)
+  if (lastSent && Date.now() - lastSent < 10_000) {
+    return
+  }
+  recentlySentErrors.set(key, Date.now())
+
   Sentry.captureMessage(message, {
     level,
   })

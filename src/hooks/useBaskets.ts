@@ -1,268 +1,209 @@
 // src/hooks/useBaskets.ts
+import { requestJson, RequestError } from '@/lib/api/client';
+import { adminRequest } from '@/lib/fetch-admin';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Basket } from '@/types/basket';
 
-const BASKETS_QUERY_KEY = ['baskets'];
+export const BASKETS_QUERY_KEY = ['baskets'] as const;
+export const ADMIN_BASKETS_QUERY_KEY = ['baskets', 'admin'] as const;
 
-// ═══════════════════════════════════════════════════════════
-// 1. Public fetch – storefront üçün
-// ═══════════════════════════════════════════════════════════
+// ════════════════════════════════════════════════════════════════════════════
+// 1. PUBLIC FETCH (Vitrin üçün)
+// ════════════════════════════════════════════════════════════════════════════
 
-/**
- * Bütün aktiv səbətləri gətir.
- * İstifadə: PremiumBasketsPage, HomePageClient
- */
-async function fetchPublicBaskets(params?: {
+export interface FetchPublicBasketsParams {
   type?: string;
+  source?: 'catalog' | 'custom' | 'all';
   limit?: number;
   offset?: number;
-}): Promise<Basket[]> {
+}
+
+async function fetchPublicBaskets(params: FetchPublicBasketsParams | undefined, signal: AbortSignal): Promise<Basket[]> {
   const searchParams = new URLSearchParams();
-  if (params?.type) searchParams.set('type', params.type);
+  if (params?.type && params.type !== 'all') searchParams.set('type', params.type);
+  if (params?.source && params.source !== 'all') searchParams.set('source', params.source);
   if (params?.limit) searchParams.set('limit', String(params.limit));
   if (params?.offset) searchParams.set('offset', String(params.offset));
 
-  const queryString = searchParams.toString();
-  const url = `/api/baskets${queryString ? `?${queryString}` : ''}`;
+  const query = searchParams.toString();
+  const url = `/api/baskets${query ? `?${query}` : ''}`;
 
-  const res = await fetch(url);
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || 'Səbətlər yüklənərkən xəta');
-  }
-  const data = await res.json();
-  return data.baskets || data;
+  const data = await requestJson<{ baskets: Basket[] } | Basket[]>(url, { cache: 'no-store', signal });
+  const rows = Array.isArray(data) ? data : data?.baskets;
+  if (!Array.isArray(rows)) throw new Error('Səbət kataloqunun cavabı düzgün deyil');
+  return rows;
 }
 
-export function useBaskets(params?: {
-  type?: string;
-  limit?: number;
-  offset?: number;
-}) {
+export function useBaskets(params?: FetchPublicBasketsParams) {
   return useQuery({
     queryKey: [...BASKETS_QUERY_KEY, 'public', params],
-    queryFn: () => fetchPublicBaskets(params),
-    staleTime: 5 * 60 * 1000, // 5 dəqiqə
-    refetchOnWindowFocus: true,
-    retry: 2,
+    queryFn: ({ signal }) => fetchPublicBaskets(params, signal),
+    staleTime: 1000 * 60 * 3, // 3 dəqiqə
+    retry: retryPublicBasketRead,
   });
 }
 
-/**
- * Slug ilə tək səbəti gətir.
- * İstifadə: BasketDetailClient (dinamik səhifələr)
- */
-async function fetchBasketBySlug(
-  slug: string
-): Promise<{ basket: Basket }> {
-  const res = await fetch(`/api/baskets/by-slug/${slug}`);
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || 'Səbət tapılmadı');
-  }
-  return res.json();
+function retryPublicBasketRead(attempt: number, error: unknown) {
+  return attempt < 1 && !(error instanceof RequestError && error.status < 500);
 }
 
 export function useBasketBySlug(slug: string) {
   return useQuery({
     queryKey: [...BASKETS_QUERY_KEY, 'public', 'by-slug', slug],
-    queryFn: () => fetchBasketBySlug(slug),
-    enabled: !!slug,
-    staleTime: 10 * 60 * 1000, // 10 dəqiqə
-    retry: 1,
+    queryFn: ({ signal }) => requestJson<{ basket: Basket }>(
+      `/api/baskets/by-slug?slug=${encodeURIComponent(slug)}`, { cache: 'no-store', signal },
+    ),
+    enabled: Boolean(slug && slug !== 'build'),
+    staleTime: 1000 * 60 * 5,
+    retry: retryPublicBasketRead,
   });
-}
-
-/**
- * ID ilə tək səbəti gətir.
- * İstifadə: detail səhifələri (əgər ID ilə gəlinirsə)
- */
-async function fetchBasketById(
-  id: string
-): Promise<{ basket: Basket }> {
-  const res = await fetch(`/api/baskets/${id}`);
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || 'Səbət tapılmadı');
-  }
-  return res.json();
 }
 
 export function useBasketById(id: string) {
   return useQuery({
     queryKey: [...BASKETS_QUERY_KEY, 'public', 'by-id', id],
-    queryFn: () => fetchBasketById(id),
-    enabled: !!id,
-    staleTime: 10 * 60 * 1000,
-    retry: 1,
+    queryFn: ({ signal }) => requestJson<{ basket: Basket }>(
+      `/api/baskets/${encodeURIComponent(id)}`, { cache: 'no-store', signal },
+    ),
+    enabled: Boolean(id),
+    staleTime: 1000 * 60 * 5,
+    retry: retryPublicBasketRead,
   });
 }
 
-// ═══════════════════════════════════════════════════════════
-// 2. Admin fetch – credentials + filter
-// ═══════════════════════════════════════════════════════════
+// ════════════════════════════════════════════════════════════════════════════
+// 3. ADMIN FETCH & MUTATIONS (Kataloq & Review İdarəetməsi)
+// ════════════════════════════════════════════════════════════════════════════
 
-async function fetchAdminBaskets(filters: {
+export interface AdminBasketFilters {
   searchTerm: string;
   type: string;
   showArchived: boolean;
-}): Promise<{ baskets: Basket[]; pagination: any }> {
+  source?: string;
+  status?: string;
+}
+
+async function fetchAdminBaskets(filters: AdminBasketFilters, signal?: AbortSignal): Promise<{ baskets: Basket[]; pagination: { page: number; limit: number; total: number; totalPages: number } }> {
   const params = new URLSearchParams({
     search: filters.searchTerm,
     type: filters.type,
     showArchived: String(filters.showArchived),
   });
-  const res = await fetch(`/api/admin/baskets?${params}`, {
-    credentials: 'include',
+  if (filters.source) params.set('source', filters.source);
+  if (filters.status) params.set('status', filters.status);
+
+  const res = await adminRequest(`/api/admin/baskets?${params}`, {
+    signal,
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(
-      err.error ||
-        err.details?.map((d: any) => d.message).join(', ') ||
-        'Səbətlər yüklənərkən xəta'
-    );
+    throw new Error(err.error || 'Səbətlər yüklənərkən xəta baş verdi');
   }
   return res.json();
 }
 
-export function useAdminBaskets(filters: {
-  searchTerm: string;
-  type: string;
-  showArchived: boolean;
-}) {
+export function useAdminBaskets(filters: AdminBasketFilters) {
   return useQuery({
-    queryKey: [...BASKETS_QUERY_KEY, 'admin', filters],
-    queryFn: () => fetchAdminBaskets(filters),
-    staleTime: 2 * 60 * 1000,
-    refetchOnWindowFocus: true,
+    queryKey: [...ADMIN_BASKETS_QUERY_KEY, filters],
+    queryFn: ({ signal }) => fetchAdminBaskets(filters, signal),
+    staleTime: 1000 * 60 * 2,
     retry: 2,
   });
-}
-
-// ═══════════════════════════════════════════════════════════
-// 3. Admin mutations – yaradılma, yenilənmə, silinmə
-// ═══════════════════════════════════════════════════════════
-
-async function createBasket(data: Partial<Basket>): Promise<Basket> {
-  const res = await fetch('/api/admin/baskets', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-    credentials: 'include',
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(
-      err.error ||
-        err.details?.map((d: any) => d.message).join(', ') ||
-        'Səbət yaradılmadı'
-    );
-  }
-  return res.json();
 }
 
 export function useCreateBasket() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: createBasket,
+    mutationFn: async (data: Partial<Basket>) => {
+      const res = await adminRequest('/api/admin/baskets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Səbət yaradılmadı');
+      }
+      return res.json();
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: BASKETS_QUERY_KEY });
     },
   });
-}
-
-async function updateBasket({
-  id,
-  data,
-}: {
-  id: string;
-  data: Partial<Basket>;
-}): Promise<Basket> {
-  const res = await fetch(`/api/admin/baskets/${id}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-    credentials: 'include',
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(
-      err.error ||
-        err.details?.map((d: any) => d.message).join(', ') ||
-        'Səbət yenilənmədi'
-    );
-  }
-  return res.json();
 }
 
 export function useUpdateBasket() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: updateBasket,
+    mutationFn: async ({ id, data }: { id: string; data: Partial<Basket> }) => {
+      const res = await adminRequest(`/api/admin/baskets/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Səbət yenilənmədi');
+      }
+      return res.json();
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: BASKETS_QUERY_KEY });
     },
   });
-}
-
-async function archiveBasket(id: string): Promise<void> {
-  const res = await fetch(`/api/admin/baskets/${id}/archive`, {
-    method: 'POST',
-    credentials: 'include',
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || 'Arxivləşdirmə alınmadı');
-  }
 }
 
 export function useArchiveBasket() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: archiveBasket,
+    mutationFn: async (id: string) => {
+      const res = await adminRequest(`/api/admin/baskets/${id}/archive`, {
+        method: 'POST',
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Arxivləşdirmə alınmadı');
+      }
+      return res.json();
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: BASKETS_QUERY_KEY });
     },
   });
-}
-
-async function unarchiveBasket(id: string): Promise<void> {
-  const res = await fetch(`/api/admin/baskets/${id}/unarchive`, {
-    method: 'POST',
-    credentials: 'include',
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || 'Arxivdən çıxarma alınmadı');
-  }
 }
 
 export function useUnarchiveBasket() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: unarchiveBasket,
+    mutationFn: async (id: string) => {
+      const res = await adminRequest(`/api/admin/baskets/${id}/unarchive`, {
+        method: 'POST',
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Arxivdən çıxarma alınmadı');
+      }
+      return res.json();
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: BASKETS_QUERY_KEY });
     },
   });
 }
 
-async function deleteBasket(id: string): Promise<void> {
-  const res = await fetch(`/api/admin/baskets/${id}`, {
-    method: 'DELETE',
-    credentials: 'include',
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || 'Silinmə alınmadı');
-  }
-}
-
 export function useDeleteBasket() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: deleteBasket,
+    mutationFn: async (id: string) => {
+      const res = await adminRequest(`/api/admin/baskets/${id}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Silinmə alınmadı');
+      }
+      return res.json();
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: BASKETS_QUERY_KEY });
     },

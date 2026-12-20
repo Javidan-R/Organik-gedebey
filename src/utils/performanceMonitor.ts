@@ -2,6 +2,7 @@
  * Performance monitoring utilities
  * Track and measure application performance metrics
  */
+import { logger } from '@/lib/logger';
 
 export interface PerformanceMetrics {
   fps: number;
@@ -43,13 +44,18 @@ class PerformanceMonitor {
     requestAnimationFrame(measureFPS);
   }
 
+  private memoryInterval: ReturnType<typeof setInterval> | null = null;
+
   private startMemoryMonitoring() {
-    if ('memory' in performance) {
-      setInterval(() => {
-        const memory = (performance as any).memory;
-        this.recordMetric({ memoryUsage: memory.usedJSHeapSize });
-      }, 5000);
-    }
+    // `performance.memory` standart deyil (yalnız Chromium) — tipini lokal olaraq genişləndiririk
+    const perfWithMemory = performance as Performance & {
+      memory?: { usedJSHeapSize: number };
+    };
+    if (typeof perfWithMemory.memory === 'undefined') return;
+    this.memoryInterval = setInterval(() => {
+      const memory = perfWithMemory.memory;
+      if (memory) this.recordMetric({ memoryUsage: memory.usedJSHeapSize });
+    }, 5000);
   }
 
   private recordMetric(partial: Partial<PerformanceMetrics>) {
@@ -77,6 +83,16 @@ class PerformanceMonitor {
     return () => this.observers.delete(callback);
   }
 
+  /** Singleton təmizliyi — test/dev üçün interval-ları dayandırır */
+  public destroy() {
+    if (this.memoryInterval) {
+      clearInterval(this.memoryInterval);
+      this.memoryInterval = null;
+    }
+    this.observers.clear();
+    this.metrics = [];
+  }
+
   public getMetrics(): PerformanceMetrics[] {
     return [...this.metrics];
   }
@@ -93,9 +109,9 @@ class PerformanceMonitor {
       const end = performance.now();
       const duration = end - start;
       this.recordMetric({ renderTime: duration });
-      
+
       if (process.env.NODE_ENV === 'development' && duration > 16) {
-        console.warn(`[Performance] ${componentName} render took ${duration.toFixed(2)}ms`);
+        logger.warn(`[Performance] ${componentName} render took ${duration.toFixed(2)}ms`);
       }
     };
   }
@@ -106,9 +122,9 @@ class PerformanceMonitor {
       const end = performance.now();
       const duration = end - start;
       this.recordMetric({ interactionTime: duration });
-      
+
       if (process.env.NODE_ENV === 'development' && duration > 100) {
-        console.warn(`[Performance] ${name} interaction took ${duration.toFixed(2)}ms`);
+        logger.warn(`[Performance] ${name} interaction took ${duration.toFixed(2)}ms`);
       }
     };
   }
@@ -119,21 +135,11 @@ export const performanceMonitor = new PerformanceMonitor();
 /**
  * Measure function execution time
  */
-export function measurePerformance<T>(
-  name: string,
-  fn: () => T
-): T {
+export function measurePerformance(name: string, fn: () => void) {
   const start = performance.now();
-  try {
-    return fn();
-  } finally {
-    const end = performance.now();
-    const duration = end - start;
-    
-    if (process.env.NODE_ENV === 'development') {
-      console.log(`[Performance] ${name} took ${duration.toFixed(2)}ms`);
-    }
-  }
+  fn();
+  const end = performance.now();
+  logger.debug(`[Performance] ${name}: ${end - start}ms`);
 }
 
 /**
@@ -149,9 +155,9 @@ export async function measureAsyncPerformance<T>(
   } finally {
     const end = performance.now();
     const duration = end - start;
-    
+
     if (process.env.NODE_ENV === 'development') {
-      console.log(`[Performance] ${name} took ${duration.toFixed(2)}ms`);
+      logger.debug(`[Performance] ${name} took ${duration.toFixed(2)}ms`);
     }
   }
 }
@@ -166,10 +172,12 @@ export function getWebVitals() {
     // Largest Contentful Paint
     LCP: performance.getEntriesByType('largest-contentful-paint')[0]?.startTime || 0,
     // First Input Delay
-    FID: performance.getEntriesByType('first-input')[0]?.processingStart || 0,
-    // Cumulative Layout Shift
+    FID: performance.getEntriesByType('first-input')[0]?.startTime || 0,
+    // Cumulative Layout Shift — yalnız istifadəçi input-u olmayan shift-lər
+    // sayılır (WS standartı: hadRecentInput=true olanlar CLS-ə daxil olmur)
     CLS: performance.getEntriesByType('layout-shift').reduce((acc, entry) => {
-      return acc + (entry as any).value;
+      const shift = entry as PerformanceEntry & { value?: number; hadRecentInput?: boolean };
+      return shift.hadRecentInput ? acc : acc + (shift.value ?? 0);
     }, 0),
     // Time to First Byte
     TTFB: performance.timing.responseStart - performance.timing.requestStart,

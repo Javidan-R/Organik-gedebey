@@ -1,5 +1,5 @@
 import { useIsMobile } from "@/hooks/useIsMobile"
-import { motion } from "framer-motion"
+import { motion } from "@/lib/motion"
 import { Bell, Search } from "lucide-react"
 import { FC } from "react"
 

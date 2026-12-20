@@ -1,108 +1,37 @@
-// src/app/api/admin/finance/payments/[id]/route.ts
-// Admin Finance Payment Details API
+import { type NextRequest } from 'next/server';
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { db } from '@/lib/db';
+import { financePayments } from '@/lib/db/schema';
+import { requireAuth } from '@/lib/auth';
+import { requireCsrf } from '@/lib/csrf';
+import { financeError, financeResponse, financeRoles } from '@/lib/services/admin-finance';
 
-import { NextRequest, NextResponse } from 'next/server'
-import { requireAuth, AuthError } from '@/lib/auth'
-import { db } from '@/lib/db'
-import { orders } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
-import { z } from 'zod'
- 
-const updatePaymentSchema = z.object({
-  paymentStatus: z.enum(['UNPAID', 'PAID', 'PARTIALLY_REFUNDED', 'REFUNDED']).optional(),
-  paymentMethod: z.enum(['CASH_ON_DELIVERY', 'CARD', 'BANK_TRANSFER']).optional(),
-  adminNotes: z.string().optional(),
-})
+type Params = { params: Promise<{ id: string }> };
+const condition = async ({ params }: Params) => eq(financePayments.id, z.uuid().parse((await params).id));
 
-export async function GET(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function GET(request: NextRequest, context: Params) {
   try {
-    await requireAuth(request, ['ADMIN', 'MANAGER', 'SUPERADMIN'])
-    
-    const { id } = params
-
-    const payment = await db.query.orders.findFirst({
-      where: eq(orders.id, id),
-      with: {
-        user: {
-          columns: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            email: true,
-            phone: true,
-          },
-        },
-        items: {
-          with: {
-            product: {
-              columns: {
-                id: true,
-                name: true,
-                slug: true,
-              },
-            },
-            variant: {
-              columns: {
-                id: true,
-                name: true,
-                sku: true,
-              },
-            },
-          },
-        },
-      },
-    })
-
-    if (!payment) {
-      return NextResponse.json({ error: 'Ödəniş tapılmadı' }, { status: 404 })
-    }
-
-    return NextResponse.json({ payment })
-  } catch (error) {
-    if (error instanceof AuthError) {
-      return NextResponse.json({ error: error.message }, { status: error.status })
-    }
-    console.error('Finance payment GET error:', error)
-    return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
-  }
+    await requireAuth(request, [...financeRoles]);
+    const [payment] = await db.select().from(financePayments).where(await condition(context));
+    return payment ? financeResponse({ payment }) : financeResponse({ error: 'Qeyd tapılmadı.' }, 404);
+  } catch (error) { return financeError(error); }
 }
 
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function PATCH(request: NextRequest, context: Params) {
   try {
-    await requireAuth(request, ['ADMIN', 'SUPERADMIN'])
-    
-    const { id } = params
-    const body = await request.json()
-    const validatedData = updatePaymentSchema.parse(body)
+    await requireAuth(request, ['ADMIN', 'SUPERADMIN']);
+    await requireCsrf(request);
+    const { note } = z.object({ note: z.string().trim().max(1000) }).strict().parse(await request.json().catch(() => null));
+    const [payment] = await db.update(financePayments).set({ note, updatedAt: new Date() }).where(await condition(context)).returning();
+    return payment ? financeResponse({ payment }) : financeResponse({ error: 'Qeyd tapılmadı.' }, 404);
+  } catch (error) { return financeError(error); }
+}
 
-    const [updatedPayment] = await db
-      .update(orders)
-      .set({
-        ...validatedData,
-        updatedAt: new Date(),
-      })
-      .where(eq(orders.id, id))
-      .returning()
-
-    if (!updatedPayment) {
-      return NextResponse.json({ error: 'Ödəniş tapılmadı' }, { status: 404 })
-    }
-
-    return NextResponse.json({ payment: updatedPayment })
-  } catch (error) {
-    if (error instanceof AuthError) {
-      return NextResponse.json({ error: error.message }, { status: error.status })
-    }
-    if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: 'Validasiya xətası', details: error.issues }, { status: 400 })
-    }
-    console.error('Finance payment PATCH error:', error)
-    return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
-  }
+export async function DELETE(request: NextRequest) {
+  try {
+    await requireAuth(request, ['ADMIN', 'SUPERADMIN']);
+    await requireCsrf(request);
+    return financeResponse({ error: 'Təsdiqlənmiş maliyyə qeydinin silinməsi qalıqları poza bilər. Bu əməliyyat üçün geri qaytarma qeydi tələb olunur.' }, 409);
+  } catch (error) { return financeError(error); }
 }

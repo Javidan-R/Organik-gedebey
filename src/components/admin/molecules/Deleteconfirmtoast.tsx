@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AlertTriangle, Trash2, X, ShieldAlert } from 'lucide-react';
- 
+
 interface DeleteConfirmToastProps {
   isOpen: boolean;
   productName: string;
@@ -25,7 +25,7 @@ export function DeleteConfirmToast({
       setTimeout(() => confirmRef.current?.focus(), 100);
     }
   }, [isOpen]);
-
+ 
   // Close on Escape
   useEffect(() => {
     if (!isOpen) return;
@@ -61,7 +61,7 @@ export function DeleteConfirmToast({
             aria-labelledby="delete-dialog-title"
             className="fixed left-1/2 top-1/2 z-[201] w-[calc(100vw-32px)] max-w-md -translate-x-1/2 -translate-y-1/2"
           >
-            <div className="relative overflow-hidden rounded-3xl bg-white shadow-[0_32px_80px_rgba(0,0,0,0.22)] ring-1 ring-slate-900/8">
+            <div className="relative overflow-hidden rounded-ui-lg bg-ui-surface shadow-[0_32px_80px_rgba(0,0,0,0.22)] ring-1 ring-slate-900/8">
               {/* Top danger stripe */}
               <div className="h-1.5 w-full bg-gradient-to-r from-red-500 via-rose-500 to-red-600" />
 
@@ -93,7 +93,7 @@ export function DeleteConfirmToast({
                 </h2>
                 <p className="text-sm text-slate-500 leading-relaxed">
                   <span className="font-semibold text-slate-700">
-                    "{productName}"
+                    “{productName}”
                   </span>{' '}
                   məhsulu silinəcək. Bu əməliyyat{' '}
                   <span className="font-bold text-red-600">geri qaytarıla bilməz</span>.
@@ -112,7 +112,7 @@ export function DeleteConfirmToast({
                 <div className="mt-5 flex flex-col-reverse gap-2.5 sm:flex-row">
                   <button
                     onClick={onCancel}
-                    className="flex-1 rounded-2xl border-2 border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+                    className="flex-1 rounded-ui border-2 border-ui-line bg-ui-surface px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
                   >
                     Ləğv et
                   </button>

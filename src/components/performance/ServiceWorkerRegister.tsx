@@ -1,24 +1,24 @@
-// src/components/performance/ServiceWorkerRegister.tsx
 'use client';
 
 import { useEffect } from 'react';
 
 export function ServiceWorkerRegister() {
   useEffect(() => {
-    if (
-      typeof window !== 'undefined' &&
-      'serviceWorker' in navigator &&
-      process.env.NODE_ENV === 'production'
-    ) {
-      navigator.serviceWorker
-        .register('/sw.js')
-        .then((registration) => {
-          console.log('[SW] Registered:', registration.scope);
-        })
-        .catch((error) => {
-          console.error('[SW] Registration failed:', error);
-        });
+    if (!('serviceWorker' in navigator)) return;
+
+    if (process.env.NODE_ENV === 'production') {
+      void navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+      return;
     }
+
+    const script = new URL('/sw.js', window.location.origin).href;
+    const scope = new URL('/', window.location.origin).href;
+    void navigator.serviceWorker.getRegistrations().then(registrations =>
+      Promise.all(registrations.filter(registration =>
+        registration.scope === scope &&
+        [registration.active, registration.waiting, registration.installing].some(worker => worker?.scriptURL === script),
+      ).map(registration => registration.unregister())),
+    ).catch(() => undefined);
   }, []);
 
   return null;

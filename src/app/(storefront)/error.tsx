@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect } from 'react'
+import { useRouter } from 'next/navigation'
 import { ShoppingBag, RefreshCw, Home } from 'lucide-react'
 import { Button } from '@/components/atoms/button'
 
@@ -11,13 +12,14 @@ export default function StorefrontError({
   error: Error & { digest?: string }
   reset: () => void
 }) {
+  const router = useRouter()
   useEffect(() => {
     console.error('[Storefront Error]', error)
   }, [error])
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-emerald-50 to-teal-50 p-4">
-      <div className="max-w-md w-full bg-white rounded-2xl shadow-xl p-8 text-center">
+      <div className="max-w-md w-full bg-ui-surface rounded-ui shadow-xl p-8 text-center">
         <div className="w-20 h-20 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-6">
           <ShoppingBag className="w-10 h-10 text-emerald-600" />
         </div>
@@ -32,7 +34,7 @@ export default function StorefrontError({
           </Button>
           <Button
             variant="secondary"
-            onClick={() => window.location.href = '/'}
+            onClick={() => router.push('/')}
             className="w-full"
           >
             <Home className="w-4 h-4 mr-2" />
