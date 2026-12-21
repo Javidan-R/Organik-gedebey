@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Award, Gift, Leaf, RefreshCw, Sparkles } from 'lucide-react';
+import { ArrowRight, Award, Gift, Leaf, Sparkles } from 'lucide-react';
 import { useAuth } from '@/lib/auth-store';
 import { requestJson } from '@/lib/api/client';
 import { analyticsMoney } from '@/lib/analytics/contracts';

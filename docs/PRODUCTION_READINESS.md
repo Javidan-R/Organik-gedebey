@@ -5,7 +5,7 @@
 ## 1. Executive Summary
 
 | ID | Ciddilik | Biznes təsiri |
-|---|---|---|
+| --- | --- | --- |
 | P01 | 🔴 | Mövcud verilənlər bazası üçün təsdiqlənmiş upgrade ardıcıllığı çatışmır. Səhv baseline tətbiqi sifarişləri və hesabatları əlçatmaz edə bilər. |
 | P02 | 🔴 | CI və konteyner buraxılışı üçün repoda konfiqurasiya çatışmırdı. Yeni pipeline image, təmiz sxem və smoke-test yoxlamaları əlavə edir. |
 | P03 | 🔴 | Retail dəyişikliklərində imzalı CSRF yoxlaması çatışmırdı. Server yoxlaması əlavə edildi. |
@@ -20,7 +20,7 @@
 ## 2. Bug Report
 
 | ID | Qat | Ciddilik | Simptom | Kök səbəb | Təsir | Fix kodu |
-|---|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- | --- |
 | P01 | DB | 🔴 | Təmiz sxem üçün köhnə baseline cari kodla uyğun gəlmir. Bəzi repair skriptləri çatışmayan SQL fayllarına istinad edir. | Ayrı Drizzle, manual və retail miqrasiya xətləri | Yeni deploy və mövcud data üçün fərqli risk | [Təmiz bootstrap](../scripts/bootstrap-production.mjs) və [SQL](migrations/production-baseline.sql). Dolu baza üçün upgrade ayrıca blokerdir. |
 | P02 | Deploy | 🔴 | Release image və CI gate yox idi | Workflow qovluğu boş idi | Əllə buraxılış və zəif təkrarolunma | [CI](../.github/workflows/production-checks.yml), [Dockerfile](../Dockerfile), [Compose](../compose.yaml) |
 | P03 | API | 🔴 | Retail POST imzalı token tələb etmirdi | Origin yoxlaması var idi, endpoint CSRF validatorunu çağırmırdı | Uçot yazıları üçün bir müdafiə qatı çatışmırdı | [Retail POST](../src/app/api/admin/retail/route.ts), [regresiya testi](../scripts/test-retail.cjs) |
@@ -43,7 +43,7 @@ Marketplace testləri arxivlənmiş məhsulu və saxta qiyməti rədd edir, eyni
 ## 3. Hard-code Audit
 
 | Yer | Cari davranış və təsir | Refaktor statusu |
-|---|---|---|
+| --- | --- | --- |
 | [Retail settings](../src/lib/retail/service.ts#L18) və [büdcə](../src/components/admin/retail/Reports.tsx) | Büdcə faizi, marja hədəfi və yatan stok müddəti DB-də saxlanılır. Büdcə faizi UI-dan dəyişir. | Büdcə yazısına səbəb əlavə edildi. Digər iki parametr üçün owner UI açıqdır. |
 | [Xəbərdarlıqlar](../src/components/admin/retail/Reports.tsx#L98) | 5% xarab, 40% xərc və ikiqat stok dəyəri eyni hədləri bütün mağazalara tətbiq edir. | Açıq. `retail_settings`-də yoxlanılan sahələr, sürgülər və audit yazısı tələb olunur. |
 | [Kateqoriya müqavilələri](../src/lib/retail/contracts.ts#L4) | Xərc və xarab kateqoriyaları kod buraxılışına bağlıdır. | Açıq. Stabil ID, arxiv və köhnə mətn dəyərlərinin xəritələnməsi tələb olunur. |
@@ -55,7 +55,7 @@ Marketplace testləri arxivlənmiş məhsulu və saxta qiyməti rədd edir, eyni
 ## 4. Optimizasiya Planı
 
 | Sorğu və ya əməliyyat | Əvvəl | Sonra və ölçmə |
-|---|---|---|
+| --- | --- | --- |
 | Cari gün üçün retail paneli | 9 SQL statement, eyni stok sorğusu iki dəfə | 8 SQL statement. Bu, kod yollarından sayılıb. Real p95 staging-də ölçülməlidir. [Servis](../src/lib/retail/service.ts#L70) |
 | Retail ixracı | Sətir həddi yox idi | 10 001 sətir oxunuşu ilə hədd aşkarlanır, maksimum 10 000 sətir qaytarılır. İxrac üçün zaman və RSS ölçülməlidir. [Servis](../src/lib/retail/service.ts#L79) |
 | Kataloq | Məhsul əlaqələri toplu oxunur | Mövcud toplu sorğular qorunur. 24 məhsul və tam kataloq üçün DB p95 və response ölçüsünü qeyd edin. [Kataloq](../src/lib/data/catalog.ts) |
@@ -70,7 +70,7 @@ Təklif olunan qəbul ssenarisi 10 dəqiqə ərzində 25 paralel istifadəçi il
 Mövcud retail API yalnız ADMIN və SUPERADMIN üçün açıqdır. Aşağıdakı matris tələb olunan gələcək icazələri göstərir. `İdarə` yazma, `Oxu` yalnız baxış icazəsidir.
 
 | Resurs | OWNER | MANAGER | STAFF | VIEWER |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | Product | İdarə | İdarə | — | Oxu |
 | Receipt, Sale, Damage | İdarə | İdarə | İdarə | Oxu |
 | Expense | İdarə | İdarə | — | Oxu |
@@ -80,7 +80,7 @@ Mövcud retail API yalnız ADMIN və SUPERADMIN üçün açıqdır. Aşağıdak�
 | Users və rol təyinatı | İdarə | — | — | — |
 
 | Ekran | Əsas görünüş | Qalan tələb |
-|---|---|---|
+| --- | --- | --- |
 | Dashboard | KPI kartları, qrafik və son əməliyyatlar | Vahid alert, xəta və boş vəziyyətlərin brauzerdə yoxlanması |
 | Product | Axtarışlı cədvəl və məhsul detallar paneli | Qiymət tarixçəsi, bulk edit, restore və mağaza üzrə stok uyğunluğu |
 | Receipt | Təchizatçı və tarix filtri, qeyd forması | PO uyğunsuzluğu preview və receipt təsdiq axını |
@@ -99,7 +99,7 @@ Hər ekran üçün ilkin yüklənmədə skeleton və ya status, boş filtrlərd�
 ## 6. Production Checklist
 
 | Maddə | Status | Sübut və ya açıq şərt |
-|---|---|---|
+| --- | --- | --- |
 | Env template | ⚠️ | Əsas və inteqrasiya dəyişənləri sənədləşib. Secret store, domen və provayder dəyərləri staging-də təsdiqlənməlidir. |
 | Sentry | ⚠️ | Server instrumentasiyası var. DSN, test event və alert marşrutu yoxlanmalıdır. |
 | Strukturlaşdırılmış log/Pino | ⚠️ | Mövcud logger konteksti redaktə edir. Pino və mərkəzi log sink açıqdır. |
@@ -133,7 +133,7 @@ Hər ekran üçün ilkin yüklənmədə skeleton və ya status, boş filtrlərd�
 Yerli nəticə · TypeScript, 781 mənbə faylının sintaksis yoxlaması, 43 Jest testi, 91 regresiya testi və 3 retail testi keçdi. Müvəqqəti PostgreSQL bazasında fresh rezervasiya və maliyyə rollback-i, retail miqrasiyasının təkrar icrası və DB backup/restore sınağı keçdi. Standalone build DB-yə qoşulmadan tamamlandı. Runtime sınağı health, mağaza ana səhifəsi, anonim admin rəddi və test kateqoriyasının sitemap-da görünməsini təsdiqlədi.
 
 | Dəyişiklik | Test |
-|---|---|
+| --- | --- |
 | Baseline və retail patch | Təmiz DB-də bootstrap, retail migrate iki dəfə, constraint SQL, fresh transaction testi və restore probe |
 | CSRF | Token yoxdursa 403 və sıfır yazı. Validator uğurludursa komanda actor ilə yazılır. |
 | Audit və gün bağlanışı | Səbəbsiz komanda rədd edilir. Səbəb auditdə qalır. Köhnə qeyd oxunur. Bağlı gündə düzəliş rədd edilir. |
@@ -169,6 +169,10 @@ npm run test:fresh:db
 Tam bərpa backup-ını giriş icazəsi məhdud, şifrələnmiş backup anbarında saxlayın. Buraxılış üçün kataloq nüsxəsini ayrıca boş bazada yaradın. Bu nüsxəyə kateqoriyalar, məhsullar, variantlar, şəkillər, etiketlər və səbət tərkibi daxil edilir. Sifarişlər, hesablar və əməliyyat tarixçəsi ayrıca qalır. İlk admin hesabı buraxılış bazasında yaradılır.
 
 Bu buraxılış üçün ayrıca klonda `npm run migrate:retail` (o cümlədən `retail_audit.reason`), `010_catalog_read_indexes.sql` və `015_order_scope_indexes.sql` təsdiqlənib. Dolu bazada iki indeks faylını tranzaksiyadan kənar icra edin. Bu miqrasiyalar kataloq nüsxəsinə artıq daxildirsə, `npm run audit:db -- --require-indexes` və `/api/health` ilə vəziyyəti təsdiqləyin.
+
+Sifarişsiz dump ayrıca lokal PostgreSQL instansiyasına bərpa olunub. Nüsxədə 10 məhsul, 0 sifariş, 0 sifariş sətri və 0 istifadəçi var. `public` sxemində fiziki olaraq 64 cədvəl və 821 sütun var. Drizzle kontraktındakı 58 cədvəlin və 728 sütunun hamısı mövcuddur. İndeks auditi 5/5 keçib. Staging image-i və brauzer üzərindən sifariş qəbulu ayrıca yoxlanmalıdır.
+
+Kataloqu bərpa etdikdən sonra həmin bazaya aid `DATABASE_URL`, `BOOTSTRAP_ADMIN_EMAIL` və `BOOTSTRAP_ADMIN_PASSWORD` dəyərlərini serverin məxfi dəyişənlərindən ötürüb `npm run db:bootstrap:admin` işə salın. Konteynerdə eyni əməliyyat `node scripts/bootstrap-admin.mjs` ilə işləyir. Skript ilk `SUPERADMIN` hesabını yaradır və artıq admin varsa dayanır. `/admin/login` girişini yoxladıqdan sonra bootstrap parolunu mühit dəyişənlərindən çıxarın. Müştərilər vitrin üzərindən qeydiyyatdan keçə bilərlər.
 
 ### Mövcud baza
 

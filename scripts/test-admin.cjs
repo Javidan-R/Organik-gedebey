@@ -5,10 +5,10 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
 function load(file) {
-  const module = { exports: {} };
+  const loadedModule = { exports: {} };
   const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
-  vm.runInNewContext(`(function(module,exports){${code}})`, { URLSearchParams, Date, Map, Promise, Number, Error })(module, module.exports);
-  return module.exports;
+  vm.runInNewContext(`(function(module,exports){${code}})`, { URLSearchParams, Date, Map, Promise, Number, Error })(loadedModule, loadedModule.exports);
+  return loadedModule.exports;
 }
 const { buildOrderSearch, settleInBatches, orderDateBoundary } = load('src/lib/commerce/admin-orders.ts');
 

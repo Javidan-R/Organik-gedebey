@@ -1,6 +1,8 @@
 // src/app/(storefront)/products/[slug]/ProductDetailClient.tsx
 'use client';
 
+import { showCartAddition } from '@/lib/commerce/cart-feedback';
+import { useOfferQuantity } from '@/hooks/useOfferQuantity';
 import { useAuth } from '@/lib/auth-store';
 import { useAccountWishlist } from '@/hooks/useAccountWishlist';
 import './product-editorial.css';
@@ -8,12 +10,11 @@ import { variantLabels } from '@/lib/commerce/variant-labels';
 import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import { useApp } from '@/lib/store';
 import {
-  getProductBasePrice,
   getFirstImageUrl,
   formatCurrency,
 } from '@/utils/product';
 import { useVariantSelection } from '@/hooks/useVariantSelection';
-import { productOffer } from '@/lib/commerce/product-offer';
+
 import { finalPrice, isDiscountActive } from '@/lib/calc';
 import { motion, AnimatePresence } from '@/lib/motion';
 import {
@@ -27,15 +28,10 @@ import {
   Ban,
   Check,
   ArrowLeft,
-  Truck,
-  ShieldCheck,
   Award,
-  Sparkles,
   Package,
   ChevronRight,
   X,
-  Zap,
-  Headphones,
   BadgePercent,
   Heart,
   ShoppingBag,
@@ -46,7 +42,6 @@ import {
   AlertCircle,
   Info,
   Crown,
-  Gift,
   Calendar,
   TimerOff,
   Send,
@@ -61,23 +56,26 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import type { Variant } from '@/types/products';
+import type { getProductBySlug } from '@/lib/data/products';
+
+type DetailProduct = NonNullable<Awaited<ReturnType<typeof getProductBySlug>>>;
 import { RusticProductCard } from '@/components/ui/organisms/RusticProductCard';
 import { Button } from '@/components/atoms/button';
 import { MediaGallery, type MediaItem } from '@/components/ui/MediaGallery';
 
 // ─── Helper: ümumi stok hesabla ──────────────────────────────────
-function getTotalStock(product: any): number {
+function getTotalStock(product: DetailProduct): number {
   if (product.stock !== undefined && product.stock !== null) {
     return product.stock;
   }
   if (product.variants && Array.isArray(product.variants)) {
-    return product.variants.reduce((sum: number, v: any) => sum + (v.stock ?? 0), 0);
+    return product.variants.reduce((sum, v) => sum + (v.stock ?? 0), 0);
   }
   return 0;
 }
 
 // ─── Helper: məhsulu stock ilə zənginləşdir ──────────────────────
-function enrichProductWithStock(product: any) {
+function enrichProductWithStock(product: DetailProduct) {
   return {
     ...product,
     stock: getTotalStock(product),
@@ -87,7 +85,7 @@ function enrichProductWithStock(product: any) {
 // ─── Audio Engine ──────────────────────────────────────────────
 const playOrganicSynth = (type: 'drop' | 'click' | 'success' | 'breeze') => {
   try {
-    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+    const AudioContextClass = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioContextClass) return;
     const ctx = new AudioContextClass();
     if (type === 'drop') {
@@ -146,7 +144,7 @@ const playOrganicSynth = (type: 'drop' | 'click' | 'success' | 'breeze') => {
       gain.connect(ctx.destination);
       noise.start();
     }
-  } catch (_) {}
+  } catch {}
 };
 
 // ─── Toast ────────────────────────────────────────────────────────
@@ -325,7 +323,7 @@ function useRecentlyViewed() {
 }
 
 // ─── Helper: extract image URLs ──────────────────────────────
-function extractImageUrls(images: any[] | undefined): string[] {
+function extractImageUrls(images: readonly unknown[] | undefined): string[] {
   if (!images || !Array.isArray(images)) return [];
   return images
     .map((img) => {
@@ -354,7 +352,7 @@ const TAB_DEFS: { key: DetailTab; label: string; icon: React.ElementType }[] = [
 ];
 
 // ─── Main Component ────────────────────────────────────────────────
-export function ProductDetailClient({ initialProduct, initialVariantId }: { initialProduct: any; initialVariantId?: string }) {
+export function ProductDetailClient({ initialProduct, initialVariantId }: { initialProduct: DetailProduct; initialVariantId?: string }) {
   const products = useApp(state => state.products);
   const addToCart = useApp(state => state.addToCart);
   const toggleFavorite = useApp(state => state.toggleFavorite);
@@ -374,7 +372,6 @@ export function ProductDetailClient({ initialProduct, initialVariantId }: { init
   const showStockStatus = stockIndicatorCfg?.enabled !== false;
   const vatOnPrices = storefrontConfig?.enableVatOnPrices === true;
   const vatRate = storefrontConfig?.vatRate ?? 0;
-  const [qty, setQty] = useState(1);
 
   const [added, setAdded] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
@@ -461,8 +458,7 @@ export function ProductDetailClient({ initialProduct, initialVariantId }: { init
   const variantSelection = useVariantSelection(product ?? { id: '', variants: [] }, initialVariantId);
   const selectedVariantIdx = variantSelection.selectedIndex;
   const setSelectedVariantIdx = variantSelection.selectIndex;
-  useEffect(() => { setQty(1); }, [variantSelection.selectedId, product?.id]);
-  useEffect(() => { setQty(value => Math.max(1, Math.min(value, variantSelection.offer.stock, 100))); }, [variantSelection.offer.stock]);
+  const [qty, setQty] = useOfferQuantity(product?.id, variantSelection.selectedId, Math.min(100, variantSelection.offer.stock));
 
   // ── Early return ────────────────
   if (!product) {
@@ -489,7 +485,7 @@ export function ProductDetailClient({ initialProduct, initialVariantId }: { init
   const price = offer.price;
   const stock = offer.stock;
   const isOut = !offer.available;
-  const shelfLife = (product.variants as Variant[] | undefined)?.[selectedVariantIdx]?.shelfLifeDays || product.shelfLifeDays;
+  const shelfLife = (product.variants as Variant[] | undefined)?.[selectedVariantIdx]?.shelfLifeDays ?? product.shelfLifeDays ?? 0;
   const facts = [
     ['Mənşə', product.originRegion],
     ['Ölçü vahidi', selectedVariant?.unit],
@@ -498,19 +494,17 @@ export function ProductDetailClient({ initialProduct, initialVariantId }: { init
   ].filter(([, value]) => Boolean(value));
   const discount = basePrice > 0 ? Math.round((1 - price / basePrice) * 100) : 0;
   const avgRating = product.reviews?.length
-    ? product.reviews.reduce((sum: number, r: any) => sum + (r.rating || 0), 0) / product.reviews.length
+    ? product.reviews.reduce((sum, r) => sum + (r.rating || 0), 0) / product.reviews.length
     : 0;
 
   // ── Callbacks ──
   const handleAddToCart = () => {
     if (isOut) return;
-    const addedQuantity = addToCart(product.id, selectedVariant?.id, Math.min(qty, stock, 100));
-    if (!addedQuantity) { setToast({ message: 'Stok və ya səbət limiti dolub', type: 'error' }); return; }
+    const requested = Math.min(qty, stock, 100);
+    const addedQuantity = addToCart(product.id, selectedVariant?.id, requested, product);
+    showCartAddition(product.name, selectedVariant?.name, addedQuantity, requested, storefrontConfig.showAddToCartNotification !== false);
+    if (!addedQuantity) return;
     setAdded(true);
-    playOrganicSynth('success');
-    if (storefrontConfig?.showAddToCartNotification !== false) {
-      setToast({ message: 'Məhsul səbətə əlavə edildi.', type: 'success' });
-    }
     setTimeout(() => setAdded(false), 2000);
   };
 
@@ -548,7 +542,7 @@ export function ProductDetailClient({ initialProduct, initialVariantId }: { init
       } else if (platform === 'facebook') {
         window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}&quote=${encodeURIComponent(text)}`, '_blank');
       } else if (platform === 'email') {
-        window.location.href = `mailto:?subject=${encodeURIComponent(product.name)}&body=${encodeURIComponent(text)}`;
+        window.location.assign(`mailto:?subject=${encodeURIComponent(product.name)}&body=${encodeURIComponent(text)}`);
       } else if (platform === 'copy') {
         await navigator.clipboard?.writeText(`${text}\n\n${url}`);
         setToast({ message: 'Link kopyalandı! 📋', type: 'success' });
@@ -617,7 +611,7 @@ export function ProductDetailClient({ initialProduct, initialVariantId }: { init
                 variants={product.variants!}
                 selectedIndex={selectedVariantIdx}
                 onSelect={(idx) => { setSelectedVariantIdx(idx); playOrganicSynth('click'); }}
-                discountType={isDiscountActive(product) ? product.discountType : undefined}
+                discountType={isDiscountActive(product) ? product.discountType ?? undefined : undefined}
                 discountValue={product.discountValue}
                 currency="AZN"
               />
@@ -719,7 +713,7 @@ export function ProductDetailClient({ initialProduct, initialVariantId }: { init
       case 'benefits':
         return (
           <div className="space-y-3">
-            {product.benefits?.length > 0 ? (
+            {product.benefits?.length ? (
               product.benefits.map((b: string, i: number) => (
                 <div key={i} className="flex items-start gap-2 rounded-xl bg-emerald-50 p-3">
                   <CheckCircle2 className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
@@ -734,7 +728,7 @@ export function ProductDetailClient({ initialProduct, initialVariantId }: { init
       case 'tips':
         return (
           <div className="space-y-3">
-            {product.usageTips?.length > 0 ? (
+            {product.usageTips?.length ? (
               product.usageTips.map((tip: string, i: number) => (
                 <div key={i} className="flex items-start gap-2 rounded-xl bg-amber-50 p-3">
                   <Lightbulb className="h-4 w-4 text-amber-600 mt-0.5 shrink-0" />
@@ -757,8 +751,8 @@ export function ProductDetailClient({ initialProduct, initialVariantId }: { init
       case 'reviews':
         return (
           <div className="space-y-4">
-            {product.reviews?.length > 0 ? (
-              product.reviews.map((r: any, i: number) => (
+            {product.reviews?.length ? (
+              product.reviews.map((r, i) => (
                 <div key={r.id ?? i} className="rounded-xl bg-store-surface p-4 shadow-sm">
                   <div className="flex items-center gap-2 mb-2">
                     <div className="flex">
@@ -773,7 +767,7 @@ export function ProductDetailClient({ initialProduct, initialVariantId }: { init
                     </div>
                     <span className="text-xs font-semibold text-slate-500">{r.name}</span>
                   </div>
-                  {(r.text || r.comment) && <p className="text-sm text-slate-700">{r.text || r.comment}</p>}
+                  {r.text && <p className="text-sm text-slate-700">{r.text}</p>}
                 </div>
               ))
             ) : (
@@ -954,7 +948,7 @@ export function ProductDetailClient({ initialProduct, initialVariantId }: { init
 
             {product.variants?.length > 1 && (
               <VariantSelector variants={product.variants} selectedIndex={selectedVariantIdx} onSelect={setSelectedVariantIdx}
-                discountType={isDiscountActive(product) ? product.discountType : undefined} discountValue={product.discountValue} currency="AZN" />
+                discountType={isDiscountActive(product) ? product.discountType ?? undefined : undefined} discountValue={product.discountValue} currency="AZN" />
             )}
             {variantSelection.missing && <p role="status">Əvvəl seçilmiş variant mövcud deyil. Yeni variant seçin.</p>}
             {/* Price */}

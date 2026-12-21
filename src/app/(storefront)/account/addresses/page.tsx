@@ -3,7 +3,7 @@
 
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -22,30 +22,14 @@ import type { Address } from '@/lib/auth-store';
 
 export default function AddressesPage() {
   const router = useRouter();
-  const { user, fetchMe } = useAuth();
+  const { user, fetchMe, loading } = useAuth();
   
-  const [addresses, setAddresses] = useState<Address[]>([]);
-  const [loading, setLoading] = useState(true);
+  const addresses = user?.addresses ?? [];
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [addressToDelete, setAddressToDelete] = useState<Address | null>(null);
 
-  useEffect(() => {
-    if (user?.addresses) {
-      setAddresses(user.addresses);
-    }
-    setLoading(false);
-  }, [user]);
-
   const handleSetDefault = async (addressId: string) => {
     try {
-      // Update all addresses to non-default
-      const updatedAddresses = addresses.map(addr => ({
-        ...addr,
-        isDefault: addr.id === addressId,
-      }));
-      
-      
-      
       // Call API to update
       const response = await fetch(`/api/account/addresses/${addressId}`, {
         method: 'PATCH',
@@ -54,7 +38,6 @@ export default function AddressesPage() {
       });
 
       if (!response.ok) throw new Error('Failed to set default address');
-      setAddresses(updatedAddresses);
       await fetchMe();
     } catch (error) {
       console.error('Error setting default address:', error);
@@ -77,7 +60,6 @@ export default function AddressesPage() {
 
       if (!response.ok) throw new Error('Failed to delete address');
 
-      setAddresses(addresses.filter(a => a.id !== addressToDelete.id));
       setShowDeleteConfirm(false);
       setAddressToDelete(null);
       await fetchMe();

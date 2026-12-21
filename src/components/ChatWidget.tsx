@@ -1,7 +1,9 @@
 'use client';
 
+import { useStoredText } from '@/hooks/useBrowserValue';
+import { useHydrated } from '@/hooks/useHydrated';
 import { browserUuid } from '@/lib/browser-uuid';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { ArrowUpRight, Check, ChevronDown, Leaf, Loader2, MessageCircle, Phone, RotateCcw, Send, ShoppingBasket, Truck, X } from 'lucide-react';
@@ -18,9 +20,9 @@ const HISTORY = 'yaylaq-chat-history-v2';
 const SESSION = 'yaylaq-chat-session-id';
 const SHORTCUTS = [{ text: 'Çatdırılma necədir?', icon: Truck }, { text: 'Səbət hazırlayaq', icon: ShoppingBasket }, { text: 'Sifarişimi izləyim', icon: MessageCircle }];
 
-function readHistory(): Message[] {
+function readHistory(raw: string): Message[] {
   try {
-    const rows: unknown = JSON.parse(localStorage.getItem(HISTORY) ?? '[]');
+    const rows: unknown = JSON.parse(raw || '[]');
     return Array.isArray(rows) ? rows.filter((m): m is Message => m && typeof m.id === 'string' && typeof m.text === 'string' &&
       m.text.length <= 4000 && ['user', 'guide', 'agent'].includes(m.from) && Number.isFinite(Date.parse(m.createdAt))).slice(-50) : [];
   } catch { return []; }
@@ -29,10 +31,16 @@ export function SupportPanel({ inline = false }: { inline?: boolean }) {
   const [open, setOpen] = useState(inline);
   const config = useApp(state => state.storefrontConfig);
   const whatsapp = storefrontContacts(config).links[0].href;
-  const [messages, setMessages] = useState<Message[]>([]);
+  const storedHistory = useStoredText(HISTORY);
+  const history = useMemo(() => readHistory(storedHistory), [storedHistory]);
+  const [draftMessages, setDraftMessages] = useState<Message[]>();
+  const messages = draftMessages ?? history;
+  const setMessages = useCallback((next: React.SetStateAction<Message[]>) => {
+    setDraftMessages(current => typeof next === 'function' ? next(current ?? history) : next);
+  }, [history]);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  const loaded = useHydrated();
   const [deliveryError, setDeliveryError] = useState(false);
   const session = useRef('');
   const busyRef = useRef(false);
@@ -43,16 +51,21 @@ export function SupportPanel({ inline = false }: { inline?: boolean }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const epoch = useRef(0);
   const previouslyOpen = useRef(false);
+  const [sessionRevision, setSessionRevision] = useState(0);
+  const cancelSessionRequests = useCallback(() => {
+    epoch.current++;
+    controller.current?.abort();
+    controller.current = null;
+  }, []);
 
   useEffect(() => {
     let stored: string | null = null;
     try { stored = localStorage.getItem(SESSION); } catch {}
     session.current = stored && /^[0-9a-f-]{36}$/i.test(stored) ? stored : browserUuid();
     try { localStorage.setItem(SESSION, session.current); } catch {}
-    setMessages(readHistory()); setLoaded(true);
-    return () => { epoch.current++; controller.current?.abort(); };
-  }, []);
-  useEffect(() => { if (loaded) try { localStorage.setItem(HISTORY, JSON.stringify(messages.slice(-50))); } catch {} }, [messages, loaded]);
+    return cancelSessionRequests;
+  }, [cancelSessionRequests]);
+  useEffect(() => { if (loaded && draftMessages) try { localStorage.setItem(HISTORY, JSON.stringify(draftMessages.slice(-50))); } catch {} }, [draftMessages, loaded]);
   useEffect(() => { if (open && list.current) list.current.scrollTop = list.current.scrollHeight; }, [messages, open]);
   useEffect(() => {
     if (previouslyOpen.current && !open) launcher.current?.focus();
@@ -77,6 +90,14 @@ export function SupportPanel({ inline = false }: { inline?: boolean }) {
     update(); viewport?.addEventListener('resize', update); viewport?.addEventListener('scroll', update); window.addEventListener('resize', update);
     return () => { viewport?.removeEventListener('resize', update); viewport?.removeEventListener('scroll', update); window.removeEventListener('resize', update); };
   }, [open, inline]);
+  const mergeServerMessages = useEffectEvent((messages: ServerMessage[]) => {
+    setMessages(previous => {
+      const all = new Map(previous.map(message => [message.id, message]));
+      for (const message of messages) all.set(message.id, { ...message, from: message.isCustomer ? 'user' : 'agent', status: 'sent' });
+      return [...all.values()].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)).slice(-50);
+    });
+  });
+
   useEffect(() => {
     if (!open || !loaded) return;
     const abort = new AbortController();
@@ -85,16 +106,12 @@ export function SupportPanel({ inline = false }: { inline?: boolean }) {
       try {
         const data = await requestJson<{ messages: ServerMessage[] }>(`/api/chat?sessionId=${encodeURIComponent(session.current)}`, { signal: abort.signal, cache: 'no-store' });
         if (epoch.current !== current || abort.signal.aborted) return;
-        setMessages(previous => {
-          const all = new Map(previous.map(message => [message.id, message]));
-          for (const message of data.messages) all.set(message.id, { ...message, from: message.isCustomer ? 'user' : 'agent', status: 'sent' });
-          return [...all.values()].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)).slice(-50);
-        });
+        mergeServerMessages(data.messages);
       } catch { /* A local guide and WhatsApp remain available if the inbox is offline. */ }
     };
     void poll(); const timer = setInterval(poll, 15000);
     return () => { abort.abort(); clearInterval(timer); };
-  }, [open, loaded]);
+  }, [open, loaded, sessionRevision]);
 
   const deliver = useCallback(async (message: Message) => {
     if (busyRef.current) return;
@@ -112,7 +129,7 @@ export function SupportPanel({ inline = false }: { inline?: boolean }) {
       clearTimeout(timeout);
       if (epoch.current === current) { busyRef.current = false; setBusy(false); }
     }
-  }, []);
+  }, [setMessages]);
   const send = (value = text) => {
     const trimmed = value.trim();
     if (!loaded || !trimmed || busyRef.current || trimmed.length > 2000) return;
@@ -122,9 +139,14 @@ export function SupportPanel({ inline = false }: { inline?: boolean }) {
     setText(''); void deliver(message);
   };
   const clear = () => {
-    epoch.current++; controller.current?.abort(); busyRef.current = false; setBusy(false); setDeliveryError(false); setMessages([]);
+    cancelSessionRequests();
+    busyRef.current = false;
+    setBusy(false);
+    setDeliveryError(false);
+    setMessages([]);
     session.current = browserUuid();
     try { localStorage.setItem(SESSION, session.current); localStorage.removeItem(HISTORY); } catch {}
+    setSessionRevision(revision => revision + 1);
   };
 
   if (!open) return <button type="button" ref={launcher} className="yaylaq-chat-launcher" onClick={() => setOpen(true)} aria-label="Yaylaq köməkçisini aç" aria-expanded={false} aria-controls="yaylaq-chat-panel"><span className="yaylaq-chat-launcher-copy"><strong>Bir sualınız var?</strong><small>Birlikdə seçək.</small></span><span className="yaylaq-chat-launcher-icon"><MessageCircle size={24} /><i /></span></button>;
@@ -141,7 +163,6 @@ export function SupportPanel({ inline = false }: { inline?: boolean }) {
   </aside>;
 }
 export default function ChatWidget() {
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+  const mounted = useHydrated();
   return mounted ? createPortal(<SupportPanel />, document.body) : null;
 }

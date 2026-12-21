@@ -83,9 +83,9 @@ export function FileUpload({
       
       setPreviews(prev => [...prev, { url: data.url, publicId: data.publicId }])
       onUpload(data.url, data.publicId)
-    } catch (error: any) {
+    } catch (error) {
       setUploads(prev => prev.map(u => 
-        u.file === file ? { ...u, status: 'error', error: error.message } : u
+        u.file === file ? { ...u, status: 'error', error: error instanceof Error ? error.message : "Fayl yüklənmədi" } : u
       ))
     }
   }

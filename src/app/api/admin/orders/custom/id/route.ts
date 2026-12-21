@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { products, productVariants, users, orders, orderItems } from '@/lib/db/schema';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { carts, cartItems } from '@/lib/db/schema/carts';
 import { logger } from '@/lib/logger';
@@ -86,11 +86,11 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (data.action === 'quote') {
       if (data.items) {
         for (const item of data.items) {
-          const updates: any = {};
+          const updates: Partial<typeof cartItems.$inferInsert> = {};
           if (item.adminPrice !== undefined) updates.adminPrice = String(item.adminPrice);
           if (item.isAvailable !== undefined) updates.isAvailable = item.isAvailable;
           if (Object.keys(updates).length > 0) {
-            await db.update(cartItems).set(updates).where(eq(cartItems.id, item.id));
+            await db.update(cartItems).set(updates).where(and(eq(cartItems.id, item.id), eq(cartItems.cartId, id)));
           }
         }
       }
@@ -219,7 +219,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
               subtotal: (price * qty).toFixed(2),
               createdAt: new Date(),
             };
-          }) as any
+          })
         );
 
         const [updatedCart] = await tx

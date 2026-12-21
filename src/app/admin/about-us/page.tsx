@@ -36,7 +36,7 @@ type Section = {
   displayOrder: number
   isActive: boolean
   sectionType: string
-  metadata: any
+  metadata: unknown
   createdAt: string
   updatedAt: string
 }
@@ -65,6 +65,8 @@ type Stat = {
   updatedAt: string
 }
 
+type AboutUsForm = Partial<Omit<Section, 'description'> & Region & Stat>;
+
 export default function AboutUsAdminPage() {
   const [activeTab, setActiveTab] = useState<AboutUsKind>('sections')
   const client = useQueryClient()
@@ -78,7 +80,7 @@ export default function AboutUsAdminPage() {
   const regions = activeTab === 'regions' ? list.data as Region[] ?? [] : []
   const stats = activeTab === 'stats' ? list.data as Stat[] ?? [] : []
   const loading = list.isPending
-  const [editingItem, setEditingItem] = useState<any>(null)
+  const [editingItem, setEditingItem] = useState<AboutUsForm | null>(null)
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [saving, setSaving] = useState(false)
 
@@ -127,8 +129,8 @@ export default function AboutUsAdminPage() {
     }
   }
 
-  const openEditModal = (item: any = null) => {
-    const defaults: any = {
+  const openEditModal = (item: Section | Region | Stat | null = null) => {
+    const defaults: AboutUsForm = {
       displayOrder: 0,
       isActive: true,
     }
@@ -175,14 +177,14 @@ export default function AboutUsAdminPage() {
 
           {/* Tabs */}
           <div className="flex gap-2 bg-gray-100/50 p-2 rounded-2xl">
-            {[
+            {([
               { key: 'sections', label: 'Bölmələr', icon: BookOpen },
               { key: 'regions', label: 'Regionlar', icon: MapPin },
               { key: 'stats', label: 'Statistika', icon: BarChart3 },
-            ].map((tab) => (
+            ] as const).map((tab) => (
               <button
                 key={tab.key}
-                onClick={() => setActiveTab(tab.key as any)}
+                onClick={() => setActiveTab(tab.key)}
                 className={`flex-1 flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-semibold transition-all duration-300 ${
                   activeTab === tab.key
                     ? 'bg-white shadow-lg text-emerald-700'
@@ -668,7 +670,7 @@ export default function AboutUsAdminPage() {
                   Ləğv et
                 </button>
                 <button
-                  onClick={() => handleSave(editingItem, activeTab)}
+                  onClick={() => { if (editingItem) void handleSave(editingItem, activeTab); }}
                   className="px-6 py-3 bg-gradient-to-r from-emerald-500 to-teal-600 text-white rounded-xl font-semibold shadow-lg hover:shadow-xl transition-all duration-300"
                 >
                   <Save className="w-5 h-5 inline mr-2" />

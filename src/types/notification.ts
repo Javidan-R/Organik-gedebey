@@ -37,7 +37,7 @@ export interface Notification {
   channel: NotificationChannel;
   isRead: boolean;
   readAt: string | null;
-  data: Record<string, any> | null;
+  data: Record<string, unknown> | null;
   createdAt: string;
   // Frontend helper
   read?: boolean;

@@ -199,10 +199,11 @@ const EnhancedProductCardBase = ({
   const isArchived   = p.archived ?? false;
   const hasSlug      = !!p.slug;
 
+  const [referenceTime] = useState(Date.now);
   const productAgeDays = useMemo(() => {
-    const days = Math.floor((Date.now() - new Date(p.createdAt).getTime()) / 86_400_000);
+    const days = Math.floor((referenceTime - new Date(p.createdAt).getTime()) / 86_400_000);
     return Math.max(0, days);
-  }, [p.createdAt]);
+  }, [p.createdAt, referenceTime]);
 
   const financialMetrics = useMemo(() => {
     let totalCost = 0, potentialRevenue = 0, totalStockQty = 0;

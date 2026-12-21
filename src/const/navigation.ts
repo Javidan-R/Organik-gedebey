@@ -1,11 +1,12 @@
 // src/const/navigation.ts
-import { Home, ShoppingCart, User, Search, Menu, Heart, Grid2X2 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import { Home, ShoppingCart, User, Grid2X2 } from 'lucide-react';
 
 export interface NavItem {
   key: string;
   label: string;
   href?: string;
-  icon?: any;
+  icon?: LucideIcon;
   action?: string;
   badge?: number;
 }

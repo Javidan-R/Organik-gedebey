@@ -1,21 +1,15 @@
 import { motion } from '@/lib/motion';
-import { useEffect, useState } from 'react';
+const leaves = Array.from({ length: 15 }, (_, id) => ({
+  id,
+  x: (id * 37 + 11) % 100,
+  y: (id * 53 + 19) % 100,
+  rotation: (id * 97) % 360,
+  scale: 0.5 + (id % 7) / 14,
+  delay: (id % 9) / 4.5,
+  duration: 4 + (id % 5) / 2.5,
+}));
 
 export function OrganicBackgroundDecor() {
-  const [leaves, setLeaves] = useState<Array<{ id: number; x: number; y: number; rotation: number; scale: number; delay: number }>>([]);
-
-  useEffect(() => {
-    const newLeaves = Array.from({ length: 15 }, (_, i) => ({
-      id: i,
-      x: Math.random() * 100,
-      y: Math.random() * 100,
-      rotation: Math.random() * 360,
-      scale: 0.5 + Math.random() * 0.5,
-      delay: Math.random() * 2,
-    }));
-    setLeaves(newLeaves);
-  }, []);
-
   const leafEmojis = ['🍃', '🌿', '🍂', '🌱', '🌾'];
 
   return (
@@ -34,7 +28,7 @@ export function OrganicBackgroundDecor() {
             duration: 1,
             delay: leaf.delay,
             y: {
-              duration: 4 + Math.random() * 2,
+              duration: leaf.duration,
               repeat: Infinity,
               ease: 'easeInOut',
             },

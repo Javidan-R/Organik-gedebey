@@ -1,10 +1,10 @@
 // src/components/admin/products/VariantSelector.tsx
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import type { ResolvedVariant } from '@/lib/utils/variant-utils';
 import { useProduct } from '@/hooks/useProducts';
-import { Input, Select, Button, Tooltip } from '@/components/atoms';
+import { Button } from '@/components/atoms';
 import { Plus, Trash2, Package, Layers, Check } from 'lucide-react';
 
 interface VariantSelectorProps {

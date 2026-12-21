@@ -1,5 +1,7 @@
 'use client';
 
+import { useBrowserSearch, useStoredText } from '@/hooks/useBrowserValue';
+import { useHydrated } from '@/hooks/useHydrated';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -21,32 +23,30 @@ type Field = keyof typeof emptyForm;
 export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
   const { remaining, startCooldown } = useAuthCooldown();
   const signupMode = mode === 'signup';
-  const [ready, setReady] = useState(false);
-  useEffect(() => setReady(true), []);
+  const ready = useHydrated();
   const { login, signup, fetchMe, isAuthenticated, hasHydrated } = useAuth();
   const router = useRouter();
-  const [values, setValues] = useState(emptyForm);
+  const storedEmail = useStoredText('yaylaq.customer.email');
+  const [draft, setValues] = useState<Partial<typeof emptyForm>>({});
+  const values = { ...emptyForm, email: signupMode ? '' : storedEmail, ...draft };
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState('');
   const [pending, setPending] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [returnTo, setReturnTo] = useState<string | null>(null);
-  const [notice, setNotice] = useState('');
-  const [rememberEmail, setRememberEmail] = useState(false);
-  useEffect(() => {
-    if (signupMode) return;
-    try { const saved = localStorage.getItem('yaylaq.customer.email'); if (saved) { setValues(previous => ({ ...previous, email: saved })); setRememberEmail(true); } } catch {}
-  }, [signupMode]);
+  const search = useBrowserSearch();
+  const params = new URLSearchParams(search);
+  const returnTo = ready ? safeReturnPath(params.get('next') || params.get('callbackUrl')) : null;
+  const notice = params.get('password') === 'changed'
+    ? 'Şifrəniz yeniləndi. Yeni şifrənizlə daxil olun.'
+    : params.get('sessions') === 'revoked'
+      ? 'Bütün cihazlardakı girişləriniz ləğv edildi. Yenidən daxil ola bilərsiniz.'
+      : '';
+  const [rememberOverride, setRememberEmail] = useState<boolean>();
+  const rememberEmail = rememberOverride ?? Boolean(storedEmail);
   const [capsLock, setCapsLock] = useState(false);
   const submitting = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
 
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    setReturnTo(safeReturnPath(params.get('next') || params.get('callbackUrl')));
-    if (params.get('sessions') === 'revoked') setNotice('Bütün cihazlardakı girişləriniz ləğv edildi. Yenidən daxil ola bilərsiniz.');
-    if (params.get('password') === 'changed') setNotice('Şifrəniz yeniləndi. Yeni şifrənizlə daxil olun.');
-  }, []);
   useEffect(() => {
     if (hasHydrated && isAuthenticated && returnTo && !pending) router.replace(returnTo);
   }, [hasHydrated, isAuthenticated, returnTo, router, pending]);

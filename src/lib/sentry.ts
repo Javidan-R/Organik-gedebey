@@ -49,7 +49,7 @@ if (process.env.NEXT_PUBLIC_SENTRY_DSN) {
     // Filter out sensitive data from request headers
     beforeBreadcrumb(breadcrumb) {
       if (breadcrumb.category === 'xhr' || breadcrumb.category === 'fetch') {
-        const data = breadcrumb.data as any
+        const data = breadcrumb.data
         if (data) {
           delete data.url
           delete data.headers
@@ -106,7 +106,7 @@ function shouldSend(error: Error): boolean {
 // Public API (same as before, but now with dedup)
 // ─────────────────────────────────────────────────────────────────
 
-export function captureException(error: Error, context?: Record<string, any>) {
+export function captureException(error: Error, context?: Record<string, unknown>) {
   if (!shouldSend(error)) return
 
   Sentry.captureException(error, {
@@ -132,6 +132,6 @@ export function setTag(key: string, value: string) {
   Sentry.setTag(key, value)
 }
 
-export function setContext(key: string, context: Record<string, any>) {
+export function setContext(key: string, context: Record<string, unknown>) {
   Sentry.setContext(key, context)
 }

@@ -5,6 +5,7 @@
  * and HTTP cache headers for optimal performance.
  */
  
+import { Redis } from '@upstash/redis';
 import { logger } from './logger';
 
 // ============================================
@@ -41,7 +42,7 @@ interface CacheEntry<T> {
   tags: string[];
 }
 
-class MemoryCache<T = any> {
+class MemoryCache<T = unknown> {
   private cache: Map<string, CacheEntry<T>> = new Map();
   private maxSize: number;
 
@@ -139,20 +140,17 @@ class MemoryCache<T = any> {
 // ============================================
 
 class RedisCache {
-  private redis: any = null;
-  private enabled: boolean = false;
+  private redis: Redis | null = null;
 
   constructor() {
     try {
       if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
-        const { Redis } = require('@upstash/redis');
         this.redis = new Redis({
           url: process.env.UPSTASH_REDIS_REST_URL,
           token: process.env.UPSTASH_REDIS_REST_TOKEN,
           enableAutoPipelining: true,
           enableTelemetry: false,
         });
-        this.enabled = true;
         logger.info('Redis cache initialized');
       }
     } catch (error) {
@@ -160,8 +158,8 @@ class RedisCache {
     }
   }
 
-  async set(key: string, value: any, ttl: number, tags: string[] = []): Promise<void> {
-    if (!this.enabled) return;
+  async set(key: string, value: unknown, ttl: number, tags: string[] = []): Promise<void> {
+    if (!this.redis) return;
 
     try {
       const data = JSON.stringify({ value, tags });
@@ -172,16 +170,15 @@ class RedisCache {
     }
   }
 
-  async get(key: string): Promise<any | null> {
-    if (!this.enabled) return null;
+  async get(key: string): Promise<unknown> {
+    if (!this.redis) return null;
 
     try {
-      const data = await this.redis.get(key);
-      if (!data) return null;
-
-      const parsed = JSON.parse(data);
+      const data = await this.redis.get<string | { value?: unknown }>(key);
+      const entry: unknown = typeof data === 'string' ? JSON.parse(data) : data;
+      if (!entry || typeof entry !== 'object' || !('value' in entry)) return null;
       logger.debug('Redis cache hit', { key });
-      return parsed.value;
+      return entry.value ?? null;
     } catch (error) {
       logger.error('Redis cache get error', { error, key });
       return null;
@@ -189,7 +186,7 @@ class RedisCache {
   }
 
   async delete(key: string): Promise<boolean> {
-    if (!this.enabled) return false;
+    if (!this.redis) return false;
 
     try {
       await this.redis.del(key);
@@ -202,7 +199,7 @@ class RedisCache {
   }
 
   async invalidateByTag(tag: string): Promise<number> {
-    if (!this.enabled) return 0;
+    if (!this.redis) return 0;
 
     try {
       // This would require a more complex setup with Redis sets for tags
@@ -216,7 +213,7 @@ class RedisCache {
   }
 
   async clear(): Promise<void> {
-    if (!this.enabled) return;
+    if (!this.redis) return;
 
     try {
       await this.redis.flushdb();
@@ -227,7 +224,7 @@ class RedisCache {
   }
 
   isEnabled(): boolean {
-    return this.enabled;
+    return this.redis !== null;
   }
 }
 
@@ -249,7 +246,7 @@ class CacheManager {
     }
   }
 
-  async get(key: string): Promise<any | null> {
+  async get(key: string): Promise<unknown> {
     // Try memory cache first
     const memoryValue = this.memoryCache.get(key);
     if (memoryValue !== null) {
@@ -267,7 +264,7 @@ class CacheManager {
     return null;
   }
 
-  async set(key: string, value: any, config: CacheConfig): Promise<void> {
+  async set(key: string, value: unknown, config: CacheConfig): Promise<void> {
     // Set in memory cache
     this.memoryCache.set(key, value, config.ttl, config.tags || []);
 
@@ -361,7 +358,7 @@ export function getNoCacheHeaders(): HeadersInit {
 // CACHE DECORATOR
 // ============================================
 
-export function withCache<T extends any[], R>(
+export function withCache<T extends unknown[], R>(
   keyPrefix: string,
   config: CacheConfig = CACHE_CONFIGS.MEDIUM,
   keyGenerator?: (...args: T) => string

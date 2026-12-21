@@ -12,8 +12,6 @@ import { db, type DB } from '@/lib/db';
 import {
   orders,
   orderItems,
-  productVariants,
-  products,
   users,
   pickupSlots,
   baskets,
@@ -28,7 +26,7 @@ import { checkoutPrice, checkoutPriceSchema, defaultDeliveryPolicy, deliveryAddr
 import { groupBy } from '@/lib/utils/groupBy';
 import { loadVariantResolver } from '@/lib/utils/variant-utils';
 import { fromDisplayStatus } from '@/lib/utils/order-utils';
-import type { OrderStatus } from '@/types/orders';
+
 import { NotificationEvents } from '@/lib/services/notificationEvents';
 import { AuthError, optionalAuth, requireCustomerAuth } from '@/lib/auth';
 import { logger } from '@/lib/logger';
@@ -96,7 +94,7 @@ export async function GET(request: NextRequest) {
 
     let dbStatus: typeof orders.$inferSelect.status | undefined;
     if (statusParam && statusParam !== 'all') {
-      dbStatus = fromDisplayStatus(statusParam as any) as typeof orders.$inferSelect.status;
+      dbStatus = fromDisplayStatus(statusParam) as typeof orders.$inferSelect.status;
     }
 
     const conditions: SQL[] = [];

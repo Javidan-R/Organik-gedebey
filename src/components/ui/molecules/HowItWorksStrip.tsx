@@ -1,8 +1,9 @@
+import type { LucideIcon } from 'lucide-react';
 import { motion } from '@/lib/motion';
 import { ShoppingBag, MapPin, Truck, Smile, ArrowRight } from 'lucide-react';
 
 interface Step {
-  icon: any;
+  icon: LucideIcon;
   title: string;
   description: string;
   color: string;

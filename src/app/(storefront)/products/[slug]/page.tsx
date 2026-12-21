@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { Metadata } from 'next';
 import { ProductDetailClient } from './ProductDetailClient';
 import { ProductStructuredData } from '@/components/seo/ProductStructuredData';
-import { Package } from 'lucide-react';
+
 
 export const revalidate = 0; // Həmişə aktual stok və qiyməti göstər
 

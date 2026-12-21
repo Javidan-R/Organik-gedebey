@@ -1,13 +1,30 @@
 // src/app/(storefront)/baskets/[slug]/BasketDetailClient.tsx
 'use client';
 
-import { useState, useMemo, useCallback, useEffect } from 'react';
-import { motion, AnimatePresence } from '@/lib/motion';
+import { useOfferQuantity } from '@/hooks/useOfferQuantity';
+import { useState, useMemo, useEffect } from 'react';
+import { motion } from '@/lib/motion';
 import {
-  ShoppingCart, Heart, Share2, Check, Truck,
-  Shield, Leaf, Gift, ChevronLeft, Plus, Minus,
-  Info, Award, Clock, Sparkles, TrendingUp, SlidersHorizontal,
-  Mountain, CheckCircle2, Box, ArrowRight, Package, Star, Scale
+  ShoppingCart,
+  Heart,
+  Share2,
+  Truck,
+  Shield,
+  Leaf,
+  Gift,
+  ChevronLeft,
+  Plus,
+  Minus,
+  Award,
+  Sparkles,
+  SlidersHorizontal,
+  Mountain,
+  CheckCircle2,
+  Box,
+  ArrowRight,
+  Package,
+  Star,
+  Scale,
 } from 'lucide-react';
 import Image from '@/components/StorefrontImage';
 import Link from 'next/link';
@@ -16,10 +33,10 @@ import { recordBasketEvent } from '@/lib/activity/basket-events';
 import { RealActivityBadge } from '@/components/activity/StorefrontActivity';
 import type { Basket } from '@/types/basket';
 import type { Product } from '@/types/products';
-import { Button } from '@/components/atoms/button';
+
 import { toast } from 'react-hot-toast';
 import { useBasketStore } from '@/stores/basketStore';
-import { formatCurrency } from '@/utils/product';
+
 import { useCustomizeCatalogBasket } from '@/hooks/useCustomizeCatalogBasket';
 import { basketVariantRows } from '@/lib/commerce/basket-builder-draft';
 import { basketComposition } from '@/lib/commerce/basket-composition';
@@ -52,15 +69,13 @@ export default function BasketDetailClient({ basket, initialVariantId, initialPr
   const [selection, setSelection] = useState<{ basketId: string; id?: string }>({ basketId: basket.id, id: basket.variants?.some(variant => variant.id === initialVariantId) ? initialVariantId : undefined });
   const offer = basketOffer(basket, selection.basketId === basket.id ? selection.id : undefined);
   const selectedVariant = offer.variant;
-  const [quantity, setQuantity] = useState(1);
   const [isLiked, setIsLiked] = useState(false);
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const finalPrice = offer.price;
   const originalPrice = offer.originalPrice;
   const discount = offer.discountPercent;
   const maximumQuantity = Math.min(100, offer.stock);
-  useEffect(() => { setQuantity(1); }, [basket.id, selectedVariant?.id]);
-  useEffect(() => { setQuantity(q => Math.max(1, Math.min(q, maximumQuantity))); }, [maximumQuantity]);
+  const [quantity, setQuantity] = useOfferQuantity(basket.id, selectedVariant?.id, maximumQuantity);
 
   // Səbətə at
   const handleAddToCart = () => {

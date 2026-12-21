@@ -83,7 +83,7 @@ async function computeDailyAggregate(start: Date, end: Date, executor: SnapshotD
   return [{ ...orderTotals, ...itemTotals }];
 }
 
-async function upsertDailySnapshot(dateStr: string, row: any, executor: SnapshotDatabase = db) {
+async function upsertDailySnapshot(dateStr: string, row: Awaited<ReturnType<typeof computeDailyAggregate>>[number], executor: SnapshotDatabase = db) {
   const expensesTotalRow = await executor
     .select({ total: sql<string>`COALESCE(SUM(${expenses.amount}), 0)` })
     .from(expenses)
@@ -180,7 +180,7 @@ async function computeProductAggregate(start: Date, end: Date, executor: Snapsho
     .groupBy(orderItems.productId, orderItems.variantId);
 }
 
-async function upsertProductDailyStats(dateStr: string, rows: any[], executor: SnapshotDatabase = db) {
+async function upsertProductDailyStats(dateStr: string, rows: Awaited<ReturnType<typeof computeProductAggregate>>, executor: SnapshotDatabase = db) {
   for (const r of rows) {
     if (!r.productId) continue;
     const values = {
@@ -226,7 +226,7 @@ async function computeCategoryAggregate(start: Date, end: Date, executor: Snapsh
     .groupBy(products.categoryId);
 }
 
-async function upsertCategoryDailyStats(dateStr: string, rows: any[], executor: SnapshotDatabase = db) {
+async function upsertCategoryDailyStats(dateStr: string, rows: Awaited<ReturnType<typeof computeCategoryAggregate>>, executor: SnapshotDatabase = db) {
   for (const r of rows) {
     if (!r.categoryId) continue;
     const values = {
@@ -262,7 +262,7 @@ async function computeHourlyAggregate(start: Date, end: Date, executor: Snapshot
     .groupBy(sql`EXTRACT(HOUR FROM (${orders.createdAt} AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Baku')`);
 }
 
-async function upsertHourlySalesStats(dateStr: string, rows: any[], executor: SnapshotDatabase = db) {
+async function upsertHourlySalesStats(dateStr: string, rows: Awaited<ReturnType<typeof computeHourlyAggregate>>, executor: SnapshotDatabase = db) {
   for (const r of rows) {
     const values = {
       snapshotDate: dateStr,

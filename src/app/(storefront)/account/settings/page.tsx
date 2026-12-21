@@ -30,16 +30,18 @@ export default function AccountSettingsPage() {
   const [conflict, setConflict] = useState(false);
   const locked = useRef(false);
   const form = useRef<HTMLFormElement>(null);
+  const userId = user?.id;
   useEffect(() => {
-    if (!user) return;
-    const controller = new AbortController(); setError('');
+    if (!userId) return;
+    const controller = new AbortController();
     requestJson<{ preferences: AccountPreferences; version?: string }>('/api/account/preferences', { cache: 'no-store', signal: controller.signal }).then(({ preferences, version }) => {
-      setVersion(version); setConflict(false);
+      if (controller.signal.aborted) return;
+      setError(''); setVersion(version); setConflict(false);
       const value = { ...preferences, phone: preferences.phone ?? '', notifications: preferences.notifications ?? DEFAULT_NOTIFICATIONS };
       setDraft(value); setBaseline(value);
     }).catch(failure => { if (!controller.signal.aborted) setError(failure.message || 'Ayarlar yüklənmədi'); });
     return () => controller.abort();
-  }, [user?.id, loadKey]);
+  }, [userId, loadKey]);
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(baseline);
   useEffect(() => {
     if (!dirty) return;

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any, react-hooks/refs -- animasiya engine-i: dinamik dəyərlər + lazy-init ref pattern (framer-motion ilə eyni) */
 // src/lib/motion/index.ts
 // Yüngül motion kitabxanasının public API-si.
 // framer-motion ilə eyni import səthi: `import { motion, AnimatePresence } from '@/lib/motion'`

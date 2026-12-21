@@ -316,7 +316,7 @@ export const simulateTrend = (value: number, previous?: number): { percentage: n
  * YENİ: Balans massivini təhlükəsiz şəkildə cəmləyir (null/undefined yoxlamaları ilə)
  * Dəstəklənən formatlar: { amount: number }, { balance: number }, və ya sadə number
  */
-export function sumBalances(balances: Array<any> | undefined): number {
+export function sumBalances(balances: readonly unknown[] | undefined): number {
     if (!balances || !Array.isArray(balances)) return 0;
 
     return balances.reduce((sum: number, item) => {

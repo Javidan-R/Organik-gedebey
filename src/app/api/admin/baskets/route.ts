@@ -13,7 +13,7 @@ import {
   basketMedia,
   basketProducts,
 } from '@/lib/db/schema';
-import { eq, and, desc, like, inArray, sql } from 'drizzle-orm';
+import { eq, and, desc, like, inArray, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { parsePaginationParams } from '@/lib/validation';
@@ -72,8 +72,12 @@ export async function GET(request: NextRequest) {
     const status = searchParams.get('status');
     const search = searchParams.get('search');
 
-    const conditions: any[] = [];
-    if (type) conditions.push(eq(baskets.type, type as any));
+    const conditions: SQL[] = [];
+    if (type) {
+      const value = baskets.type.enumValues.find(option => option === type);
+      if (!value) return NextResponse.json({ error: 'Filtr dəyəri düzgün deyil' }, { status: 400 });
+      conditions.push(eq(baskets.type, value));
+    }
     if (status === 'active') conditions.push(eq(baskets.isActive, true));
     else if (status === 'archived') conditions.push(eq(baskets.archived, true));
     if (search) conditions.push(like(baskets.name, `%${search}%`));
@@ -161,7 +165,7 @@ export async function GET(request: NextRequest) {
         { status: error.status }
       );
     }
-    logger.error('[Admin Baskets GET]', error as any);
+    logger.error('[Admin Baskets GET]', error);
     return NextResponse.json(
       { error: 'Server xətası baş verdi' },
       { status: 500 }
@@ -336,7 +340,7 @@ export async function POST(request: NextRequest) {
         { status: error.status }
       );
     }
-    logger.error('[Admin Baskets POST]', error as any);
+    logger.error('[Admin Baskets POST]', error);
     return NextResponse.json(
       { error: 'Server xətası baş verdi' },
       { status: 500 }

@@ -114,7 +114,7 @@ class StructuredLogger {
     if (entry.context && Object.keys(entry.context).length > 0) {
       try {
         const contextCopy = { ...entry.context };
-        delete (contextCopy as any).error; // Handle error separately
+        delete contextCopy.error; // Handle error separately
         output += ' ' + JSON.stringify(contextCopy);
       } catch {
         output += ' [unstringifiable context]';
@@ -277,7 +277,7 @@ export function logAuthEvent(
 ): void {
   // This function is deprecated, use logAuthenticationEvent instead
   logAuthenticationEvent(
-    event.toUpperCase() as any,
+    event.toUpperCase() as Uppercase<typeof event>,
     userId,
     context
   );

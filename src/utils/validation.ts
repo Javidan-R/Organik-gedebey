@@ -164,7 +164,7 @@ export function isExpired(dateString: string | Date): boolean {
 /**
  * Validate required fields in object
  */
-export function validateRequiredFields(obj: Record<string, any>, requiredFields: string[]): {
+export function validateRequiredFields(obj: Record<string, unknown>, requiredFields: string[]): {
   valid: boolean;
   missing: string[];
 } {

@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import Link from 'next/link';
+import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { MapPin, Save } from 'lucide-react';
 import { Input } from '@/components/atoms/input';
@@ -15,29 +16,28 @@ const empty: AddressDraft = { type: 'HOME', label: '', fullName: '', phone: '', 
 export function AddressEditor({ id }: { id?: string }) {
   const router = useRouter();
   const { user, fetchMe } = useAuth();
-  const [draft, setDraft] = useState<AddressDraft>(empty);
-  const [baseline, setBaseline] = useState<AddressDraft>(empty);
-  const [ready, setReady] = useState(false);
-  const [error, setError] = useState('');
+  const query = useQuery({
+    queryKey: ['account-address', user?.id, id],
+    enabled: Boolean(user?.id && id),
+    queryFn: ({ signal }) => requestJson<{ address: AddressDraft }>(
+      `/api/account/addresses/${id}`, { signal, cache: 'no-store' },
+    ),
+    retry: false,
+  });
+  const ready = Boolean(user && (!id || query.data));
+  const [savedDraft, setBaseline] = useState<AddressDraft>();
+  const source = id ? query.data?.address : { fullName: user?.name, phone: user?.phone };
+  const baseline = savedDraft ?? Object.fromEntries(
+    Object.entries(empty).map(([key, fallback]) => [key, (source as Partial<AddressDraft> | undefined)?.[key as keyof AddressDraft] ?? fallback]),
+  ) as AddressDraft;
+  const [override, setDraft] = useState<Partial<AddressDraft>>({});
+  const draft = { ...baseline, ...override };
+  const [submitError, setError] = useState('');
+  const error = submitError || (query.error instanceof Error ? query.error.message : '');
   const [fields, setFields] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
-  const [retry, setRetry] = useState(0);
   const locked = useRef(false);
   const form = useRef<HTMLFormElement>(null);
-  useEffect(() => {
-    if (!user) return;
-    const controller = new AbortController();
-    setError('');
-    if (!id) {
-      const value = { ...empty, fullName: user.name, phone: user.phone ?? '' };
-      setDraft(value); setBaseline(value); setReady(true); return;
-    }
-    requestJson<{ address: AddressDraft }>(`/api/account/addresses/${id}`, { signal: controller.signal, cache: 'no-store' }).then(({ address }) => {
-      const value = Object.fromEntries(Object.entries(empty).map(([key, fallback]) => [key, address[key as keyof AddressDraft] ?? fallback])) as AddressDraft;
-      setDraft(value); setBaseline(value); setReady(true);
-    }).catch(failure => { if (!controller.signal.aborted) setError(failure.message || 'Ünvan yüklənmədi'); });
-    return () => controller.abort();
-  }, [id, user?.id, retry]);
   const dirty = ready && JSON.stringify(draft) !== JSON.stringify(baseline);
   const change = (key: keyof AddressDraft, value: string | boolean) => { setDraft(previous => ({ ...previous, [key]: value })); setFields(previous => ({ ...previous, [key]: '' })); };
   async function save(event: React.FormEvent) {
@@ -52,9 +52,9 @@ export function AddressEditor({ id }: { id?: string }) {
     finally { locked.current = false; setSaving(false); }
   }
   return <>
-    <PendingChangesGuard dirty={dirty && !saving} onDiscard={() => setDraft(baseline)}/>
+    <PendingChangesGuard dirty={dirty && !saving} onDiscard={() => setDraft({})}/>
     <header className="account-page-heading"><span className="account-eyebrow">ÇATDIRILMA MƏLUMATLARI</span><h1>{id ? 'Ünvanı redaktə edin' : 'Yeni ünvan'}</h1><p>Sifarişinizin sizə rahat çatması üçün dəqiq məlumat daxil edin.</p></header>
-    {error && <div className="account-alert error" role="alert">{error}{!ready && <button onClick={() => setRetry(value => value + 1)}>Yenidən cəhd et</button>}</div>}
+    {error && <div className="account-alert error" role="alert">{error}{!ready && <button onClick={() => void query.refetch()}>Yenidən cəhd et</button>}</div>}
     {!ready ? <div className="account-panel" role="status">Ünvan hazırlanır…</div> : <form ref={form} onSubmit={save} noValidate><fieldset disabled={saving} className="account-form-sections">
       <section className="account-panel"><div className="account-section-label"><MapPin size={22}/><div><h2>Çatdırılma ünvanı</h2><p>Şəxsi ünvanlarınızı yalnız hesabınızdan idarə edə bilərsiniz.</p></div></div><div className="account-form-grid">
         <label className="address-select">Ünvan növü<select value={draft.type} onChange={event => change('type', event.target.value)}><option value="HOME">Ev</option><option value="WORK">İş</option><option value="OTHER">Digər</option></select></label>

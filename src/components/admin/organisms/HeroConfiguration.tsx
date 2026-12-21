@@ -1,25 +1,46 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  Sparkles, 
-  Image as ImageIcon, 
-  ToggleLeft, 
-  ToggleRight, 
-  Save, 
-  Eye, 
+import {
+  Sparkles,
+  Image as ImageIcon,
+  ToggleLeft,
+  ToggleRight,
+  Save,
+  Eye,
   EyeOff,
   Plus,
   Trash2,
-  GripVertical,
   AlertCircle,
   CheckCircle2,
-  RefreshCw
+  RefreshCw,
 } from 'lucide-react';
+import type { Product } from '@/types/products';
 import { StorefrontConfig } from '@/lib/types';
 import { useApp } from '@/lib/store';
  
+export type HeroTimelineStep = NonNullable<StorefrontConfig['heroTimelineSteps']>[number];
+export type HeroTrustBadge = NonNullable<StorefrontConfig['heroTrustBadges']>[number];
+
+export interface HeroAdvancedSettingsProps {
+  config: StorefrontConfig;
+  updateConfig: (updates: Partial<StorefrontConfig>) => void;
+  toggleBoolean: (field: keyof StorefrontConfig) => void;
+  addTimelineStep: () => void;
+  updateTimelineStep: (index: number, updates: Partial<HeroTimelineStep>) => void;
+  removeTimelineStep: (index: number) => void;
+  addHarvestTime: () => void;
+  updateHarvestTime: (index: number, value: string) => void;
+  removeHarvestTime: (index: number) => void;
+  addRegion: () => void;
+  updateRegion: (index: number, value: string) => void;
+  removeRegion: (index: number) => void;
+  addTrustBadge: () => void;
+  updateTrustBadge: (index: number, updates: Partial<HeroTrustBadge>) => void;
+  removeTrustBadge: (index: number) => void;
+}
+
 interface HeroConfigurationProps {
   config: StorefrontConfig;
   onChange: (config: StorefrontConfig) => void;
@@ -36,13 +57,10 @@ export function HeroConfiguration({ config, onChange, onSave, isSaving }: HeroCo
   const [activeTab, setActiveTab] = useState<'basic' | 'advanced' | 'products'>('basic');
   const [showPreview, setShowPreview] = useState(false);
   const [errors, setErrors] = useState<ValidationError[]>([]);
-  const [hasChanges, setHasChanges] = useState(false);
+  const [savedConfig, setSavedConfig] = useState(config);
+  const hasChanges = savedConfig !== config;
 
   const products = useApp((s) => s.products);
-
-  useEffect(() => {
-    setHasChanges(true);
-  }, [config]);
 
   const validateConfig = (): boolean => {
     const newErrors: ValidationError[] = [];
@@ -83,7 +101,7 @@ export function HeroConfiguration({ config, onChange, onSave, isSaving }: HeroCo
       return;
     }
     await onSave();
-    setHasChanges(false);
+    setSavedConfig(config);
   };
 
   const updateConfig = (updates: Partial<StorefrontConfig>) => {
@@ -104,7 +122,7 @@ export function HeroConfiguration({ config, onChange, onSave, isSaving }: HeroCo
     });
   };
 
-  const updateTimelineStep = (index: number, updates: any) => {
+  const updateTimelineStep = (index: number, updates: Partial<HeroTimelineStep>) => {
     const newSteps = [...(config.heroTimelineSteps || [])];
     newSteps[index] = { ...newSteps[index], ...updates };
     updateConfig({ heroTimelineSteps: newSteps });
@@ -160,7 +178,7 @@ export function HeroConfiguration({ config, onChange, onSave, isSaving }: HeroCo
     });
   };
 
-  const updateTrustBadge = (index: number, updates: any) => {
+  const updateTrustBadge = (index: number, updates: Partial<HeroTrustBadge>) => {
     const newBadges = [...(config.heroTrustBadges || [])];
     newBadges[index] = { ...newBadges[index], ...updates };
     updateConfig({ heroTrustBadges: newBadges });
@@ -391,18 +409,18 @@ function AdvancedSettings({
   addTrustBadge,
   updateTrustBadge,
   removeTrustBadge,
-}: any) {
+}: HeroAdvancedSettingsProps) {
   return (
     <div className="space-y-6">
       {/* Toggles */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {[
+        {([
           { field: 'heroTableEnabled', label: 'Məhsul Cədvəli Aktiv', desc: 'Animasiyalı məhsul cədvəlini göstər' },
           { field: 'heroSliderEnabled', label: 'Slayder Aktiv', desc: 'Məhsul slayderini göstər' },
           { field: 'heroTimelineEnabled', label: 'Vaxt Xətti Aktiv', desc: 'Yığım vaxt xəttini göstər' },
           { field: 'heroLiveActivityEnabled', label: 'Canlı Aktivlik Aktiv', desc: 'Canlı baxış sayı və sifarişləri göstər' },
           { field: 'heroWeatherEnabled', label: 'Hava Vidjeti Aktiv', desc: 'Hava məlumatlarını göstər' },
-        ].map((item) => (
+        ] as const).map((item) => (
           <div
             key={item.field}
             className="flex items-center justify-between p-4 bg-ui-tint rounded-ui-sm border border-ui-line"
@@ -449,7 +467,7 @@ function AdvancedSettings({
           </button>
         </div>
         <div className="space-y-2">
-          {config.heroTimelineSteps?.map((step: any, index: number) => (
+          {config.heroTimelineSteps?.map((step, index) => (
             <div key={index} className="flex gap-2 items-start">
               <div className="flex-1 grid grid-cols-4 gap-2">
                 <input
@@ -575,7 +593,7 @@ function AdvancedSettings({
           </button>
         </div>
         <div className="space-y-2">
-          {config.heroTrustBadges?.map((badge: any, index: number) => (
+          {config.heroTrustBadges?.map((badge, index) => (
             <div key={index} className="flex gap-2 items-start">
               <div className="flex-1 grid grid-cols-3 gap-2">
                 <input
@@ -614,7 +632,7 @@ function AdvancedSettings({
   );
 }
 
-function ProductSettings({ config, updateConfig, products }: { config: StorefrontConfig; updateConfig: (updates: Partial<StorefrontConfig>) => void; products: any[] }) {
+function ProductSettings({ config, updateConfig, products }: { config: StorefrontConfig; updateConfig: (updates: Partial<StorefrontConfig>) => void; products: Product[] }) {
   const [searchQuery, setSearchQuery] = useState('');
 
   const filteredProducts = products.filter(p =>

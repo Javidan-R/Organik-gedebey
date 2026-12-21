@@ -3,7 +3,10 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RusticProductCard } from '@/components/ui/organisms/RusticProductCard';
+import { showCartAddition } from '@/lib/commerce/cart-feedback';
 import type { Product } from '@/types/products';
+
+jest.mock('@/lib/commerce/cart-feedback', () => ({ showCartAddition: jest.fn() }));
 
 jest.mock('@/lib/store', () => ({
   useApp: (select: (state: { storefrontConfig: object }) => unknown) => select({ storefrontConfig: {} }),
@@ -52,8 +55,13 @@ test('restored card opens and adds the selected pack', async () => {
     expect(container.querySelector('dialog')).toBeNull();
 
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Səbətə əlavə et"]')?.click());
-    expect(addToCart).toHaveBeenCalledWith('honey', 'large', 1);
+    expect(addToCart).toHaveBeenCalledWith('honey', 'large', 1, product);
+    expect(showCartAddition).toHaveBeenCalledWith('Dağ balı', '500 q', 1, 1, true);
     expect(container.querySelector('button[aria-label="Səbətə əlavə olundu"]')).not.toBeNull();
+    addToCart.mockReturnValueOnce(0);
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Səbətə əlavə olundu"]')?.click());
+    expect(showCartAddition).toHaveBeenLastCalledWith('Dağ balı', '500 q', 0, 1, true);
+    expect(container.querySelector('button[aria-label="Səbətə əlavə olundu"]')).toBeNull();
   } finally {
     await act(async () => root.unmount());
     globals.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
@@ -62,5 +70,22 @@ test('restored card opens and adds the selected pack', async () => {
     else Reflect.deleteProperty(dialogPrototype, 'showModal');
     if (close) Object.defineProperty(dialogPrototype, 'close', close);
     else Reflect.deleteProperty(dialogPrototype, 'close');
+  }
+});
+
+test('adds the displayed pack before the shared catalog has loaded it', () => {
+  const { useApp } = jest.requireActual<typeof import('@/lib/store')>('@/lib/store');
+  const previous = useApp.getState();
+  try {
+    useApp.setState({ products: [], cart: [] });
+    expect(useApp.getState().addToCart(product.id, 'large', 2, product)).toBe(2);
+    expect(useApp.getState().cart).toEqual([{ productId: product.id, variantId: 'large', qty: 2 }]);
+    expect(useApp.getState().products[0]?.id).toBe(product.id);
+
+    useApp.setState({ products: [{ ...product, archived: true }] });
+    expect(useApp.getState().addToCart(product.id, 'large', 1, product)).toBe(0);
+    expect(useApp.getState().cart[0]?.qty).toBe(2);
+  } finally {
+    useApp.setState(previous, true);
   }
 });

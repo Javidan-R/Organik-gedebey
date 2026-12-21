@@ -15,27 +15,12 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   ClipboardList,
-  Search,
-  Filter,
   Plus,
-  MoreVertical,
-  Trash2,
-  CheckCircle2,
-  XCircle,
-  Clock,
-  Truck,
   Package,
   RefreshCw,
-  AlertTriangle,
   Download,
   Eye,
-  ChevronDown,
   ChevronRight,
-  Calendar,
-  User,
-  Phone,
-  MapPin,
-  CreditCard,
   AlertCircle,
   SlidersHorizontal,
 } from 'lucide-react';
@@ -103,12 +88,17 @@ function AdminOrders() {
   const debouncedSearch = useDebounce(searchQuery, 300);
   const scope = JSON.stringify([debouncedSearch, statusFilter, paymentFilter, dateFilter, customerId, fulfillment]);
   const page = pageState.scope === scope ? pageState.page : 1;
+  const [selectionScope, setSelectionScope] = useState({ scope, page });
+  if (selectionScope.scope !== scope || selectionScope.page !== page) {
+    setSelectionScope({ scope, page });
+    setSelectedOrders(new Set());
+  }
   const setPage = useCallback((next: number | ((current: number) => number)) => {
     setPageState(previous => ({
       scope,
       page: typeof next === 'function' ? next(previous.scope === scope ? previous.page : 1) : next,
     }));
-  }, [scope]);
+  }, [scope, setPageState]);
   const requestController = useRef<AbortController | null>(null);
   const busy = useRef(new Set<string>());
   const bulkBusy = useRef(false);
@@ -119,7 +109,6 @@ function AdminOrders() {
     requestController.current?.abort();
     const controller = new AbortController();
     requestController.current = controller;
-    setRequestError('');
     try {
       const params = buildOrderSearch({ search: debouncedSearch, status: statusFilter, paymentStatus: paymentFilter, dateRange: dateFilter, page });
       if (customerId) params.set('userId', customerId);
@@ -129,6 +118,7 @@ function AdminOrders() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Sifarişlər yüklənmədi');
       if (sequence !== requestSequence.current) return;
+      setRequestError('');
       setOrders((data.orders || []).map((o: Order & { items?: unknown[] }) => ({ ...o, _count: { items: o.items?.length ?? 0 } })));
       if (data.statistics) setStatistics(data.statistics);
       const lastPage = Math.max(1, data.pagination?.totalPages || 1);
@@ -143,12 +133,17 @@ function AdminOrders() {
         setLoading(false); setIsRefreshing(false);
       }
     }
-  }, [debouncedSearch, statusFilter, paymentFilter, dateFilter, page, customerId, fulfillment, setPage]);
+  }, [debouncedSearch, statusFilter, paymentFilter, dateFilter, page, customerId, fulfillment, setPage, setRequestError, setOrders, setStatistics, setTotalPages, setLoading, setIsRefreshing]);
 
   useEffect(() => {
-    void fetchOrders();
-    setSelectedOrders(new Set());
-    return () => { requestController.current?.abort(); };
+    let subscribed = true;
+    queueMicrotask(() => {
+      if (subscribed) void fetchOrders();
+    });
+    return () => {
+      subscribed = false;
+      requestController.current?.abort();
+    };
   }, [fetchOrders]);
 
 

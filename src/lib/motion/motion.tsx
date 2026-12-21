@@ -509,7 +509,7 @@ function createMotionComponent(tag: string) {
       } else {
         applyGestureTransition(effective ?? baseResolved, baseResolved);
       }
-    }, [resolve, animate, transition, applyGestureTransition]);
+    }, [resolve, animate, applyGestureTransition]);
 
     // ── whileInView ──
     const inViewRef = useRef<HTMLElement | null>(null);

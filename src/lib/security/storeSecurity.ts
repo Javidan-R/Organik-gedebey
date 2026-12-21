@@ -374,7 +374,7 @@ export function performStoreSecurityHealthCheck(): SecurityHealthCheckResult {
   try {
     localStorage.setItem('test', 'test')
     localStorage.removeItem('test')
-  } catch (error) {
+  } catch {
     issues.push('localStorage is not available or disabled')
   }
 
@@ -382,7 +382,7 @@ export function performStoreSecurityHealthCheck(): SecurityHealthCheckResult {
   try {
     sessionStorage.setItem('test', 'test')
     sessionStorage.removeItem('test')
-  } catch (error) {
+  } catch {
     issues.push('sessionStorage is not available or disabled')
   }
 
@@ -391,7 +391,7 @@ export function performStoreSecurityHealthCheck(): SecurityHealthCheckResult {
     const testData = new Array(10000).fill('test').join('')
     localStorage.setItem('sizeTest', testData)
     localStorage.removeItem('sizeTest')
-  } catch (error) {
+  } catch {
     recommendations.push('Storage is nearly full, consider implementing data cleanup')
   }
 

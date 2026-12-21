@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any, react-hooks/refs -- animasiya engine-i: dinamik dəyərlər + lazy-init ref pattern (framer-motion ilə eyni) */
+/* eslint-disable @typescript-eslint/no-explicit-any -- animasiya engine-i: dinamik dəyərlər + lazy-init ref pattern (framer-motion ilə eyni) */
 // src/lib/motion/types.ts
 // framer-motion API səthinin storefront üçün yüngül alt dəsti.
 

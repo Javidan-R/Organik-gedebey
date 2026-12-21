@@ -1,9 +1,9 @@
 // 5. components/admin/finance/ROISimulator.tsx
 'use client';
 
-import { useState } from 'react';
+
 import { motion } from 'framer-motion';
-import { Percent, TrendingUp, DollarSign } from 'lucide-react';
+import { Percent, TrendingUp } from 'lucide-react';
 import { Input } from '@/components/atoms/input';
 import type { CampaignROI } from '@/types/finance';
 

@@ -3,7 +3,9 @@
 import { useState } from "react";
 import Image from "@/components/StorefrontImage";
 
-export default function BasketModal({ item, onClose }: any) {
+import type { Basket } from '@/types/basket';
+
+export default function BasketModal({ item, onClose }: { item: Basket | null; onClose: () => void }) {
   const [selectedVariant, setSelectedVariant] = useState(item?.variants?.[0] || null);
   const [quantity, setQuantity] = useState(1);
   if (!item) return null;
@@ -22,7 +24,7 @@ export default function BasketModal({ item, onClose }: any) {
     <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center px-4">
       <div className="bg-ui-surface rounded-ui-lg max-w-3xl w-full overflow-hidden max-h-[90vh] overflow-y-auto">
         <div className="relative h-72">
-          <Image src={item.media?.[0]?.url || item.media?.[0]?.src || ""} alt={item.name} fill sizes="(max-width: 800px) 100vw, 768px" className="object-cover" />
+          <Image src={item.media?.[0]?.url || (item.media?.[0] as { src?: string } | undefined)?.src || ""} alt={item.name} fill sizes="(max-width: 800px) 100vw, 768px" className="object-cover" />
           <button onClick={onClose} className="absolute top-4 right-4 bg-white px-3 py-1 rounded-full">✕</button>
           {discount > 0 && (
             <div className="absolute top-4 left-4 bg-red-500 text-white px-3 py-1 rounded-full text-sm font-bold">
@@ -42,7 +44,7 @@ export default function BasketModal({ item, onClose }: any) {
             <div>
               <h3 className="font-semibold text-gray-900 mb-3">Variant seçin</h3>
               <div className="grid grid-cols-3 gap-3">
-                {item.variants.map((variant: any) => (
+                {item.variants.map(variant => (
                   <button
                     key={variant.id}
                     onClick={() => { setSelectedVariant(variant); setQuantity(1); }}
@@ -70,7 +72,7 @@ export default function BasketModal({ item, onClose }: any) {
             <div>
               <h3 className="font-semibold text-gray-900 mb-3">Tərkib məhsulları</h3>
               <div className="grid sm:grid-cols-2 gap-2 text-sm">
-                {variantData.contents.map((c: any, i: number) => (
+                {variantData.contents.map((c, i) => (
                   <span key={i} className="flex items-center gap-2">
                     <span className="text-emerald-500">✔</span>
                     <span>{typeof c === 'string' ? c : c.content}</span>
@@ -85,7 +87,7 @@ export default function BasketModal({ item, onClose }: any) {
             <div className="bg-emerald-50 p-4 rounded-xl">
               <h3 className="font-semibold text-gray-900 mb-2">🎁 Bonuslar</h3>
               <ul className="space-y-1">
-                {variantData.extras.map((e: any, i: number) => (
+                {variantData.extras.map((e, i) => (
                   <li key={i} className="flex items-center gap-2 text-sm">
                     <span className="text-emerald-500">✔</span>
                     <span>{typeof e === 'string' ? e : e.extra}</span>

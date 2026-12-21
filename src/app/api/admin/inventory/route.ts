@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { inventoryLogs, productVariants } from '@/lib/db/schema';
-import { eq, desc, and, gte, lte, sql } from 'drizzle-orm';
+import { eq, desc, and, gte, lte, sql, type SQL } from 'drizzle-orm';
 import { requireCsrf } from '@/lib/csrf';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
@@ -31,10 +31,12 @@ export async function GET(request: NextRequest) {
     const dateFrom = searchParams.get('dateFrom');
     const dateTo = searchParams.get('dateTo');
 
-    const conditions: any[] = [];
+    const conditions: SQL[] = [];
 
     if (type) {
-      conditions.push(eq(inventoryLogs.type, type as any));
+      const value = inventoryLogs.type.enumValues.find(option => option === type);
+      if (!value) return NextResponse.json({ error: 'Filtr dəyəri düzgün deyil' }, { status: 400 });
+      conditions.push(eq(inventoryLogs.type, value));
     }
 
     if (productId) {

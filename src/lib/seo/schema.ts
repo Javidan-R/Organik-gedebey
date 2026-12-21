@@ -1,5 +1,9 @@
 // lib/seo/schema.ts
-export const productJsonLd = (p: any, price: number) => ({
+import type { Product } from '@/types/products';
+
+type SchemaProduct = Pick<Product, 'name' | 'images' | 'description' | 'variants' | 'slug'>;
+
+export const productJsonLd = (p: SchemaProduct, price: number) => ({
   "@context": "https://schema.org/",
   "@type": "Product",
   name: p.name,

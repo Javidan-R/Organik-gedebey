@@ -45,7 +45,7 @@ type User = {
   loyaltyPoints: number;
   createdAt: string;
   lastLoginAt: string | null;
-  addresses: any[];
+  addresses: (import('@/types/api').Address & { apartment?: string | null })[];
   introductoryOffer?: { remaining: number; limit: number; percent: number };
   recentOrders: OrderOverview[];
   _count: {
@@ -348,7 +348,7 @@ export default function UserDetailPage() {
             <div className="bg-ui-surface rounded-ui shadow-lg shadow-slate-200/50 p-6 border border-ui-line">
               <h3 className="text-lg font-bold text-slate-900 mb-4">Ünvanlar</h3>
               <div className="space-y-3">
-                {user.addresses.map((address: any) => (
+                {user.addresses.map(address => (
                   <div key={address.id} className="p-4 bg-ui-tint rounded-ui-sm">
                     <div className="flex items-start justify-between">
                       <div>

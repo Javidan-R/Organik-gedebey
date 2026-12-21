@@ -2,6 +2,7 @@
 'use client';
 
 import { motion } from '@/lib/motion';
+import type { LucideIcon } from 'lucide-react';
 import { CloudSun, CloudRain, Snowflake, Sun, Thermometer, Droplets, Wind, ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 
@@ -11,7 +12,7 @@ export interface WeatherData {
   condition?: 'sunny' | 'cloudy' | 'rainy' | 'snowy' | string;
   humidity?: number;
   windSpeed?: number;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 export interface ProductSuggestion {
@@ -28,7 +29,7 @@ export interface WeatherSuggestionStripProps {
   onProductClick?: (product: ProductSuggestion) => void;
 }
 
-const weatherConfig: Record<string, { icon: any; gradient: string; bgColor: string; message: string }> = {
+const weatherConfig: Record<string, { icon: LucideIcon; gradient: string; bgColor: string; message: string }> = {
   sunny: {
     icon: Sun,
     gradient: 'from-amber-400 to-orange-400',

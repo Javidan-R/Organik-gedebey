@@ -5,11 +5,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth, AuthError } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { reviews } from '@/lib/db/schema'
-import { eq, desc, and } from 'drizzle-orm'
+import { eq, desc, and, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import { sql } from 'drizzle-orm'
 import { logger } from '@/lib/logger';
-import { parsePaginationParams } from '@/lib/validation';
+
  
 const updateReviewSchema = z.object({
   isApproved: z.boolean().optional(),
@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     const status = searchParams.get('status') // 'approved', 'pending', 'all'
     const productId = searchParams.get('productId')
 
-    const conditions: any[] = []
+    const conditions: SQL[] = []
     
     if (status === 'approved') {
       conditions.push(eq(reviews.isApproved, true))
@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
 
     const offset = (page - 1) * limit
 
-    const reviewsData = await (db.query as any).reviews.findMany({
+    const reviewsData = await db.query.reviews.findMany({
       where: conditions.length > 0 ? and(...conditions) : undefined,
       with: {
         product: {

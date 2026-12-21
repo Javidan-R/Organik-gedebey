@@ -197,7 +197,7 @@ export type ProductExport = {
 // ─── Product Import ───────────────────────────────────────────
 export type ProductImport = {
   format: 'csv' | 'xlsx' | 'json';
-  data: any[];
+  data: unknown[];
   options: {
     skipDuplicates: boolean;
     updateExisting: boolean;
@@ -218,8 +218,8 @@ export type ProductActivityLog = {
   };
   changes: {
     field: string;
-    oldValue: any;
-    newValue: any;
+    oldValue: unknown;
+    newValue: unknown;
   }[];
   timestamp: string;
   ipAddress?: string;

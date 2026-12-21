@@ -1,7 +1,8 @@
 // src/lib/category-helpers.ts
 // Tam, qısaldılmamış, production-ready versiya
 
-import type { Category, CategoryTree } from '@/types/category';
+import type { LucideIcon } from 'lucide-react';
+import type { Category } from '@/types/category';
 import { slugify } from '@/lib/utils/slug';
 import {
   Sprout,
@@ -10,7 +11,7 @@ import {
   Flame,
   FlaskConical,
   Apple,
-  Grape, 
+  Grape,
   Leaf,
   Beef,
   Milk,
@@ -23,11 +24,7 @@ import {
   Salad,
   Flower2,
   Sun,
-  Cloud,
-  Wind,
   TreePine,
-  Mountain,
-  Waves,
   Carrot,
 } from 'lucide-react';
 
@@ -67,7 +64,12 @@ export function generateCategorySlug(name: string, existingSlugs: string[] = [])
 /**
  * Kateqoriyaları ağac (tree) strukturuna çevirir
  */
-export function buildCategoryTree(categories: Category[], parentId: string | null = null): CategoryTree[] {
+type TreeNode<T> = T & { children: TreeNode<T>[] };
+
+export function buildCategoryTree<T extends { id: string; parentId?: string | null }>(
+  categories: T[],
+  parentId: string | null = null,
+): TreeNode<T>[] {
   const filtered = categories.filter((cat) => cat.parentId === parentId);
   return filtered.map((cat) => ({
     ...cat,
@@ -134,7 +136,7 @@ export function getCategoryMeta(categoryName: string) {
   const name = categoryName.toLowerCase().trim();
 
   // Kateqoriya eşleşmələri
-  const mappings: Record<string, { icon: any; color: string; bg: string; badge?: string }> = {
+  const mappings: Record<string, { icon: LucideIcon; color: string; bg: string; badge?: string }> = {
     // Meyvələr
     'meyvə': { icon: Grape, color: 'text-purple-500', bg: 'bg-purple-50' },
     'meyvelər': { icon: Grape, color: 'text-purple-500', bg: 'bg-purple-50' },

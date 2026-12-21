@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { basketTemplates } from '@/lib/db/schema';
-import { eq, desc, like, and, sql } from 'drizzle-orm';
+import { eq, desc, like, and, type SQL } from 'drizzle-orm';
 import { createTemplateSchema } from '@/lib/validations/tableTemplate';
 import { requireCsrf } from '@/lib/csrf';
 import { logger } from '@/lib/logger';
@@ -23,8 +23,12 @@ export async function GET(request: NextRequest) {
     const isActive = searchParams.get('isActive');
     const search = searchParams.get('search');
 
-    const conditions: any[] = [];
-    if (type) conditions.push(eq(basketTemplates.type, type as any));
+    const conditions: SQL[] = [];
+    if (type) {
+      const value = basketTemplates.type.enumValues.find(option => option === type);
+      if (!value) return NextResponse.json({ error: 'Filtr dəyəri düzgün deyil' }, { status: 400 });
+      conditions.push(eq(basketTemplates.type, value));
+    }
     if (isActive === 'true') conditions.push(eq(basketTemplates.isActive, true));
     if (isActive === 'false') conditions.push(eq(basketTemplates.isActive, false));
     if (search) conditions.push(like(basketTemplates.name, `%${search}%`));
@@ -43,7 +47,7 @@ export async function GET(request: NextRequest) {
         { status: error.status }
       );
     }
-    logger.error('[Basket Templates GET]', error as any);
+    logger.error('[Basket Templates GET]', error);
     return NextResponse.json(
       { error: 'Server xətası baş verdi' },
       { status: 500 }
@@ -115,7 +119,7 @@ export async function POST(request: NextRequest) {
         categoryId: validatedData.categoryId || null,
         image: validatedData.image || '',
         tags: validatedData.tags || [],
-        config: validatedData.config as any,
+        config: validatedData.config,
         displayOrder: validatedData.displayOrder || 0,
         isActive: validatedData.isActive ?? true,
         createdAt: new Date(),
@@ -131,7 +135,7 @@ export async function POST(request: NextRequest) {
         { status: error.status }
       );
     }
-    logger.error('[Basket Templates POST]', error as any);
+    logger.error('[Basket Templates POST]', error);
     return NextResponse.json(
       { error: 'Server xətası baş verdi' },
       { status: 500 }

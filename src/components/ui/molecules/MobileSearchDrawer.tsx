@@ -1,8 +1,9 @@
 // src/components/ui/molecules/MobileSearchDrawer.tsx
 'use client';
 
+import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { motion, AnimatePresence } from '@/lib/motion';
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { Search, X, TrendingUp, Clock, ChevronRight } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import Image from '@/components/StorefrontImage';
@@ -36,7 +37,8 @@ export function MobileSearchDrawer({
   const router = useRouter();
   const [internalIsOpen, setInternalIsOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  const [storedSearches, setRecentSearches] = useLocalStorage<string[]>('recentSearches', []);
+  const recentSearches = Array.isArray(storedSearches) ? storedSearches : [];
 
   // Həm xarici (props), həm daxili idarəetməyə uyğunluq
   const isControlled = externalIsOpen !== undefined;
@@ -50,24 +52,10 @@ export function MobileSearchDrawer({
     }
   };
 
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem('recentSearches');
-      if (stored) {
-        setRecentSearches(JSON.parse(stored));
-      }
-    } catch {
-      // localStorage xətalarını nəzərə almamaq üçün
-    }
-  }, []);
-
   const handleSearch = (term: string) => {
     if (term.trim()) {
       const updated = [term, ...recentSearches.filter((s) => s !== term)].slice(0, 5);
       setRecentSearches(updated);
-      try {
-        localStorage.setItem('recentSearches', JSON.stringify(updated));
-      } catch {}
       router.push(`/products?search=${encodeURIComponent(term)}`);
       handleClose();
       setQuery('');
@@ -76,9 +64,6 @@ export function MobileSearchDrawer({
 
   const handleClearRecent = () => {
     setRecentSearches([]);
-    try {
-      localStorage.removeItem('recentSearches');
-    } catch {}
   };
 
   // Məhsullar üzrə sürətli axtarış nəticəsi

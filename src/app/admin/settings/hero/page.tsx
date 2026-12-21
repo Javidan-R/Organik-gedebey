@@ -27,6 +27,7 @@ import {
   ToggleRight,
 } from 'lucide-react';
 import { useApp } from '@/lib/store';
+import type { HeroAdvancedSettingsProps, HeroTimelineStep, HeroTrustBadge } from '@/components/admin/organisms/HeroConfiguration';
 import type { HomeHeroSlide, StorefrontConfig } from '@/lib/types';
 import Link from 'next/link';
 import Image from '@/components/StorefrontImage';
@@ -57,20 +58,15 @@ export default function HeroConfigurationPage() {
   const [activeTab, setActiveTab] = useState<'basic' | 'advanced' | 'products'>('basic');
   const [showPreview, setShowPreview] = useState(false);
   const [errors, setErrors] = useState<ValidationError[]>([]);
-  const [hasChanges, setHasChanges] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [saveSuccess, setSaveSuccess] = useState(false);
 
-  const [localConfig, setLocalConfig] = useState<StorefrontConfig>(storefrontConfig);
-
-  useEffect(() => {
-    setLocalConfig(storefrontConfig);
-  }, [storefrontConfig]);
-
-  useEffect(() => {
-    setHasChanges(JSON.stringify(localConfig) !== JSON.stringify(storefrontConfig));
-  }, [localConfig, storefrontConfig]);
+  const [draft, setDraft] = useState<Partial<StorefrontConfig>>({});
+  const localConfig = { ...storefrontConfig, ...draft };
+  const hasChanges = Object.entries(draft).some(([key, value]) =>
+    JSON.stringify(value) !== JSON.stringify(storefrontConfig[key as keyof StorefrontConfig]),
+  );
 
   const validateConfig = (): boolean => {
     const newErrors: ValidationError[] = [];
@@ -109,7 +105,8 @@ export default function HeroConfigurationPage() {
         JSON.stringify(value) !== JSON.stringify(storefrontConfig[key as keyof StorefrontConfig])
       ));
       if (Object.keys(changes).length > 0) await adminFetch('/api/admin/settings', { method: 'POST', body: changes });
-      updateStorefrontConfig(localConfig);
+      updateStorefrontConfig(changes);
+      setDraft(current => current === draft ? {} : current);
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
     } catch (error) {
@@ -120,12 +117,12 @@ export default function HeroConfigurationPage() {
   };
 
   const handleReset = () => {
-    setLocalConfig(storefrontConfig);
+    setDraft({});
     setErrors([]);
   };
 
   const updateConfig = (updates: Partial<StorefrontConfig>) => {
-    setLocalConfig(current => ({ ...current, ...updates }));
+    setDraft(current => ({ ...current, ...updates }));
   };
 
   const toggleBoolean = (field: keyof StorefrontConfig) => {
@@ -143,7 +140,7 @@ export default function HeroConfigurationPage() {
     });
   };
 
-  const updateTimelineStep = (index: number, updates: any) => {
+  const updateTimelineStep = (index: number, updates: Partial<HeroTimelineStep>) => {
     const newSteps = [...(localConfig.heroTimelineSteps || [])];
     newSteps[index] = { ...newSteps[index], ...updates };
     updateConfig({ heroTimelineSteps: newSteps });
@@ -199,7 +196,7 @@ export default function HeroConfigurationPage() {
     });
   };
 
-  const updateTrustBadge = (index: number, updates: any) => {
+  const updateTrustBadge = (index: number, updates: Partial<HeroTrustBadge>) => {
     const newBadges = [...(localConfig.heroTrustBadges || [])];
     newBadges[index] = { ...newBadges[index], ...updates };
     updateConfig({ heroTrustBadges: newBadges });
@@ -671,7 +668,7 @@ function AdvancedSettings({
   addTrustBadge,
   updateTrustBadge,
   removeTrustBadge,
-}: any) {
+}: HeroAdvancedSettingsProps) {
   return (
     <div className="p-6 space-y-8">
       {/* Toggles */}
@@ -681,11 +678,11 @@ function AdvancedSettings({
           Aktivləşdirmələr
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {[
+          {([
             { field: 'heroTableEnabled', label: 'Məhsul Cədvəli', desc: 'Ana səhifədə süfrə planlayıcısı' },
             { field: 'heroSliderEnabled', label: 'Mağaza seçimi', desc: 'Yaylaq bazarında seçilmiş məhsullara keçidi göstərir' },
             { field: 'heroTimelineEnabled', label: 'Vaxt Xətti', desc: 'Əlavə edilən yığım mərhələlərini göstərir' },
-          ].map((item) => (
+          ] as const).map((item) => (
             <div
               key={item.field}
               className="flex items-center justify-between p-4 bg-ui-tint rounded-ui-sm border border-ui-line"
@@ -753,7 +750,7 @@ function AdvancedSettings({
           </button>
         </div>
         <div className="space-y-2">
-          {config.heroTimelineSteps?.map((step: any, index: number) => (
+          {config.heroTimelineSteps?.map((step, index) => (
             <div key={index} className="flex gap-2 items-start">
               <div className="flex-1 grid grid-cols-4 gap-2">
                 <input
@@ -888,7 +885,7 @@ function AdvancedSettings({
           </button>
         </div>
         <div className="space-y-2">
-          {config.heroTrustBadges?.map((badge: any, index: number) => (
+          {config.heroTrustBadges?.map((badge, index) => (
             <div key={index} className="flex gap-2 items-start">
               <div className="flex-1 grid grid-cols-3 gap-2">
                 <input

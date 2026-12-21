@@ -210,7 +210,7 @@ export type Product = {
   storageNotes?: string[]; // @deprecated
   allergens?: string[];
   certificates?: string[];
-  attributes?: Record<string, any>; // və ya daha dəqiq tip
+  attributes?: Record<string, unknown>; // və ya daha dəqiq tip
 
   // ── Variantlar, rəylər, reseptlər ───────────────────────
   variants: Variant[];

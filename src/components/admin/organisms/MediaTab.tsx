@@ -16,7 +16,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { INPUT_BASE } from "../products/productEditorFields";
 import FormGroup from "../../shared/FormGroup";
@@ -31,22 +31,17 @@ type MediaTabProps = {
   setProduct: React.Dispatch<React.SetStateAction<Product>>;
 };
 
-/** Id-siz köhnə datada render zamanı yeni id yaranmasın — url+index-ə bağlı stabil map */
 function useStableImageIds(images: ProductImage[]) {
-  const mapRef = useRef(new Map<string, string>());
   return useMemo(() => {
-    const seen = new Map<string, number>();
-    return images.map((img) => {
-      const base = img.id || img.url || '';
-      const n = (seen.get(base) ?? 0) + 1;
-      seen.set(base, n);
-      const key = n > 1 ? `${base}#${n}` : base;
-      let id = mapRef.current.get(key);
-      if (!id) {
-        id = cryptoId();
-        mapRef.current.set(key, id);
-      }
-      return { ...img, id };
+    const occurrences = new Map<string, number>();
+    return images.map((image) => {
+      const source = image.id || image.url;
+      const occurrence = (occurrences.get(source) ?? 0) + 1;
+      occurrences.set(source, occurrence);
+      const id = image.id && occurrence === 1
+        ? image.id
+        : `legacy:${JSON.stringify([source, occurrence])}`;
+      return { ...image, id };
     });
   }, [images]);
 }

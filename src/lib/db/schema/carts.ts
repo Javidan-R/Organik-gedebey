@@ -23,12 +23,12 @@ export const carts = pgTable('carts', {
   orderId: uuid('order_id'),
   createdAt: timestamp('created_at').defaultNow(),
   updatedAt: timestamp('updated_at').defaultNow(),
-}, (table: { userId: any; status: any; orderId: any; createdAt: any; }) => ({
-  userIdIdx: index('carts_user_id_idx').on(table.userId),
-  statusIdx: index('carts_status_idx').on(table.status),
-  orderIdIdx: index('carts_order_id_idx').on(table.orderId),
-  createdAtIdx: index('carts_created_at_idx').on(table.createdAt),
-}));
+}, table => [
+  index('carts_user_id_idx').on(table.userId),
+  index('carts_status_idx').on(table.status),
+  index('carts_order_id_idx').on(table.orderId),
+  index('carts_created_at_idx').on(table.createdAt),
+]);
 
 export const cartItems = pgTable('cart_items', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -44,9 +44,9 @@ export const cartItems = pgTable('cart_items', {
   isAvailable: boolean('is_available').default(true),
   createdAt: timestamp('created_at').defaultNow(),
   updatedAt: timestamp('updated_at').defaultNow(),
-}, (table: { cartId: any; productId: any; variantId: any; }) => ({
-  cartIdIdx: index('cart_items_cart_id_idx').on(table.cartId),
-  productIdIdx: index('cart_items_product_id_idx').on(table.productId),
-  variantIdIdx: index('cart_items_variant_id_idx').on(table.variantId),
-  uniqueCartItem: uniqueIndex('cart_items_unique_cart_product_variant').on(table.cartId, table.productId, table.variantId),
-}));
+}, table => [
+  index('cart_items_cart_id_idx').on(table.cartId),
+  index('cart_items_product_id_idx').on(table.productId),
+  index('cart_items_variant_id_idx').on(table.variantId),
+  uniqueIndex('cart_items_unique_cart_product_variant').on(table.cartId, table.productId, table.variantId),
+]);

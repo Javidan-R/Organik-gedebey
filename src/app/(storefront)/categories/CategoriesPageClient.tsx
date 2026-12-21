@@ -9,29 +9,18 @@ import type { getCategoryIndex } from '@/lib/data/category-index';
 import { motion, AnimatePresence, useScroll, useMotionValueEvent } from "@/lib/motion";
 import {
   Sprout,
-  ArrowRight,
   Search,
   Filter,
   X,
   Grid3X3,
   List,
   ChevronDown,
-  ChevronUp,
   Star,
-  StarOff,
-  Eye,
-  EyeOff,
-  RefreshCw,
-  AlertCircle,
-  Layers,
-  TrendingUp,
-  Clock,
-  Sparkles,
   ArrowUp,
 } from "lucide-react";
 import { RegionCollection } from '@/components/ui/organisms/RegionCollection';
 import Link from "next/link";
-import { useMemo, useState, useCallback, useEffect, useDeferredValue } from "react";
+import { useMemo, useState, useCallback, useDeferredValue } from "react";
 import { cn } from "@/lib/utils/cn";
 import { CategoryTileContent } from "@/components/ui/molecules/CategoryTileContent";
 
@@ -95,7 +84,9 @@ export function CategoriesPageClient({ initialCategories, siteTitle }: { initial
   const [showFeatured, setShowFeatured] = useState(false);
   const [showOnlyActive, setShowOnlyActive] = useState(true);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
-  const [visibleCount, setVisibleCount] = useState(12);
+  const filterScope = JSON.stringify([search, showFeatured, showOnlyActive, sortBy]);
+  const [pageWindow, setPageWindow] = useState({ scope: filterScope, count: 12 });
+  const visibleCount = pageWindow.scope === filterScope ? pageWindow.count : 12;
 
   const { scrollY } = useScroll();
   const [showScrollTop, setShowScrollTop] = useState(false);
@@ -172,17 +163,15 @@ export function CategoriesPageClient({ initialCategories, siteTitle }: { initial
     setShowFeatured(false);
     setShowOnlyActive(true);
     setSortBy("products");
-    setVisibleCount(12);
+    setPageWindow({ scope: JSON.stringify(["", false, true, "products"]), count: 12 });
   }, []);
 
   const loadMore = useCallback(() => {
-    setVisibleCount(previous => Math.min(previous + 12, filtered.length));
-  }, [filtered.length]);
-
-  // Reset visible count on filter change
-  useEffect(() => {
-    setVisibleCount(12);
-  }, [search, showFeatured, showOnlyActive, sortBy]);
+    setPageWindow(previous => ({
+      scope: filterScope,
+      count: Math.min((previous.scope === filterScope ? previous.count : 12) + 12, filtered.length),
+    }));
+  }, [filterScope, filtered.length]);
 
   // ─── Hydration ─────────────────────────────────────────────────────────────
   if (catalog.isPending) {
@@ -289,7 +278,10 @@ export function CategoriesPageClient({ initialCategories, siteTitle }: { initial
               <div className="relative">
                 <select
                   value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as any)}
+                  onChange={event => {
+                    const value = event.currentTarget.value;
+                    if (value === 'name' || value === 'products' || value === 'featured') setSortBy(value);
+                  }}
                   className="appearance-none bg-emerald-50/50 border border-emerald-100 rounded-xl px-3 md:px-4 py-2 pr-8 text-sm font-medium text-slate-700 cursor-pointer focus:ring-2 focus:ring-emerald-300 outline-none transition"
                 >
                   <option value="products">Ən çox məhsul</option>

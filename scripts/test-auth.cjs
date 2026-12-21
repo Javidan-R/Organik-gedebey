@@ -16,7 +16,7 @@ function loader(mocks = {}, globals = {}) {
     if (!spec.startsWith('@/') && !spec.startsWith('.')) return dependencies(spec);
     const filename = spec.startsWith('@/') ? path.resolve('src', spec.slice(2) + '.ts') : path.resolve(spec);
     if (cache.has(filename)) return cache.get(filename).exports;
-    const module = { exports: {} }; cache.set(filename, module);
+    const loadedModule = { exports: {} }; cache.set(filename, loadedModule);
     const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
       fileName: filename, compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true },
     }).outputText;
@@ -25,8 +25,8 @@ function loader(mocks = {}, globals = {}) {
       Response, Request, Headers, FormData, Blob, TextEncoder, URL, setTimeout, clearTimeout, console,
       process: { env: { NODE_ENV: 'test' } }, ...globals,
     }, { filename });
-    run(local, module, module.exports);
-    return module.exports;
+    run(local, loadedModule, loadedModule.exports);
+    return loadedModule.exports;
   };
   return load;
 }

@@ -118,7 +118,7 @@ const modules = new Map();
 function load(filename) {
   const absolute = path.resolve(filename);
   if (modules.has(absolute)) return modules.get(absolute).exports;
-  const module = { exports: {} }; modules.set(absolute, module);
+  const loadedModule = { exports: {} }; modules.set(absolute, loadedModule);
   const source = ts.transpileModule(fs.readFileSync(absolute, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const localRequire = spec => {
     if (mocks[spec]) return mocks[spec];
@@ -126,8 +126,8 @@ function load(filename) {
     if (spec.startsWith('.')) return load(path.resolve(path.dirname(absolute), `${spec}.ts`));
     return dependencyRequire(spec);
   };
-  vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename: absolute })(localRequire, module, module.exports);
-  return module.exports;
+  vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename: absolute })(localRequire, loadedModule, loadedModule.exports);
+  return loadedModule.exports;
 }
 const { POST, GET: listOrders } = load('src/app/api/orders/route.ts');
 const { GET: readOrder } = load('src/app/api/orders/[id]/route.ts');

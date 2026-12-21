@@ -1,8 +1,9 @@
+import type { LucideIcon } from 'lucide-react';
 import { motion } from '@/lib/motion';
 import { Truck, ShieldCheck, Leaf, Clock, Award, Headphones } from 'lucide-react';
 
 interface USPItem {
-  icon: any;
+  icon: LucideIcon;
   title: string;
   description: string;
   color: string;

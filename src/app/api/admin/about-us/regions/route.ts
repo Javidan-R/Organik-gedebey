@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { aboutUsRegions } from '@/lib/db/schema';
-import { eq, asc } from 'drizzle-orm';
+import { asc } from 'drizzle-orm';
 import { z } from 'zod';
 import { requireAdminAuth, AuthError } from '@/lib/auth';
 import { logger } from '@/lib/logger';

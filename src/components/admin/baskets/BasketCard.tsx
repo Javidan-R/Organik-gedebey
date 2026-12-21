@@ -12,19 +12,17 @@ import {
   TrendingDown,
   Package,
   ShoppingBag,
-  Eye, 
   Clock,
   Tag,
-  MapPin,
-  Star,
   Layers,
 } from 'lucide-react';
 import { Button } from '@/components/atoms/button';
 import { Basket } from '@/types/basket';
+import type { Product } from '@/types/products';
 import { useApp } from '@/lib/store';
 import { formatCurrency } from '@/utils/product';
 import Image from 'next/image';
-import Link from 'next/link';
+
 
 interface BasketCardProps {
   basket: Basket;
@@ -39,19 +37,19 @@ interface BasketCardProps {
 // Biznes məntiqi: gəlir = paket satış qiyməti (vahid başına),
 // maya = tərkibdəki məhsulların REAL maya dəyəri (costPrice + arrivalCost) × miqdar.
 // Marja = (qiymət − maya) / qiymət. Stok = variant stoklarının cəmi.
-function calculateBasketMetrics(basket: Basket, products: any[]) {
+function calculateBasketMetrics(basket: Basket, products: Product[]) {
   const variants = basket.variants ?? [];
   // Təmsilçi variant: standard > stokda olan > ilk
   const primary =
-    variants.find((v: any) => v.variant === 'standard') ??
-    variants.find((v: any) => Number(v.stock ?? 0) > 0) ??
+    variants.find((v) => v.variant === 'standard') ??
+    variants.find((v) => Number(v.stock ?? 0) > 0) ??
     variants[0];
   const price = primary ? Number(primary.price) || 0 : 0;
   const scopeId = primary?.id ?? null;
 
   // Bu paketin tərkibi: yalnız bu variantə aid + ümumi (basketVariantId=null) sətirlər
   const rows = (basket.products ?? []).filter(
-    (bp: any) => !bp.basketVariantId || bp.basketVariantId === scopeId
+    (bp) => !bp.basketVariantId || bp.basketVariantId === scopeId
   );
 
   let totalCost = 0;
@@ -63,7 +61,7 @@ function calculateBasketMetrics(basket: Basket, products: any[]) {
     if (!product) { costComplete = false; continue; }
     const variant =
       product.variants?.find((v: { id: string }) => v.id === bp.productVariantId) ??
-      product.variants?.find((v: any) => v.isDefault) ??
+      product.variants?.find(v => v.isDefault) ??
       product.variants?.[0];
     if (!variant) { costComplete = false; continue; }
     const qty = Number(bp.quantity) || 0;
@@ -87,7 +85,7 @@ function calculateBasketMetrics(basket: Basket, products: any[]) {
   const profit = price - totalCost;
   const margin = price > 0 ? (profit / price) * 100 : 0;
   const stock = variants.length
-    ? variants.reduce((s: number, v: any) => s + (Number(v.stock) || 0), 0)
+    ? variants.reduce((s: number, v) => s + (Number(v.stock) || 0), 0)
     : Number(basket.stock ?? 0);
 
   return {
@@ -153,10 +151,10 @@ const BasketCard = memo(
       [basket, products]
     );
 
-    const primaryVariant = basket.variants?.find((v: any) => v.variant === 'standard') ?? basket.variants?.[0];
+    const primaryVariant = basket.variants?.find((v) => v.variant === 'standard') ?? basket.variants?.[0];
     const imageUrl = basket.media?.[0]?.url || '/placeholder.png';
     const stock = basket.variants?.length
-      ? basket.variants.reduce((s: number, v: any) => s + (Number(v.stock) || 0), 0)
+      ? basket.variants.reduce((s: number, v) => s + (Number(v.stock) || 0), 0)
       : Number(basket.stock ?? 0);
     const isLowStock = stock > 0 && stock <= 10;
     const isOutOfStock = stock === 0;

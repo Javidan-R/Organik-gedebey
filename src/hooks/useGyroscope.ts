@@ -1,5 +1,6 @@
 // src/hooks/useGyroscope.ts
 'use client';
+import { useHydrated } from '@/hooks/useHydrated';
 import { useEffect, useRef, useState } from 'react';
 
 export interface GyroscopeData {
@@ -24,20 +25,17 @@ type DeviceOrientationEventWithPermission = typeof DeviceOrientationEvent & {
  * - unsupported cihazlarda supported=false qaytarır (caller fallback göstərir)
  */
 export function useGyroscope(enabled = true): GyroscopeData {
-  const [data, setData] = useState<GyroscopeData>({ x: 0, y: 0, supported: false, permission: 'unsupported' });
+  const hydrated = useHydrated();
+  const [data, setData] = useState<{ x: number; y: number; permission?: 'granted' | 'denied' }>({ x: 0, y: 0 });
+  const available = hydrated && enabled
+    ? window.DeviceOrientationEvent as DeviceOrientationEventWithPermission | undefined
+    : undefined;
   const frameRef = useRef<number | null>(null);
   const latestRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
-    if (!enabled || typeof window === 'undefined') return;
-    const DOE = window.DeviceOrientationEvent as DeviceOrientationEventWithPermission | undefined;
-    if (!DOE) {
-      setData(prev => ({ ...prev, supported: false, permission: 'unsupported' }));
-      return;
-    }
-
+    if (!available) return;
     let cancelled = false;
-    const markSupported = () => setData(prev => ({ ...prev, supported: true }));
 
     const flush = () => {
       frameRef.current = null;
@@ -59,30 +57,35 @@ export function useGyroscope(enabled = true): GyroscopeData {
 
     const attach = () => {
       window.addEventListener('deviceorientation', handler);
-      markSupported();
     };
 
     // iOS 13+: əvvəl icazə tələb olunur
-    if (typeof DOE.requestPermission === 'function') {
-      setData(prev => ({ ...prev, supported: true, permission: 'prompt' }));
-      DOE.requestPermission()
+    if (typeof available.requestPermission === 'function') {
+      available.requestPermission()
         .then(result => {
           if (cancelled) return;
           setData(prev => ({ ...prev, permission: result }));
           if (result === 'granted') attach();
         })
-        .catch(() => setData(prev => ({ ...prev, permission: 'denied' })));
+        .catch(() => { if (!cancelled) setData(prev => ({ ...prev, permission: 'denied' })); });
     } else {
       attach();
-      setData(prev => ({ ...prev, permission: 'granted' }));
     }
 
     return () => {
       cancelled = true;
       window.removeEventListener('deviceorientation', handler);
       if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+      frameRef.current = null;
+      latestRef.current = null;
     };
-  }, [enabled]);
+  }, [available]);
 
-  return data;
+  return {
+    x: available ? data.x : 0,
+    y: available ? data.y : 0,
+    supported: Boolean(available),
+    permission: !available ? 'unsupported'
+      : typeof available.requestPermission === 'function' ? data.permission ?? 'prompt' : 'granted',
+  };
 }

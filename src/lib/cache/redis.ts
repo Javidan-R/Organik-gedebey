@@ -26,7 +26,7 @@ export async function cacheGet<T>(key: string): Promise<T | null> {
   }
 }
 
-export async function cacheSet(key: string, value: any, ttl: number = 3600): Promise<void> {
+export async function cacheSet(key: string, value: unknown, ttl: number = 3600): Promise<void> {
   const client = getRedisClient();
   if (!client) return;
   

@@ -13,11 +13,11 @@ function loader(stubs = {}) {
     if (!name.startsWith('@/') && !path.isAbsolute(name)) return require(name);
     const file = name.startsWith('@/') ? path.resolve('src', name.slice(2) + '.ts') : name;
     if (cache.has(file)) return cache.get(file).exports;
-    const module = { exports: {} }; cache.set(file, module);
+    const loadedModule = { exports: {} }; cache.set(file, loadedModule);
     const output = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true } }).outputText;
     const local = spec => spec.startsWith('.') ? load(path.resolve(path.dirname(file), spec + '.ts')) : load(spec);
-    vm.runInNewContext(`(function(require,module,exports){${output}\n})`, { Response, Request, Headers, URL, TextEncoder, TextDecoder, Date, Intl, Map, Set, console, process, crypto: webcrypto, setTimeout, clearTimeout })(local, module, module.exports);
-    return module.exports;
+    vm.runInNewContext(`(function(require,module,exports){${output}\n})`, { Response, Request, Headers, URL, TextEncoder, TextDecoder, Date, Intl, Map, Set, console, process, crypto: webcrypto, setTimeout, clearTimeout })(local, loadedModule, loadedModule.exports);
+    return loadedModule.exports;
   }
   return load;
 }

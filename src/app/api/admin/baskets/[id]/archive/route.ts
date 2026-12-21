@@ -55,7 +55,7 @@ export async function POST(
         { status: error.status }
       );
     }
-    logger.error(`[Basket ${(await params).id} archive]`, error as any);
+    logger.error(`[Basket ${(await params).id} archive]`, error);
     return NextResponse.json(
       { error: 'Server xətası baş verdi' },
       { status: 500 }

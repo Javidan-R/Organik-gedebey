@@ -87,9 +87,9 @@ export const productImages = pgTable(
     displayOrder: integer('display_order').default(0),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
-  (table: { productId: any; }) => ({
-    productIdx: index('product_images_product_idx').on(table.productId),
-  })
+  table => [
+    index('product_images_product_idx').on(table.productId),
+  ]
 );
 
 export const productVariants = pgTable(
@@ -115,10 +115,10 @@ export const productVariants = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
-  (table: { productId: any; sku: any; }) => ({
-    productIdx: index('product_variants_product_idx').on(table.productId),
-    skuIdx: uniqueIndex('product_variants_sku_idx').on(table.sku),
-  })
+  table => [
+    index('product_variants_product_idx').on(table.productId),
+    uniqueIndex('product_variants_sku_idx').on(table.sku),
+  ]
 );
 
 export const productTags = pgTable(
@@ -129,11 +129,11 @@ export const productTags = pgTable(
     tag: varchar('tag', { length: 100 }).notNull(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
-  (table: { productId: any; tag: any; }) => ({
-    productIdx: index('product_tags_product_idx').on(table.productId),
-    tagIdx: index('product_tags_tag_idx').on(table.tag),
-    uniqueProductTag: uniqueIndex('product_tags_unique').on(table.productId, table.tag),
-  })
+  table => [
+    index('product_tags_product_idx').on(table.productId),
+    index('product_tags_tag_idx').on(table.tag),
+    uniqueIndex('product_tags_unique').on(table.productId, table.tag),
+  ]
 );
 
 export const reviews = pgTable(
@@ -153,12 +153,12 @@ export const reviews = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
-  (table: { productId: any; userId: any; orderId: any; isApproved: any; isVerifiedPurchase: any; }) => ({
-    productIdx: index('reviews_product_idx').on(table.productId),
-    userIdx: index('reviews_user_idx').on(table.userId),
-    orderIdIdx: index('reviews_order_id_idx').on(table.orderId),
-    approvedIdx: index('reviews_approved_idx').on(table.isApproved),
-    isVerifiedPurchaseIdx: index('reviews_is_verified_purchase_idx').on(table.isVerifiedPurchase),
-    uniqueProductUser: uniqueIndex('reviews_unique_product_user').on(table.productId, table.userId),
-  })
+  table => [
+    index('reviews_product_idx').on(table.productId),
+    index('reviews_user_idx').on(table.userId),
+    index('reviews_order_id_idx').on(table.orderId),
+    index('reviews_approved_idx').on(table.isApproved),
+    index('reviews_is_verified_purchase_idx').on(table.isVerifiedPurchase),
+    uniqueIndex('reviews_unique_product_user').on(table.productId, table.userId),
+  ]
 );

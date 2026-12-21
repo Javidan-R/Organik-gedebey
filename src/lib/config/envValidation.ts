@@ -128,7 +128,7 @@ export function validateEnv(): Env {
  */
 function partialEnvFallback(): Env {
   return {
-    NODE_ENV: (process.env.NODE_ENV as any) || 'development',
+    NODE_ENV: process.env.NODE_ENV || 'development',
     DATABASE_URL: process.env.DATABASE_URL || 'postgresql://localhost:5432/dev',
     NEXTAUTH_SECRET: process.env.NEXTAUTH_SECRET || 'dev-secret-change-in-production',
     NEXTAUTH_URL: process.env.NEXTAUTH_URL,

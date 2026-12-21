@@ -42,9 +42,6 @@ import {
   formatCurrency,
   getFirstImageUrl,
   getTotalStock,
-  hasActiveDiscount,
-  calculateDiscountPercentage,
-  getProductFinalPrice,
 } from "@/utils/product";
 import type { Product, ProductStatus, Variant } from "@/types/products";
 
@@ -1060,7 +1057,7 @@ export default function AdminFreshTodayPage() {
   const toggleSelect = (id: string) =>
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      next.has(id) ? next.delete(id) : next.add(id);
+      if (!next.delete(id)) next.add(id);
       return next;
     });
 

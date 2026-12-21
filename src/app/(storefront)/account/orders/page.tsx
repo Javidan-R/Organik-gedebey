@@ -89,11 +89,10 @@ export default function OrdersPage() {
   }
 
   const data = query.data;
+  const lastPage = data ? Math.max(1, data.pagination.totalPages) : page;
+  if (page > lastPage) setPage(lastPage);
   useEffect(() => {
-    if (data && page > Math.max(1, data.pagination.totalPages)) {
-      setPage(Math.max(1, data.pagination.totalPages));
-      return;
-    }
+    if (page > lastPage) return;
     const hash = window.location.hash.slice(1);
     if (!data || !hash || focusedOrder.current === hash) return;
     const target = document.getElementById(hash);
@@ -101,7 +100,7 @@ export default function OrdersPage() {
       focusedOrder.current = hash;
       target.scrollIntoView({ block: 'nearest' });
     }
-  }, [data, page]);
+  }, [data, page, lastPage]);
   return (
     <>
       <header className="account-page-heading">

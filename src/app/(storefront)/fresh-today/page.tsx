@@ -17,11 +17,31 @@ import {
   motion, AnimatePresence
 } from "@/lib/motion";
 import {
-  Leaf, ShoppingBag, Heart, Share2, Bell, BellOff, X,
-  Flame, Sparkles, MapPin,
-  Clock, Star, Minus, Plus, Ban, ArrowRight, Check,
-  Bookmark, BookmarkCheck, Eye, Zap, TimerOff, 
-  Calendar, ShieldCheck, Truck, Crown, Pause, Play,
+  Leaf,
+  ShoppingBag,
+  Heart,
+  Share2,
+  Bell,
+  X,
+  Flame,
+  MapPin,
+  Clock,
+  Star,
+  Minus,
+  Plus,
+  Ban,
+  ArrowRight,
+  Check,
+  Bookmark,
+  BookmarkCheck,
+  Zap,
+  TimerOff,
+  Calendar,
+  ShieldCheck,
+  Truck,
+  Crown,
+  Pause,
+  Play,
 } from "lucide-react";
 import Image from "@/components/StorefrontImage";
 import Link from "next/link";
@@ -1040,8 +1060,8 @@ function SavedDrawer({
 export default function FreshTodayPage() {
   const hydrated = useHydrated();
   const { data: catalog, isFetching: catalogFetching, isError: catalogFailed, refetch: refetchCatalog } = useProgressiveStorefrontCatalog<{ products: Product[]; categories: Category[]; pagination?: CatalogPagination }>({ products: [], categories: [] });
-  const products = catalog?.products ?? [];
-  const categories = catalog?.categories ?? [];
+  const products = useMemo(() => catalog?.products ?? [], [catalog?.products]);
+  const categories = useMemo(() => catalog?.categories ?? [], [catalog?.categories]);
   useCatalogStoreSync('fresh-today', catalog?.products, { mode: 'upsert' });
 
   const [savedIds, setSavedIds] = useLocalStorage<ID[]>("ft-saved", []);
@@ -1066,7 +1086,8 @@ export default function FreshTodayPage() {
   }, []);
 
   /* Fresh products */
-  const freshProducts = useMemo(() => selectFreshArrivals(products, Date.now()), [products]);
+  const [referenceTime] = useState(Date.now);
+  const freshProducts = useMemo(() => selectFreshArrivals(products, referenceTime), [products, referenceTime]);
   const arrivalsPreview = useMemo(() => freshProducts.slice(0, 8).map(product => {
     const offer = productOffer(product);
     return {

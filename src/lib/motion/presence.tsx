@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any, react-hooks/refs -- animasiya engine-i: dinamik dəyərlər + lazy-init ref pattern (framer-motion ilə eyni) */
+/* eslint-disable react-hooks/refs -- animasiya engine-i: dinamik dəyərlər + lazy-init ref pattern (framer-motion ilə eyni) */
 // src/lib/motion/presence.tsx
 // AnimatePresence — çıxan elementlərin exit animasiyasını bitirməsini gözləyir.
 // Sadələşdirilmiş API: mode='sync' dəstəklənir (wait/popLayout sync kimi işləyir).

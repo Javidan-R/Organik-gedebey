@@ -7,7 +7,7 @@ import { categories } from '@/lib/db/schema';
 import { eq, and } from 'drizzle-orm';
 import { logger } from '@/lib/logger';
 import { z } from 'zod';
-import { generateCategorySlug } from '@/lib/category-helpers';
+
 import { requireCsrf } from '@/lib/csrf';
 import { checkRateLimitByTier, getRateLimitTier, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
 import { logAudit } from '@/lib/audit';
@@ -116,7 +116,7 @@ export async function PUT(
       }
     }
 
-    const updateData: any = {
+    const updateData: Partial<typeof categories.$inferInsert> = {
       updatedBy: user.id,
       updatedAt: new Date(),
     };

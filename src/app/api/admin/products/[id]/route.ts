@@ -31,8 +31,13 @@ async function protectedVariantIds(database: Pick<typeof db, 'selectDistinct'>, 
   return [...new Set(references.flat().flatMap(({ id }) => id ? [id] : []))];
 }
 
-function isValidUuid(id?: string | null): boolean {
+function isValidUuid(id: unknown): id is string {
   return typeof id === 'string' && UUID_REGEX.test(id);
+}
+
+function hasDatabaseErrorCode(error: unknown, code: string): boolean {
+  const failure = error as { code?: unknown; cause?: { code?: unknown } } | null;
+  return failure?.code === code || failure?.cause?.code === code;
 }
 
 function slugify(text: string): string {
@@ -182,8 +187,8 @@ export async function PATCH(
     const finalBasePrice = isNaN(parsedBase) || parsedBase < 0 ? '0.00' : parsedBase.toFixed(2);
     const finalCostPrice = isNaN(parsedCost) || parsedCost < 0 ? '0.00' : parsedCost.toFixed(2);
 
-    const safeDate = (d: any): Date | null => {
-      if (!d) return null;
+    const safeDate = (d: unknown): Date | null => {
+      if (!d || (typeof d !== "string" && typeof d !== "number")) return null;
       const parsed = new Date(d);
       return isNaN(parsed.getTime()) ? null : parsed;
     };
@@ -254,7 +259,7 @@ export async function PATCH(
         const existingVariants = await tx
           .select().from(productVariants).where(eq(productVariants.productId, productId)).for('update');
 
-        const claimedIds = variants.flatMap((v: any) => isValidUuid(v.id) ? [v.id] : []);
+        const claimedIds = variants.flatMap((v: { id?: unknown }) => isValidUuid(v.id) ? [v.id] : []);
         const claimed = claimedIds.length ? await tx.select().from(productVariants).where(inArray(productVariants.id, claimedIds)) : [];
         if (claimed.some(row => row.productId !== productId)) throw new CommerceError('Variant başqa məhsula aiddir');
         const existingSet = new Set(existingVariants.map((v) => v.id));
@@ -294,8 +299,8 @@ export async function PATCH(
             expiryDate: v.expiryDate === undefined ? previous?.expiryDate ?? null : safeDate(v.expiryDate),
             weight: v.weight === undefined ? previous?.weight ?? null : v.weight != null ? String(v.weight) : null,
             dimensions: v.dimensions === undefined ? previous?.dimensions ?? null : v.dimensions?.trim() || null,
-            isDefault: variants.some((entry: any) => entry.isDefault) ? Boolean(v.isDefault)
-              : existingVariants.some(row => row.isDefault && variants.some((entry: any) => entry.id === row.id)) ? Boolean(previous?.isDefault) : idx === 0,
+            isDefault: variants.some((entry: { isDefault?: boolean }) => entry.isDefault) ? Boolean(v.isDefault)
+              : existingVariants.some(row => row.isDefault && variants.some((entry: { id?: string }) => entry.id === row.id)) ? Boolean(previous?.isDefault) : idx === 0,
             updatedAt: new Date(),
           };
 
@@ -341,14 +346,19 @@ export async function PATCH(
         await tx.delete(productImages).where(eq(productImages.productId, productId));
 
         const imageRows = images
-          .map((img: any, idx: number) => {
-            const imgUrl = typeof img === 'string' ? img.trim() : (img?.url || '').trim();
+          .map((img: unknown, idx: number) => {
+            const image = img !== null && typeof img === "object"
+              ? img as { url?: unknown; id?: unknown; altText?: unknown; alt?: unknown }
+              : undefined;
+            const url = typeof img === "string" ? img : image?.url;
+            const imgUrl = typeof url === "string" ? url.trim() : "";
+            const alt = image?.altText || image?.alt;
             if (!imgUrl) return null;
             return {
-              id: isValidUuid(img?.id) ? img.id : crypto.randomUUID(),
+              id: isValidUuid(image?.id) ? image.id : crypto.randomUUID(),
               productId,
               url: imgUrl,
-              altText: (typeof img === 'object' && (img.altText || img.alt) ? (img.altText || img.alt) : name).trim(),
+              altText: (typeof alt === "string" ? alt : name).trim(),
               displayOrder: idx,
               createdAt: new Date(),
             };
@@ -384,21 +394,19 @@ export async function PATCH(
     revalidateTag('home-catalog', { expire: 0 });
     revalidateTag('catalog', { expire: 0 });
     return NextResponse.json({ success: true, product: await readAdminProduct(productId) });
-  } catch (error: any) {
-    if (error?.code === '23505' || error?.cause?.code === '23505') return NextResponse.json({ error: 'SKU və ya slug artıq istifadə olunur. Unikal dəyər daxil edin.' }, { status: 409 });
+  } catch (error) {
+    if (hasDatabaseErrorCode(error, '23505')) return NextResponse.json({ error: 'SKU və ya slug artıq istifadə olunur. Unikal dəyər daxil edin.' }, { status: 409 });
     if (error instanceof CommerceError) return NextResponse.json({ error: error.message }, { status: error.status });
     if (error instanceof AuthError) return NextResponse.json({ error: error.message }, { status: error.status });
     logger.error('PATCH /api/admin/products/[id] failure:', {
       productId,
-      error: error?.message,
-      detail: error?.detail,
-      stack: error?.stack,
+      error,
     });
 
     return NextResponse.json(
       {
         error: 'Məhsul yenilənmədi',
-        details: process.env.NODE_ENV === 'development' ? error?.stack : undefined,
+        details: process.env.NODE_ENV === 'development' && error instanceof Error ? error.stack : undefined,
       },
       { status: 500 }
     );
@@ -440,8 +448,8 @@ export async function DELETE(
 
     revalidateTag('catalog', { expire: 0 });
     return NextResponse.json({ success: true, message: 'Məhsul uğurla silindi' });
-  } catch (error: any) {
-    if (error?.code === '23503' || error?.cause?.code === '23503') return NextResponse.json({ error: 'Məhsul başqa qeyddə istifadə olunur. Məhsulu arxivləyin.' }, { status: 409 });
+  } catch (error) {
+    if (hasDatabaseErrorCode(error, '23503')) return NextResponse.json({ error: 'Məhsul başqa qeyddə istifadə olunur. Məhsulu arxivləyin.' }, { status: 409 });
     if (error instanceof CommerceError) return NextResponse.json({ error: error.message }, { status: error.status });
     if (error instanceof AuthError) return NextResponse.json({ error: error.message }, { status: error.status });
     logger.error('DELETE /api/admin/products/[id] error:', { error });

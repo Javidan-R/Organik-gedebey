@@ -2,6 +2,7 @@
 // Shared types for user-related functionality across the application
 
 import { z } from 'zod'
+import type { Address } from './api'
  
 // ============================================
 // ENUMS
@@ -33,7 +34,7 @@ export interface User {
   lastLoginAt: string | null
   createdAt: string
   updatedAt: string
-  addresses?: any[]
+  addresses?: Address[]
   _count?: {
     orders: number
     notifications: number

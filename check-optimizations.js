@@ -5,8 +5,8 @@
  * Run this to verify all optimizations are in place
  */
 
-const fs = require('fs')
-const path = require('path')
+import fs from 'node:fs'
+import path from 'node:path'
 
 const requiredFiles = [
   'src/lib/performance/cache.ts',
@@ -33,7 +33,7 @@ console.log('🔍 Checking Performance Optimization Implementation...\n')
 console.log('📁 Checking Core Libraries:')
 let allFilesPresent = true
 for (const file of requiredFiles) {
-  const fullPath = path.join(__dirname, file)
+  const fullPath = path.join(import.meta.dirname, file)
   const exists = fs.existsSync(fullPath)
   const status = exists ? '✅' : '❌'
   console.log(`  ${status} ${file}`)
@@ -42,7 +42,7 @@ for (const file of requiredFiles) {
 
 console.log('\n📚 Checking Documentation:')
 for (const file of requiredDocumentation) {
-  const fullPath = path.join(__dirname, file)
+  const fullPath = path.join(import.meta.dirname, file)
   const exists = fs.existsSync(fullPath)
   const status = exists ? '✅' : '❌'
   console.log(`  ${status} ${file}`)
@@ -51,14 +51,14 @@ for (const file of requiredDocumentation) {
 
 // Check providers.tsx was updated
 console.log('\n🔧 Checking Configuration Updates:')
-const providersPath = path.join(__dirname, 'src/app/providers.tsx')
+const providersPath = path.join(import.meta.dirname, 'src/app/providers.tsx')
 if (fs.existsSync(providersPath)) {
   const content = fs.readFileSync(providersPath, 'utf-8')
   const hasOptimized = content.includes('createOptimizedQueryClient')
   console.log(`  ${hasOptimized ? '✅' : '❌'} src/app/providers.tsx uses createOptimizedQueryClient`)
 }
 
-const nextConfigPath = path.join(__dirname, 'next.config.ts')
+const nextConfigPath = path.join(import.meta.dirname, 'next.config.ts')
 if (fs.existsSync(nextConfigPath)) {
   const content = fs.readFileSync(nextConfigPath, 'utf-8')
   const hasWebpack = content.includes('webpack:')

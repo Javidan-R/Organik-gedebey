@@ -2,7 +2,7 @@
 // Security monitoring and alerting system
 
 import { logger } from '@/lib/logger';
-import { logSecurityEvent } from '@/lib/utils/structuredLogger';
+
 import { logAudit } from '@/lib/audit';
 
 // ============================================================================
@@ -428,7 +428,7 @@ export class SecurityMonitor {
    */
   getStatistics(): {
     totalEvents: number;
-    byType: Record<SecurityEventType, number>;
+    byType: Partial<Record<SecurityEventType, number>>;
     bySeverity: Record<string, number>;
     unresolved: number;
     last24Hours: number;
@@ -436,7 +436,7 @@ export class SecurityMonitor {
     const now = new Date();
     const last24Hours = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
-    const byType: Record<SecurityEventType, number> = {} as any;
+    const byType: Partial<Record<SecurityEventType, number>> = {};
     const bySeverity: Record<string, number> = {};
 
     for (const event of this.events) {

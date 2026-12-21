@@ -1,7 +1,7 @@
 // src/components/ui/molecules/ProductFilter.tsx (və ya yerləşdiyi fayl)
 'use client';
 
-import { ID, Product, useApp } from "@/lib/store";
+import { ID, useApp } from "@/lib/store";
 import { AnimatePresence, motion } from "framer-motion";
 import { Search, Filter, Archive, LayoutGrid, Rows3, SlidersHorizontal, X, BadgeDollarSign, Layers, Percent, Star } from "lucide-react";
 import React, { useState, useCallback, useMemo } from "react";

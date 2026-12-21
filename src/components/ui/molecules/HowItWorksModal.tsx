@@ -115,12 +115,17 @@ export function HowItWorksModal({
     : [['building', 'Bina №'], ['block', 'Blok / giriş'], ['apartment', 'Mənzil №']] as const;
   const [quote, setQuote] = useState<{ fingerprint: string; price: CheckoutPrice }>();
   const [submitError, setSubmitError] = useState('');
-  const [pickupDate, setPickupDate] = useState(() => calendarDay(new Date()));
+  const [pickupRange] = useState(() => {
+    const start = new Date();
+    const end = new Date(start);
+    end.setDate(start.getDate() + PICKUP_BOOKING_DAYS - 1);
+    return { start: calendarDay(start), end: calendarDay(end) };
+  });
+  const [pickupDate, setPickupDate] = useState(pickupRange.start);
   // 🔥 YENİ: Pickup vaxt slotu
   const [pickupTimeSlot, setPickupTimeSlot] = useState("");
   const { slots, isLoading: slotsLoading, error: slotsError, hours, refetch: refetchSlots } = usePickupSlots({ date: pickupDate, checkout: true, enabled: open && deliveryMethod === 'pickup' });
   const availableSlots = slots.filter(slot => slot.isAvailable && !slot.isHoliday && !slot.isLunchBreak);
-  useEffect(() => { setPickupTimeSlot(''); }, [pickupDate]);
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
@@ -129,24 +134,20 @@ export function HowItWorksModal({
 
   const isCheckout = cartItems.length > 0;
 
-  useEffect(() => {
+  const account = isAuthenticated ? user : null;
+  const [flow, setFlow] = useState<{ open: boolean; checkout: boolean; userId?: string }>();
+  if (flow?.open !== open || flow?.checkout !== isCheckout || flow?.userId !== account?.id) {
+    setFlow({ open, checkout: isCheckout, userId: account?.id });
     if (open) {
       setStep(isCheckout ? 3 : 0);
       setErrors({});
-      setDeliveryMethod("delivery");
-      setPickupTimeSlot("");
-
-      if (isAuthenticated && user) {
-        setFirstName(user.firstName || "");
-        setLastName(user.lastName || "");
-        setPhone(user.phone || "");
-      } else {
-        setFirstName("");
-        setLastName("");
-        setPhone("");
-      }
+      setDeliveryMethod('delivery');
+      setPickupTimeSlot('');
+      setFirstName(account?.firstName || '');
+      setLastName(account?.lastName || '');
+      setPhone(account?.phone || '');
     }
-  }, [open, isCheckout, isAuthenticated, user]);
+  }
 
   const selectedSlot = availableSlots.find(slot => slot.id === pickupTimeSlot);
   const payload: PlaceOrderPayload = {
@@ -487,10 +488,10 @@ export function HowItWorksModal({
                         </label>
                         <input
                           type="date"
-                          min={calendarDay(new Date())}
-                          max={calendarDay(new Date(Date.now() + (PICKUP_BOOKING_DAYS - 1) * 86_400_000))}
+                          min={pickupRange.start}
+                          max={pickupRange.end}
                           value={pickupDate}
-                          onChange={(e) => setPickupDate(e.target.value)}
+                          onChange={(e) => { setPickupDate(e.target.value); setPickupTimeSlot(''); }}
                           className={`w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none transition-colors ${
                             errors.pickupDate
                               ? "border-red-400 bg-red-50/50"

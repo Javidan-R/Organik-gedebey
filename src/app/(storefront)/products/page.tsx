@@ -33,11 +33,14 @@ export const metadata: Metadata = {
 };
 
 async function getInitialData() {
-  const data = await getPublicCatalog({ limit: storefrontProductsPageSize });
-  return { ...data, products: data.products as unknown as FormattedProduct[] };
+  const data = await getPublicCatalog({ limit: storefrontProductsPageSize }).catch(() => undefined);
+  return {
+    initialData: data ? { ...data, products: data.products as unknown as FormattedProduct[] } : undefined,
+    referenceTime: Date.now(),
+  };
 }
 
 export default async function ProductsPage() {
-  const [initialData, settings] = await Promise.all([getInitialData().catch(() => undefined), getRuntimeSettings()]);
-  return <ProductsPageClient initialData={initialData} regionSettings={settings.productRegions} />;
+  const [{ initialData, referenceTime }, settings] = await Promise.all([getInitialData(), getRuntimeSettings()]);
+  return <ProductsPageClient initialData={initialData} regionSettings={settings.productRegions} referenceTime={referenceTime} />;
 }

@@ -465,7 +465,7 @@ export default function FinancePage() {
       projection.push({ date, projectedIncome: projIncome, projectedExpenses: projExpense, netCashFlow: net, cumulativeCash: cumulative });
     }
     return projection;
-  }, [orders, totalExpenses, inventoryStats.totalCost]);
+  }, [orders, totalExpenses, inventoryStats.totalCost, initialTimestamp]);
 
   // Health score
   const healthScore = useMemo(() => {

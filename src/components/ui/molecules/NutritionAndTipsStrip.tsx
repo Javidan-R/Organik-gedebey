@@ -1,8 +1,9 @@
 import { motion } from '@/lib/motion';
+import type { LucideIcon } from 'lucide-react';
 import { Apple, Carrot, Heart, Brain, Droplets, Zap } from 'lucide-react';
 
 interface Tip {
-  icon: any;
+  icon: LucideIcon;
   title: string;
   description: string;
   color: string;
@@ -54,11 +55,7 @@ const tips: Tip[] = [
   },
 ];
 
-interface NutritionAndTipsStripProps {
-  products?: any[];
-}
-
-export function NutritionAndTipsStrip({ products }: NutritionAndTipsStripProps) {
+export function NutritionAndTipsStrip() {
   return (
     <section className="py-12 px-4 bg-gradient-to-br from-green-50 to-emerald-50">
       <div className="max-w-6xl mx-auto">

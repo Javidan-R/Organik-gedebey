@@ -51,7 +51,7 @@ type SortKey = "default" | "price-asc" | "price-desc" | "rating" | "name";
 interface ProductGridProps {
   products: Product[];
   currency: string;
-  addToCart: (id: string, variantId?: string, qty?: number) => void;
+  addToCart: (id: string, variantId?: string, qty?: number, snapshot?: Product) => number | void;
   variant?: ProductGridVariant;
   showControls?: boolean;
   initialViewMode?: "grid" | "list";
@@ -204,7 +204,7 @@ const CardWrapper = memo(function CardWrapper({
 }: {
   product: Product;
   currency: string;
-  addToCart: (id: string, variantId?: string, qty?: number) => void;
+  addToCart: (id: string, variantId?: string, qty?: number, snapshot?: Product) => number | void;
   variant: ProductGridVariant;
   index: number;
   viewMode: "grid" | "list";

@@ -3,11 +3,12 @@
 'use client';
 
 import { useEffect } from 'react';
+import type { Product } from '@/types/products';
 import type { Category } from '@/types/category';
 
 interface CategorySchemaProps {
   category: Category;
-  products: any[];
+  products: Pick<Product, 'id' | 'name' | 'description' | 'images' | 'variants' | 'price' | 'basePrice' | 'stock'>[];
   breadcrumbs: { name: string; url: string }[];
 }
 
@@ -21,7 +22,7 @@ export function CategorySchema({ category, products, breadcrumbs }: CategorySche
       '@type': 'CollectionPage',
       name: category.name,
       description: category.description || '',
-      url: `${window.location.origin}/category/${category.slug}`,
+      url: `${window.location.origin}/categories/${category.slug}`,
       image: category.imageUrl || '',
       breadcrumb: {
         '@type': 'BreadcrumbList',
@@ -42,12 +43,12 @@ export function CategorySchema({ category, products, breadcrumbs }: CategorySche
             name: product.name,
             description: product.description,
             image: product.images?.[0]?.url || '',
-            sku: product.sku || product.id,
+            sku: product.variants?.[0]?.sku || product.id,
             offers: {
               '@type': 'Offer',
               price: product.price || product.basePrice,
               priceCurrency: 'AZN',
-              availability: product.stock > 0
+              availability: Number(product.stock) > 0
                 ? 'https://schema.org/InStock'
                 : 'https://schema.org/OutOfStock',
             },
@@ -62,15 +63,7 @@ export function CategorySchema({ category, products, breadcrumbs }: CategorySche
     script.textContent = JSON.stringify(schema);
     document.head.appendChild(script);
 
-    return () => {
-      // Cleanup
-      const scripts = document.head.querySelectorAll('script[type="application/ld+json"]');
-      scripts.forEach((s) => {
-        if (s.textContent === JSON.stringify(schema)) {
-          s.remove();
-        }
-      });
-    };
+    return () => script.remove();
   }, [category, products, breadcrumbs]);
 
   return null;

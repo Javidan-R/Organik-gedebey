@@ -1,6 +1,7 @@
 // src/components/ui/organisms/RusticProductCard.tsx
 "use client";
 
+import { showCartAddition } from '@/lib/commerce/cart-feedback';
 import { productOffer, remainingPackQuantity } from '@/lib/commerce/product-offer';
 import { variantLabels } from "@/lib/commerce/variant-labels";
 import { Product } from "@/types/products";
@@ -41,7 +42,7 @@ const QuickViewModal = dynamic(() => import("./QuickViewModal").then(m => m.Quic
 interface ProductCardProps {
   product: Product;
   currency?: string;
-  addToCart?: (id: string, variantId?: string, qty?: number) => number | void;
+  addToCart?: (id: string, variantId?: string, qty?: number, snapshot?: Product) => number | void;
   layout?: "grid" | "list";
   priority?: boolean;
   /** Grid-dəki sırası — mobil giriş animasiyasını stagger etmək üçün (0-based) */
@@ -241,6 +242,7 @@ export const RusticProductCard = memo(function RusticProductCard({
   const showDiscountBadge = cardCfg?.showDiscountBadge !== false;
   const showStockIndicator = cardCfg?.showStockIndicator !== false && stockIndicatorCfg?.enabled !== false;
   const showAddToCart = cardCfg?.showAddToCartButton !== false;
+  const notifyOnAdd = useApp(state => state.storefrontConfig.showAddToCartNotification !== false);
   const cardStyle = cardCfg?.cardStyle ?? 'default';
   const contentPadding = cardStyle === 'compact' ? 'p-2 sm:p-2.5' : cardStyle === 'premium' ? 'p-3.5 sm:p-4' : 'p-2.5 sm:p-3.5';
 
@@ -309,16 +311,19 @@ export const RusticProductCard = memo(function RusticProductCard({
     setHovered(false);
   }, [mouseX, mouseY, glareOpacity]);
 
-  const handleAddToCart = useCallback(async () => {
-    if (isOut || addingToCart) return;
+  const handleAddToCart = useCallback(() => {
+    if (isOut || addingToCart || !addToCart) return;
     setAddingToCart(true);
     try {
-      if (!addToCart || addToCart(product.id, selectedVariant?.id, Math.min(quantity, offer.stock)) === 0) return;
-      setAddedToCart(true);
+      const requested = Math.min(quantity, offer.stock);
+      const added = addToCart(product.id, selectedVariant?.id, requested, product) ?? requested;
+      showCartAddition(product.name, selectedVariant?.name, added, requested, notifyOnAdd);
       if (confirmationTimeout.current) clearTimeout(confirmationTimeout.current);
+      setAddedToCart(added > 0);
+      if (added < 1) return;
       confirmationTimeout.current = setTimeout(() => setAddedToCart(false), 1800);
     } finally { setAddingToCart(false); }
-  }, [isOut, addingToCart, addToCart, product.id, selectedVariant?.id, quantity, offer.stock]);
+  }, [isOut, addingToCart, addToCart, product, selectedVariant, quantity, offer.stock, notifyOnAdd]);
 
   const handleOpenQuick = useCallback((e?: React.MouseEvent) => {
     e?.preventDefault();

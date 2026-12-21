@@ -33,14 +33,11 @@ import {
   Eye,
   Phone,
   Mail,
-  Truck,
   Clock,
   Percent,
   RefreshCw,
   Database,
   Download,
-  Key,
-  AlertTriangle,
   Save,
   Check,
   Info,
@@ -59,7 +56,6 @@ import {
   Layers,
   Zap,
   BarChart3,
-  FileSpreadsheet,
   Upload,
   Award,
   Grid,
@@ -873,13 +869,13 @@ const ContentManagementSettings: SettingTab["component"] = ({
             </p>
           </div>
         </div>
-        <a
+        <Link
           href="/admin/settings/hero"
           className="inline-flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-lg text-sm font-bold hover:from-emerald-700 hover:to-teal-700 transition-all shadow-lg shadow-emerald-500/20"
         >
           <Settings className="w-4 h-4" />
           Konfiqurasiya
-        </a>
+        </Link>
       </div>
     </Card>
 
@@ -1066,12 +1062,11 @@ const ContentManagementSettings: SettingTab["component"] = ({
               localStorefrontConfig.twitterCard ||
               "summary_large_image"
             }
-            onChange={(val) =>
-              setLocalStorefrontConfig((s) => ({
-                ...s,
-                twitterCard: val as any,
-              }))
+            onChange={val => {
+            if (val === 'summary' || val === 'summary_large_image' || val === 'app' || val === 'player') {
+              setLocalStorefrontConfig(previous => ({ ...previous, twitterCard: val }));
             }
+          }}
             placeholder="summary_large_image"
             helper="summary, summary_large_image, app, player"
           />
@@ -1304,7 +1299,7 @@ const ContentManagementSettings: SettingTab["component"] = ({
               }))
             }
             renderItem={(
-              link: any,
+              link,
               _index,
               onUpdate,
               onRemove
@@ -1451,7 +1446,7 @@ const ContentManagementSettings: SettingTab["component"] = ({
           }))
         }
         renderItem={(
-          badge: any,
+          badge,
           index,
           onUpdate,
           onRemove,
@@ -1590,12 +1585,11 @@ const PremiumUISettings: SettingTab["component"] = ({
           label="Konteyner Genişliyi"
           name="containerWidth"
           value={localStorefrontConfig.containerWidth || "default"}
-          onChange={(value) =>
-            setLocalStorefrontConfig((s) => ({
-              ...s,
-              containerWidth: value as any,
-            }))
-          }
+          onChange={value => {
+            if (value === 'narrow' || value === 'default' || value === 'wide' || value === 'full') {
+              setLocalStorefrontConfig(previous => ({ ...previous, containerWidth: value }));
+            }
+          }}
           options={[
             { value: "narrow", label: "Dar (1024px)" },
             { value: "default", label: "Default (1280px)" },
@@ -1607,12 +1601,11 @@ const PremiumUISettings: SettingTab["component"] = ({
           label="Boşluq Ölçüsü"
           name="spacingSize"
           value={localStorefrontConfig.spacingSize || "medium"}
-          onChange={(value) =>
-            setLocalStorefrontConfig((s) => ({
-              ...s,
-              spacingSize: value as any,
-            }))
-          }
+          onChange={value => {
+            if (value === 'compact' || value === 'medium' || value === 'relaxed' || value === 'spacious') {
+              setLocalStorefrontConfig(previous => ({ ...previous, spacingSize: value }));
+            }
+          }}
           options={[
             { value: "compact", label: "Sıx (Compact)" },
             { value: "medium", label: "Orta (Medium)" },
@@ -1659,12 +1652,11 @@ const PremiumUISettings: SettingTab["component"] = ({
           label="Animasiya Sürəti"
           name="animationSpeed"
           value={localStorefrontConfig.animationSpeed || "normal"}
-          onChange={(value) =>
-            setLocalStorefrontConfig((s) => ({
-              ...s,
-              animationSpeed: value as any,
-            }))
-          }
+          onChange={value => {
+            if (value === 'slow' || value === 'normal' || value === 'fast' || value === 'instant') {
+              setLocalStorefrontConfig(previous => ({ ...previous, animationSpeed: value }));
+            }
+          }}
           options={[
             { value: "slow", label: "Yavaş (Slow)" },
             { value: "normal", label: "Normal" },
@@ -2087,7 +2079,7 @@ const NavigationMenuSettings: SettingTab["component"] = ({
           }))
         }
         renderItem={(
-          item: any,
+          item,
           index,
           onUpdate,
           onRemove,
@@ -2156,7 +2148,7 @@ const NavigationMenuSettings: SettingTab["component"] = ({
           }))
         }
         renderItem={(
-          item: any,
+          item,
           index,
           onUpdate,
           onRemove,
@@ -2264,7 +2256,7 @@ const TestimonialsFAQSettings: SettingTab["component"] = ({
           }))
         }
         renderItem={(
-          testimonial: any,
+          testimonial,
           index,
           onUpdate,
           onRemove,
@@ -2354,7 +2346,7 @@ const TestimonialsFAQSettings: SettingTab["component"] = ({
           }))
         }
         renderItem={(
-          item: any,
+          item,
           index,
           onUpdate,
           onRemove,
@@ -2924,7 +2916,6 @@ export default function AdminSettingsPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [search, setSearch] = useState("");
   const [settingsLoading, setSettingsLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -2937,7 +2928,6 @@ export default function AdminSettingsPage() {
   const filteredTabs = settingsTabs.filter(tab => `${tab.label} ${tab.id}`.toLocaleLowerCase('az').includes(search.toLocaleLowerCase('az')));
   useEffect(() => {
     const controller = new AbortController();
-    setSettingsLoading(true); setLoadError("");
     adminFetch<{ settings: Partial<StorefrontConfig> }>("/api/admin/settings", { signal: controller.signal, cache: "no-store" })
       .then(data => { if (!controller.signal.aborted) updateStorefrontConfig(data.settings); })
       .catch(error => { if (!controller.signal.aborted) setLoadError(error.message || "Ayarlar yüklənmədi"); })
@@ -3171,32 +3161,23 @@ export default function AdminSettingsPage() {
     [adminUIState]
   );
 
-  const [localStorefrontConfig, setLocalStorefrontConfig] =
-    useState(defaultStorefrontConfig);
-  const [localUIState, setLocalUIState] = useState(defaultUIState);
+  const [storeDraft, setStoreDraft] = useState<typeof defaultStorefrontConfig>();
+  const [uiDraft, setUIDraft] = useState<AdminUIState>();
+  const localStorefrontConfig = storeDraft ?? defaultStorefrontConfig;
+  const localUIState = uiDraft ?? defaultUIState;
+  const changedCount = settingChanges(defaultStorefrontConfig, localStorefrontConfig).length
+    + settingChanges(defaultUIState, localUIState).length;
+  const hasUnsavedChanges = changedCount > 0;
+  if (reviewOpen && !hasUnsavedChanges) setReviewOpen(false);
 
-  useEffect(() => {
-    if (!hasUnsavedChanges) {
-      setLocalStorefrontConfig(defaultStorefrontConfig);
-      setLocalUIState(defaultUIState);
-    }
-  }, [defaultStorefrontConfig, defaultUIState, hasUnsavedChanges]);
-
-  const updateLocalStorefrontConfig = useCallback(
-    (value: React.SetStateAction<typeof localStorefrontConfig>) => {
-      setHasUnsavedChanges(true);
-      setLocalStorefrontConfig(value);
-    },
-    []
-  );
-
-  const updateLocalUIState = useCallback(
-    (value: React.SetStateAction<AdminUIState>) => {
-      setHasUnsavedChanges(true);
-      setLocalUIState(value);
-    },
-    []
-  );
+  const setLocalStorefrontConfig = useCallback((value: React.SetStateAction<typeof defaultStorefrontConfig>) => {
+    setStoreDraft(current => typeof value === 'function' ? value(current ?? defaultStorefrontConfig) : value);
+  }, [defaultStorefrontConfig]);
+  const setLocalUIState = useCallback((value: React.SetStateAction<AdminUIState>) => {
+    setUIDraft(current => typeof value === 'function' ? value(current ?? defaultUIState) : value);
+  }, [defaultUIState]);
+  const updateLocalStorefrontConfig = setLocalStorefrontConfig;
+  const updateLocalUIState = setLocalUIState;
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -3244,8 +3225,9 @@ export default function AdminSettingsPage() {
     setSaveSuccess(true);
     setReviewOpen(false);
     setSavedAt(new Date().toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit' }));
-    setHasUnsavedChanges(false);
-  }, [localStorefrontConfig, localUIState, updateStorefrontConfig, setAdminUIState, settingsLoading, loadError, defaultStorefrontConfig, canEditStore]);
+    setStoreDraft(current => current === storeDraft ? undefined : current);
+    setUIDraft(current => current === uiDraft ? undefined : current);
+  }, [storeDraft, uiDraft, localStorefrontConfig, localUIState, updateStorefrontConfig, setAdminUIState, settingsLoading, loadError, defaultStorefrontConfig, canEditStore]);
 
   const maintenanceActive = defaultStorefrontConfig.maintenanceMode === true;
 
@@ -3272,11 +3254,6 @@ export default function AdminSettingsPage() {
     }
   }
 
-  const changedCount = settingChanges(defaultStorefrontConfig, localStorefrontConfig).length + settingChanges(defaultUIState, localUIState).length;
-  useEffect(() => {
-    if (hasUnsavedChanges && changedCount === 0) setHasUnsavedChanges(false);
-    if (reviewOpen && !hasUnsavedChanges) setReviewOpen(false);
-  }, [changedCount, hasUnsavedChanges, reviewOpen]);
   useEffect(() => {
     const keyboardSave = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
@@ -3320,7 +3297,7 @@ export default function AdminSettingsPage() {
 
   return (
     <div className="relative min-h-screen">
-      <PendingChangesGuard dirty={hasUnsavedChanges} onDiscard={() => { setLocalStorefrontConfig(defaultStorefrontConfig); setLocalUIState(defaultUIState); setHasUnsavedChanges(false); }} />
+      <PendingChangesGuard dirty={hasUnsavedChanges} onDiscard={() => { setStoreDraft(undefined); setUIDraft(undefined); }} />
       <header className="mb-6 flex flex-wrap items-end justify-between gap-5 rounded-3xl border border-emerald-100 bg-gradient-to-br from-[#f3f8eb] via-white to-[#faf5e8] p-6 md:p-8">
         <div><span className="text-[10px] font-bold tracking-[.16em] text-[#9a8759]">MAĞAZANIZ SİZİN QAYDALARINIZLA</span><h1 className="mt-3 text-2xl font-extrabold tracking-tight text-[#355339] md:text-3xl">Ayarlar mərkəzi</h1><p className="mt-3 text-xs leading-6 text-slate-500">Görünüş, məzmun və idarəetmə seçimləri bir yerdə.</p><div className="mt-4 flex flex-wrap gap-2 text-[10px]"><span className="rounded-full border border-emerald-100 bg-ui-surface px-3 py-1.5 text-emerald-700">{settingsTabs.length} ayar bölməsi</span><span className="rounded-full border border-ui-line bg-ui-surface px-3 py-1.5 text-slate-500">{hasUnsavedChanges ? '● Dəyişikliklər gözləyir' : savedAt ? `Son yadda saxlama: ${savedAt}` : 'Bütün ayarlarınız bir yerdə'}</span></div></div>
         <div className="flex flex-wrap gap-2">
@@ -3338,7 +3315,6 @@ export default function AdminSettingsPage() {
                 const check = settingsPatchSchema.safeParse(Object.fromEntries(settingChanges(defaultStorefrontConfig, merged).map(c => [c.key, c.after ?? null])));
                 if (!check.success) throw new Error(check.error.issues[0]?.message || 'Ayarlar yoxlamadan keçmədi');
                 setLocalStorefrontConfig(merged);
-                setHasUnsavedChanges(true);
                 setSaveError('');
               } catch (error) {
                 setSaveError(error instanceof Error ? error.message : 'Fayl oxunmadı');
@@ -3374,9 +3350,9 @@ export default function AdminSettingsPage() {
       </div>
       {reviewOpen && <SettingsReview baseline={defaultStorefrontConfig} draft={localStorefrontConfig} baselineUI={defaultUIState} draftUI={localUIState} pending={isSaving} error={saveError} onClose={() => setReviewOpen(false)} onSave={handleSave} />}
       {!canEditStore && adminUser && <div role="status" className="mb-5 rounded-ui-sm border border-ui-line bg-ui-tint p-4 text-xs leading-6 text-slate-500">Bu hesab mağaza ayarlarına yalnız baxa bilər. Şəxsi şifrənizi təhlükəsizlik bölməsindən yeniləyə bilərsiniz.</div>}
-      {loadError && <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">{loadError}<button onClick={() => setLoadKey(key => key + 1)} className="min-h-11 font-bold underline">Yenidən yüklə</button></div>}
+      {loadError && <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">{loadError}<button onClick={() => { setSettingsLoading(true); setLoadError(""); setLoadKey(key => key + 1); }} className="min-h-11 font-bold underline">Yenidən yüklə</button></div>}
       {saveError && <div role="alert" className="mb-5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-800">{saveError}</div>}
-      {hasUnsavedChanges && <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-100 bg-amber-50/70 p-4 text-xs text-amber-800"><span>Dəyişikliklər yalnız yadda saxladıqdan sonra tətbiq olunur.</span><button type="button" disabled={isSaving} onClick={() => { setLocalStorefrontConfig(defaultStorefrontConfig); setLocalUIState(defaultUIState); setHasUnsavedChanges(false); setSaveError(""); setSaveSuccess(false); }} className="min-h-11 font-bold underline">Dəyişiklikləri geri al</button></div>}
+      {hasUnsavedChanges && <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-100 bg-amber-50/70 p-4 text-xs text-amber-800"><span>Dəyişikliklər yalnız yadda saxladıqdan sonra tətbiq olunur.</span><button type="button" disabled={isSaving} onClick={() => { setStoreDraft(undefined); setUIDraft(undefined); setSaveError(""); setSaveSuccess(false); }} className="min-h-11 font-bold underline">Dəyişiklikləri geri al</button></div>}
 
       <AnimatePresence>
         {(isSaving || saveSuccess) && (

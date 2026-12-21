@@ -2,8 +2,8 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { Package, TrendingUp, TrendingDown, DollarSign } from 'lucide-react';
-import type { InventoryFinancialStats } from '@/types/finance';
+import { Package, TrendingUp, TrendingDown } from 'lucide-react';
+
 
 interface InventoryFinancialImpactProps {
   totalCost: number;

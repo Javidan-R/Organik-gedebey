@@ -13,11 +13,11 @@ function loader(stubs = {}) {
     const filename = name.startsWith('@/') ? path.resolve('src', name.slice(2) + '.ts') : name;
     if (!filename.endsWith('.ts')) return dependencies(filename);
     if (cache.has(filename)) return cache.get(filename).exports;
-    const module = { exports: {} }; cache.set(filename, module);
+    const loadedModule = { exports: {} }; cache.set(filename, loadedModule);
     const code = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
     const local = spec => spec.startsWith('.') ? load(path.resolve(path.dirname(filename), spec + '.ts')) : load(spec);
-    vm.runInNewContext(`(function(require,module,exports){${code}\n})`, { Response, Request, Headers, URL, Date, Map, Set, TextEncoder, console, process, setTimeout, clearTimeout })(local, module, module.exports);
-    return module.exports;
+    vm.runInNewContext(`(function(require,module,exports){${code}\n})`, { Response, Request, Headers, URL, Date, Map, Set, TextEncoder, console, process, setTimeout, clearTimeout })(local, loadedModule, loadedModule.exports);
+    return loadedModule.exports;
   };
   return load;
 }

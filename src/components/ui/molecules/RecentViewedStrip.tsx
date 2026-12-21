@@ -2,16 +2,16 @@
 'use client';
 
 import React, { useRef, useState, useEffect } from 'react';
-import { motion, AnimatePresence } from '@/lib/motion';
-import { Clock, Eye, ShoppingCart, Check, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
+import { motion } from '@/lib/motion';
+import { Clock, Eye, ShoppingCart, Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import Image from '@/components/StorefrontImage';
 import type { Product } from '@/lib/store';
 
 export interface RecentViewedStripProps {
-  products?: Product[] | any[];
+  products?: Product[];
   currency?: string;
-  addToCart?: (product: any, qty?: number) => void;
-  onProductClick?: (product: any) => void;
+  addToCart?: (product: Product, qty?: number) => void;
+  onProductClick?: (product: Product) => void;
   onClearRecent?: () => void;
 }
 
@@ -50,7 +50,7 @@ export function RecentViewedStrip({
     }
   };
 
-  const handleAddToCart = (e: React.MouseEvent, product: any) => {
+  const handleAddToCart = (e: React.MouseEvent, product: Product) => {
     e.stopPropagation();
     if (addToCart) {
       addToCart(product, 1);

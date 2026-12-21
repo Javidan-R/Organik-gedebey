@@ -60,7 +60,7 @@ class PerformanceMonitor {
       })
       navObserver.observe({ entryTypes: ['navigation'] })
       this.observers.push(navObserver)
-    } catch (e) {
+    } catch {
       console.warn('Navigation Observer not supported')
     }
 
@@ -75,7 +75,7 @@ class PerformanceMonitor {
       })
       resourceObserver.observe({ entryTypes: ['resource'] })
       this.observers.push(resourceObserver)
-    } catch (e) {
+    } catch {
       console.warn('Resource Observer not supported')
     }
 
@@ -88,12 +88,12 @@ class PerformanceMonitor {
       })
       longTaskObserver.observe({ entryTypes: ['longtask'] })
       this.observers.push(longTaskObserver)
-    } catch (e) {
+    } catch {
       console.warn('LongTask Observer not supported')
     }
   }
 
-  private reportSlowMetric(type: string, entry: any) {
+  private reportSlowMetric(type: string, entry: PerformanceEntry) {
     const warning = `⚠️ Slow ${type}: ${entry.name} (${entry.duration.toFixed(0)}ms)`
     console.warn(warning)
 
@@ -103,7 +103,7 @@ class PerformanceMonitor {
     if (typeof window === 'undefined') return null
 
     const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming
-    const connection = (navigator as any).connection
+    const connection = (navigator as Navigator & { connection?: Partial<NetworkInformation> }).connection
 
     return {
       timestamp: Date.now(),
@@ -125,10 +125,10 @@ class PerformanceMonitor {
 
     return performance
       .getEntriesByType('resource')
-      .filter((entry: any) => entry.duration > 100)
+      .filter((entry): entry is PerformanceResourceTiming => entry.entryType === 'resource' && entry.duration > 100)
       .slice(-20) // Last 20 slow resources
-      .map((entry: any) => ({
-        name: entry.name.split('/').pop(),
+      .map(entry => ({
+        name: entry.name.split('/').pop() ?? entry.name,
         type: entry.initiatorType,
         duration: entry.duration,
         size: entry.transferSize || 0,
@@ -137,7 +137,8 @@ class PerformanceMonitor {
   }
 
   private getMemoryUsage(): MemoryUsage {
-    if (!(performance as any).memory) {
+    const memory = (performance as Performance & { memory?: MemoryUsage }).memory
+    if (!memory) {
       return {
         usedJSHeapSize: 0,
         totalJSHeapSize: 0,
@@ -145,7 +146,7 @@ class PerformanceMonitor {
       }
     }
 
-    return (performance as any).memory
+    return memory
   }
 
   private calculateFPS(): number {

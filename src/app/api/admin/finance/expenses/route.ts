@@ -6,7 +6,7 @@ import { requireAuth, AuthError } from '@/lib/auth'
 import { requireCsrf } from '@/lib/csrf'
 import { db } from '@/lib/db'
 import { expenses } from '@/lib/db/schema'
-import { eq, gte, lte, sql, desc, and, like } from 'drizzle-orm'
+import { eq, gte, lte, sql, desc, and, like, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import { logger } from '@/lib/logger';
 import { parsePaginationParams } from '@/lib/validation';
@@ -42,8 +42,12 @@ export async function GET(request: NextRequest) {
     const dateTo = searchParams.get('dateTo')
     const search = searchParams.get('search')
 
-    const conditions: any[] = []
-    if (category) conditions.push(eq(expenses.category, category as any))
+    const conditions: SQL[] = []
+    if (category) {
+      const value = expenses.category.enumValues.find(option => option === category);
+      if (!value) return NextResponse.json({ error: 'Filtr dəyəri düzgün deyil' }, { status: 400 });
+      conditions.push(eq(expenses.category, value));
+    }
     if (dateFrom) conditions.push(gte(expenses.date, new Date(dateFrom)))
     if (dateTo) {
       const endDate = new Date(dateTo)
@@ -121,7 +125,7 @@ export async function POST(request: NextRequest) {
     const [newExpense] = await db
       .insert(expenses)
       .values({
-        category: validatedData.category as any,
+        category: validatedData.category,
         description: validatedData.description,
         amount: validatedData.amount,
         date: validatedData.date ? new Date(validatedData.date) : new Date(),

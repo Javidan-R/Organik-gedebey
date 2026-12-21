@@ -1,6 +1,7 @@
 // src/app/(storefront)/baskets/build/page.tsx
 'use client';
 
+import { replaceBrowserSearch, useBrowserSearch, useStoredText } from '@/hooks/useBrowserValue';
 import { BasketIdeasCatalog } from '@/components/ui/organisms/BasketIdeasCatalog';
 import { farmBasketImages } from '@/data/basket-campaign';
 import { useProgressiveStorefrontCatalog } from '@/hooks/useStorefrontCatalog';
@@ -35,7 +36,7 @@ import { productOffer, remainingPackQuantity } from '@/lib/commerce/product-offe
 import { avgRating } from '@/lib/calc';
 import { suggestBasketProducts } from '@/lib/commerce/basket-suggestions';
 import {
-  loadBuilderTemplate, saveBuilderTemplate, clearBuilderTemplate,
+  BUILDER_TEMPLATE_KEY, parseBuilderTemplate, saveBuilderTemplate, clearBuilderTemplate,
   type BuilderTemplate, type BuilderTemplateItem,
 } from '@/lib/commerce/builder-template';
 import { useConfetti, type ConfettiPiece } from '@/hooks/useConfetti';
@@ -1447,13 +1448,8 @@ export default function UltimateBasketBuilderPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const deferredSearchTerm = useDeferredValue(searchTerm);
   const [selectedCategory, setSelectedCategory] = useState('');
-  const [regionId, setRegionId] = useState('');
-  useEffect(() => {
-    const readRegion = () => setRegionId(regionById(new URLSearchParams(window.location.search).get('region'))?.id ?? '');
-    readRegion();
-    window.addEventListener('popstate', readRegion);
-    return () => window.removeEventListener('popstate', readRegion);
-  }, []);
+  const browserSearch = useBrowserSearch();
+  const regionId = regionById(new URLSearchParams(browserSearch).get('region'))?.id ?? '';
   const [sortBy, setSortBy] = useState('popular');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
 
@@ -1467,30 +1463,33 @@ export default function UltimateBasketBuilderPage() {
   const [basketItems, setBasketItems] = useState<BuilderTemplateItem[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
-  const [savedTemplate, setSavedTemplate] = useState<BuilderTemplate | null>(null);
+  const rawTemplate = useStoredText(BUILDER_TEMPLATE_KEY);
+  const [templateTime] = useState(Date.now);
+  const [savedTemplateOverride, setSavedTemplate] = useState<BuilderTemplate | null>();
+  const savedTemplate = savedTemplateOverride === undefined
+    ? parseBuilderTemplate(rawTemplate, templateTime)
+    : savedTemplateOverride;
 
   const { pieces, fire: fireConfetti } = useConfetti();
 
-  // Saxlanmış "son layihə" şablonu — yalnız mount-da bir dəfə oxunur
-  useEffect(() => {
-    setSavedTemplate(loadBuilderTemplate());
-  }, []);
-
-  useEffect(() => {
-    if (!builderDraft?.items.length) return;
-    setBasketItems(builderDraft.items.map(item => ({
-      ...item,
-      image: resolveImageUrl(item.image, '/placeholder.jpg'),
-    })));
-    const size = BASKET_SIZE_OPTIONS.find(option =>
-      option.maxProducts >= Math.max(CUSTOM_SIZES.medium.maxProducts, builderDraft.items.length),
-    );
-    if (size) {
-      setBasketSize(size.key);
-      setMaxProducts(size.maxProducts);
-      setBasePrice(size.basePrice);
+  const [appliedDraft, setAppliedDraft] = useState<typeof builderDraft>(null);
+  if (appliedDraft !== builderDraft) {
+    setAppliedDraft(builderDraft);
+    if (builderDraft?.items.length) {
+      setBasketItems(builderDraft.items.map(item => ({
+        ...item,
+        image: resolveImageUrl(item.image, '/placeholder.jpg'),
+      })));
+      const size = BASKET_SIZE_OPTIONS.find(option =>
+        option.maxProducts >= Math.max(CUSTOM_SIZES.medium.maxProducts, builderDraft.items.length),
+      );
+      if (size) {
+        setBasketSize(size.key);
+        setMaxProducts(size.maxProducts);
+        setBasePrice(size.basePrice);
+      }
     }
-  }, [builderDraft]);
+  }
 
   const [productWindow, setProductWindow] = useState({ key: '', count: BUILDER_PRODUCT_BATCH });
   const filterKey = JSON.stringify([deferredSearchTerm, selectedCategory, sortBy, regionId, viewMode]);
@@ -1622,7 +1621,7 @@ export default function UltimateBasketBuilderPage() {
         duration: 1500,
       });
     },
-    [maxProducts]
+    [maxProducts, setBasketItems]
   );
 
   // Büdcəyə görə avtomatik doldurma — stokda olan məhsullardan yaşıyan qiymətə uyğun seçim
@@ -1668,7 +1667,7 @@ export default function UltimateBasketBuilderPage() {
         duration: 2500,
       });
     },
-    [filteredProducts, basketItems, maxProducts, subtotal, basketSize, gifts, deliverySpeed, fireConfetti]
+    [filteredProducts, basketItems, maxProducts, subtotal, basketSize, gifts, deliverySpeed, fireConfetti, setBasketItems]
   );
 
   const handleUpdateQty = useCallback((idx: number, delta: number) => {
@@ -1684,19 +1683,19 @@ export default function UltimateBasketBuilderPage() {
         })
         .filter((i) => i.quantity > 0)
     );
-  }, []);
+  }, [setBasketItems]);
 
   const handleRemove = useCallback((idx: number) => {
     setBasketItems((prev) => prev.filter((_, i) => i !== idx));
     toast.success('Məhsul çıxarıldı', { icon: '🗑️', duration: 1200 });
-  }, []);
+  }, [setBasketItems]);
 
   const handleClearAll = useCallback(() => {
     if (basketItems.length === 0) return;
     if (!confirm('Bütün məhsulları silmək istəyirsiniz?')) return;
     setBasketItems([]);
     toast.success('Səbət təmizləndi', { icon: '🧹' });
-  }, [basketItems.length]);
+  }, [basketItems.length, setBasketItems]);
 
   const handleSelectSize = useCallback(
     (key: string, max: number, base: number) => {
@@ -1710,14 +1709,14 @@ export default function UltimateBasketBuilderPage() {
         );
       }
     },
-    [basketItems.length]
+    [basketItems.length, setBasketSize, setMaxProducts, setBasePrice]
   );
 
   const handleToggleGift = useCallback((key: string) => {
     setGifts((prev) =>
       prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
     );
-  }, []);
+  }, [setGifts]);
 
   const handleCheckout = useCallback(async () => {
     if (basketItems.length === 0) {
@@ -1784,7 +1783,7 @@ export default function UltimateBasketBuilderPage() {
       setTimeout(() => {
         router.push('/cart');
       }, 800);
-    } catch (err) {
+    } catch {
       toast.error('Xəta baş verdi');
     } finally {
       setIsSaving(false);
@@ -1801,10 +1800,10 @@ export default function UltimateBasketBuilderPage() {
     basePrice,
     giftsTotal,
     deliveryPrice,
-    subtotal,
     variantStockById,
     router,
     fireConfetti,
+    setIsSaving,
   ]);
 
   const handleSaveTemplate = useCallback(() => {
@@ -1820,7 +1819,7 @@ export default function UltimateBasketBuilderPage() {
     setSavedTemplate({ ...template, savedAt: new Date().toISOString() });
     fireConfetti();
     toast.success('Şablon yadda saxlanıldı!', { icon: '💾', duration: 2000 });
-  }, [basketItems, basketSize, theme, gifts, deliverySpeed, fireConfetti]);
+  }, [basketItems, basketSize, theme, gifts, deliverySpeed, fireConfetti, setSavedTemplate]);
 
   const handleLoadTemplate = useCallback((template: BuilderTemplate) => {
     setBasketItems(template.items.map((item) => ({
@@ -1838,13 +1837,13 @@ export default function UltimateBasketBuilderPage() {
     setDeliverySpeed(DELIVERY_SPEED_OPTIONS.some((d) => d.key === template.deliverySpeed) ? template.deliverySpeed : 'standard');
     fireConfetti();
     toast.success(`Şablon yükləndi: ${template.items.length} məhsul`, { icon: '💾' });
-  }, [fireConfetti]);
+  }, [fireConfetti, setBasketItems, setBasketSize, setMaxProducts, setBasePrice, setTheme, setGifts, setDeliverySpeed]);
 
   const handleClearTemplate = useCallback(() => {
     clearBuilderTemplate();
     setSavedTemplate(null);
     toast.success('Şablon silindi', { icon: '🗑️', duration: 1500 });
-  }, []);
+  }, [setSavedTemplate]);
 
   const steps = [
     { key: 1, label: 'Məhsul Seç', icon: Package },
@@ -1905,14 +1904,12 @@ export default function UltimateBasketBuilderPage() {
               <RegionCollection base="/baskets/build" active={regionId} onSelect={id => {
                 const url = new URL(window.location.href);
                 url.searchParams.set('region', id);
-                window.history.replaceState(null, '', url);
-                setRegionId(id);
+                replaceBrowserSearch(url);
               }} />
               {regionId && <button type="button" className="mb-3 underline" onClick={() => {
                 const url = new URL(window.location.href);
                 url.searchParams.delete('region');
-                window.history.replaceState(null, '', url);
-                setRegionId('');
+                replaceBrowserSearch(url);
               }}>Bütün bölgələr</button>}
               <ProductFilterPanel
                 search={searchTerm}

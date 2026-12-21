@@ -10,8 +10,6 @@ import {
   Clock,
   User,
   Mail,
-  X,
-  ChevronRight,
   Check,
   CheckCheck,
   MoreVertical,
@@ -20,7 +18,6 @@ import {
   Search,
   Filter,
   Sparkles,
-  Zap,
 } from 'lucide-react'
 
 interface ChatSession {

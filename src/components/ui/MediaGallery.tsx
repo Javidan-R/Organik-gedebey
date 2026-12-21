@@ -18,9 +18,9 @@ import Image from '@/components/StorefrontImage';
 export type MediaItem = {
   id?: string;
   type: 'image' | 'video';
-  url: string | { url: string } | any;
+  url: unknown;
   alt?: string;
-  thumbnail?: string | { url: string } | any;
+  thumbnail?: unknown;
   title?: string;
   width?: number;
   height?: number;
@@ -47,11 +47,11 @@ export type MediaGalleryProps = {
 };
 
 // ─── Helper: url-i string-ə çevir ─────────────────────────────
-function getUrlString(url: any): string {
+function getUrlString(url: unknown): string {
   if (!url) return '';
   if (typeof url === 'string') return url;
-  if (typeof url === 'object' && url.url && typeof url.url === 'string') return url.url;
-  if (typeof url === 'object' && url.src && typeof url.src === 'string') return url.src;
+  if (typeof url === 'object' && 'url' in url && typeof url.url === 'string' && url.url) return url.url;
+  if (typeof url === 'object' && 'src' in url && typeof url.src === 'string') return url.src;
   return '';
 }
 

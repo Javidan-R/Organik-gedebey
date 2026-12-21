@@ -4,15 +4,17 @@ import React, { useRef, useState, useEffect } from 'react';
 import { motion, AnimatePresence } from '@/lib/motion';
 import { ChevronLeft, ChevronRight, Heart, ShoppingCart, Check, Sparkles, MapPin } from 'lucide-react';
 import Image from '@/components/StorefrontImage';
-import Link from 'next/link';
+
 import type { Product } from '@/lib/store';
 import { useWishlist } from '@/hooks/useWishlist';
 
+type CarouselProduct = Product & { discount?: number };
+
 export interface ProductCarouselProps {
-  products?: Product[] | any[];
+  products?: CarouselProduct[];
   currency?: string;
-  addToCart?: (product: any, qty?: number) => void;
-  onProductClick?: (product: any) => void;
+  addToCart?: (product: Product, qty?: number) => void;
+  onProductClick?: (product: Product) => void;
   title?: string;
 }
 
@@ -56,7 +58,7 @@ export function ProductCarousel({
     }
   };
 
-  const handleAddToCart = (e: React.MouseEvent, product: any) => {
+  const handleAddToCart = (e: React.MouseEvent, product: Product) => {
     e.stopPropagation();
     if (addToCart) {
       addToCart(product, 1);

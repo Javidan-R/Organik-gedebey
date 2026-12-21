@@ -23,7 +23,7 @@ export interface BuilderTemplate {
   savedAt: string;
 }
 
-const STORAGE_KEY = 'basket-builder-template';
+export const BUILDER_TEMPLATE_KEY = 'basket-builder-template';
 const MAX_ITEMS = 30;
 const MAX_TEMPLATE_AGE_MS = 1000 * 60 * 60 * 24 * 30; // 30 gün
 
@@ -38,10 +38,8 @@ function isTemplateItem(value: unknown): value is BuilderTemplateItem {
     && typeof item.unit === 'string';
 }
 
-export function loadBuilderTemplate(): BuilderTemplate | null {
-  if (typeof window === 'undefined') return null;
+export function parseBuilderTemplate(raw: string | null, referenceTime: number): BuilderTemplate | null {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return null;
@@ -50,8 +48,7 @@ export function loadBuilderTemplate(): BuilderTemplate | null {
     if (!template.items.every(isTemplateItem)) return null;
     if (typeof template.basketSize !== 'string' || typeof template.theme !== 'string'
       || typeof template.deliverySpeed !== 'string' || !Array.isArray(template.gifts)) return null;
-    if (typeof template.savedAt === 'string' && Date.now() - new Date(template.savedAt).getTime() > MAX_TEMPLATE_AGE_MS) {
-      window.localStorage.removeItem(STORAGE_KEY);
+    if (typeof template.savedAt === 'string' && referenceTime - new Date(template.savedAt).getTime() > MAX_TEMPLATE_AGE_MS) {
       return null;
     }
     return {
@@ -67,11 +64,20 @@ export function loadBuilderTemplate(): BuilderTemplate | null {
   }
 }
 
+export function loadBuilderTemplate(): BuilderTemplate | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return parseBuilderTemplate(window.localStorage.getItem(BUILDER_TEMPLATE_KEY), Date.now());
+  } catch {
+    return null;
+  }
+}
+
 export function saveBuilderTemplate(template: Omit<BuilderTemplate, 'savedAt'>): void {
   if (typeof window === 'undefined') return;
   try {
     const payload: BuilderTemplate = { ...template, savedAt: new Date().toISOString() };
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    window.localStorage.setItem(BUILDER_TEMPLATE_KEY, JSON.stringify(payload));
   } catch {
     // localStorage kvota/block xətası — şablon saxlanmır, kritik deyil
   }
@@ -80,7 +86,7 @@ export function saveBuilderTemplate(template: Omit<BuilderTemplate, 'savedAt'>):
 export function clearBuilderTemplate(): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(BUILDER_TEMPLATE_KEY);
   } catch {
     // eyni — sessiz
   }

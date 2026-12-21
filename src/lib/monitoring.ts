@@ -161,7 +161,7 @@ class BrowserPerformanceMonitor {
       return;
     }
 
-    this.observer = new PerformanceObserver((list: { getEntries: () => any; }) => {
+    this.observer = new PerformanceObserver(list => {
       for (const entry of list.getEntries()) {
         if (entry.entryType === 'navigation') {
           const navEntry = entry as PerformanceNavigationTiming;
@@ -197,7 +197,7 @@ if (typeof window !== 'undefined') {
 // API RESPONSE TIME TRACKING
 // ============================================
 
-export function withPerformanceTracking<T extends any[], R>(
+export function withPerformanceTracking<T extends unknown[], R>(
   name: string,
   fn: (...args: T) => Promise<R>,
   tags?: Record<string, string>
@@ -238,7 +238,7 @@ export async function getHealthCheck(): Promise<HealthCheck> {
     await db.execute('SELECT 1');
     const latency = Date.now() - startTime;
     checks.database = { status: 'healthy', latency };
-  } catch (error) {
+  } catch {
     checks.database = { status: 'unhealthy' };
   }
 
@@ -255,7 +255,7 @@ export async function getHealthCheck(): Promise<HealthCheck> {
       const latency = Date.now() - startTime;
       checks.redis = { status: 'healthy', latency };
     }
-  } catch (error) {
+  } catch {
     checks.redis = { status: 'unhealthy' };
   }
 

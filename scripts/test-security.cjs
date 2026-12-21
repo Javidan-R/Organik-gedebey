@@ -12,11 +12,11 @@ function loader(mocks = {}, env = {}) {
     if (!spec.startsWith('@/')) return require(spec);
     const filename = path.resolve('src', spec.slice(2) + '.ts');
     if (cache.has(filename)) return cache.get(filename).exports;
-    const module = { exports: {} }; cache.set(filename, module);
+    const loadedModule = { exports: {} }; cache.set(filename, loadedModule);
     const code = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
     const local = name => name.startsWith('.') ? load('@/' + path.relative(path.resolve('src'), path.resolve(path.dirname(filename), name)).replaceAll(path.sep, '/')) : load(name);
-    vm.runInNewContext(`(function(require,module,exports){${code}\n})`, { Response, Request, Headers, URL, URLSearchParams, FormData, File, Blob, Buffer, TextEncoder, console, setTimeout, clearTimeout, setInterval, clearInterval, process: { on() {}, env: { NODE_ENV: 'test', ...env } } }, { filename })(local, module, module.exports);
-    return module.exports;
+    vm.runInNewContext(`(function(require,module,exports){${code}\n})`, { Response, Request, Headers, URL, URLSearchParams, FormData, File, Blob, Buffer, TextEncoder, console, setTimeout, clearTimeout, setInterval, clearInterval, process: { on() {}, env: { NODE_ENV: 'test', ...env } } }, { filename })(local, loadedModule, loadedModule.exports);
+    return loadedModule.exports;
   }
   return load;
 }

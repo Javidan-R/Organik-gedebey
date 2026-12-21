@@ -4,10 +4,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth, AuthError } from '@/lib/auth'
 import { db } from '@/lib/db'
-import { adminLogs, users } from '@/lib/db/schema'
-import { eq, desc, and, like, gte, lte, sql } from 'drizzle-orm'
+import { adminLogs } from '@/lib/db/schema'
+import { eq, desc, and, like, gte, lte, sql, type SQL } from 'drizzle-orm'
 import { logger } from '@/lib/logger';
-import { parsePaginationParams } from '@/lib/validation';
+
 
 export async function GET(request: NextRequest) {
   try {
@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
     const dateFrom = searchParams.get('dateFrom')
     const dateTo = searchParams.get('dateTo')
 
-    const conditions: any[] = []
+    const conditions: SQL[] = []
     
     if (action) {
       conditions.push(like(adminLogs.action, `%${action}%`))
@@ -48,7 +48,7 @@ export async function GET(request: NextRequest) {
 
     const offset = (page - 1) * limit
 
-    const logsData = await (db.query as any).adminLogs.findMany({
+    const logsData = await db.query.adminLogs.findMany({
       where: conditions.length > 0 ? and(...conditions) : undefined,
       with: {
         user: {

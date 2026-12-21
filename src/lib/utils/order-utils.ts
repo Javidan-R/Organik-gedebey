@@ -195,14 +195,14 @@ export function getPickupStatusColor(status: PickupStatus | null | undefined): s
 /**
  * Checks if an order is a pickup order
  */
-export function isPickupOrder(order: Partial<OrderFull> | any): boolean {
+export function isPickupOrder(order: Partial<Pick<OrderFull, 'pickupDate' | 'pickupSlotId' | 'pickupTime' | 'pickupTimeSlot'>>): boolean {
   return !!(order.pickupDate || order.pickupSlotId);
 }
 
 /**
  * Formats pickup date and time for display
  */
-export function formatPickupInfo(order: Partial<OrderFull> | any): string {
+export function formatPickupInfo(order: Partial<Pick<OrderFull, 'pickupDate' | 'pickupSlotId' | 'pickupTime' | 'pickupTimeSlot'>>): string {
   if (!order.pickupDate) return '—';
   const date = new Date(order.pickupDate);
   const dateStr = date.toLocaleDateString('az-AZ', {
@@ -241,18 +241,31 @@ function parseNumeric(value: unknown): number {
   return 0;
 }
 
+type OrderMoneyField = 'subtotal' | 'discountAmount' | 'deliveryFee' | 'total' | 'couponDiscount';
+type ItemMoneyField = 'priceAtOrder' | 'costAtOrder' | 'subtotal';
+
+type RawOrderItem = Omit<Partial<OrderItem>, 'id' | 'productId' | 'variantId' | ItemMoneyField>
+  & Pick<OrderItem, 'id' | 'productId' | 'variantId'>
+  & Partial<Record<ItemMoneyField, string | number | null>>
+  & { product?: { name?: string } | null; variant?: { name?: string } | null };
+
+type RawOrder = Omit<Partial<OrderFull>, 'id' | 'status' | 'paymentMethod' | 'items' | OrderMoneyField>
+  & Pick<OrderFull, 'id'>
+  & Partial<Record<OrderMoneyField, string | number | null>>
+  & { status?: string; paymentMethod?: string | null; items?: RawOrderItem[] | null };
+
 /**
  * Transforms a raw order object from the database into a frontend-ready OrderFull object
  * with all computed fields, safe number conversions, and pickup data.
  */
-export function transformOrderForFrontend(order: any): OrderFull {
+export function transformOrderForFrontend(order: RawOrder | null | undefined): OrderFull {
   if (!order) {
     return createEmptyOrder();
   }
 
   // ─── Items ────────────────────────────────────────────────────────
   const rawItems = order.items || [];
-  const items: OrderItem[] = rawItems.map((item: any) => ({
+  const items: OrderItem[] = rawItems.map(item => ({
     id: item.id,
     productId: item.productId,
     variantId: item.variantId,
@@ -313,7 +326,7 @@ export function transformOrderForFrontend(order: any): OrderFull {
     couponDiscount: parseNumeric(order.couponDiscount || '0').toFixed(2),
     status: displayStatus,
     paymentStatus: order.paymentStatus || 'UNPAID',
-    paymentMethod: toDisplayPaymentMethod(order.paymentMethod),
+    paymentMethod: toDisplayPaymentMethod(order.paymentMethod ?? null),
     deliveryDate: order.deliveryDate || null,
     deliveryTimeSlot: order.deliveryTimeSlot || null,
     courierId: order.courierId || null,
@@ -428,7 +441,7 @@ function createEmptyOrder(): OrderFull {
 /**
  * Transforms an array of raw orders into frontend-ready OrderFull objects
  */
-export function transformOrdersForFrontend(orders: any[]): OrderFull[] {
+export function transformOrdersForFrontend(orders: readonly RawOrder[] | null | undefined): OrderFull[] {
   if (!orders || !Array.isArray(orders)) return [];
   return orders.map((order) => transformOrderForFrontend(order));
 }
@@ -440,7 +453,7 @@ export function transformOrdersForFrontend(orders: any[]): OrderFull[] {
 /**
  * Returns the display label for delivery method
  */
-export function getDeliveryMethodLabel(order: Partial<OrderFull> | any): string {
+export function getDeliveryMethodLabel(order: Partial<Pick<OrderFull, 'pickupDate' | 'pickupSlotId' | 'pickupTime' | 'pickupTimeSlot'>>): string {
   if (isPickupOrder(order)) {
     return 'Mağazadan götürmə';
   }
@@ -450,6 +463,6 @@ export function getDeliveryMethodLabel(order: Partial<OrderFull> | any): string 
 /**
  * Returns an icon name for delivery method (for use with Lucide icons)
  */
-export function getDeliveryMethodIcon(order: Partial<OrderFull> | any): 'Store' | 'Truck' {
+export function getDeliveryMethodIcon(order: Partial<Pick<OrderFull, 'pickupDate' | 'pickupSlotId' | 'pickupTime' | 'pickupTimeSlot'>>): 'Store' | 'Truck' {
   return isPickupOrder(order) ? 'Store' : 'Truck';
 }

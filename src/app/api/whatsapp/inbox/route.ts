@@ -26,7 +26,9 @@ export async function GET(req: NextRequest) {
     // Build query conditions
     const conditions = [];
     if (status) {
-      conditions.push(eq(whatsappMessages.status, status as any));
+      const validStatus = whatsappMessages.status.enumValues.find(value => value === status);
+      if (!validStatus) return NextResponse.json({ error: 'Status düzgün deyil' }, { status: 400 });
+      conditions.push(eq(whatsappMessages.status, validStatus));
     }
     if (phone) {
       conditions.push(eq(whatsappMessages.phone, phone));

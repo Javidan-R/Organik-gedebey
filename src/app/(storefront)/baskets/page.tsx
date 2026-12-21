@@ -1,5 +1,7 @@
 // src/app/(storefront)/baskets/page.tsx
 'use client';
+import { useLocalStorage } from '@/hooks/useLocalStorage';
+import { useOfferQuantity } from '@/hooks/useOfferQuantity';
 import { useCustomizeCatalogBasket } from '@/hooks/useCustomizeCatalogBasket';
 import { BasketIdeasCatalog } from '@/components/ui/organisms/BasketIdeasCatalog';
 import { BasketContentsModal } from '@/components/storefront/baskets/BasketContentsModal';
@@ -31,6 +33,8 @@ import toast from 'react-hot-toast';
 import { useBaskets } from '@/hooks/useBaskets';
 import { useApp } from '@/lib/store';
 import type { Basket } from '@/types/basket';
+
+type BasketAddItem = Parameters<ReturnType<typeof useBasketStore.getState>['addItem']>[0];
 import { formatCurrency, resolveImageUrl } from '@/utils/product';
 
 // ═══════════════════════════════════════════════════════════════════
@@ -65,35 +69,20 @@ function use3DTiltSpring() {
 }
 
 function useWishlistStorage() {
-  const [wishlist, setWishlist] = useState<string[]>([]);
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem('basket-wishlist');
-      if (stored) setWishlist(JSON.parse(stored));
-    } catch {}
-  }, []);
+  const [stored, setWishlist] = useLocalStorage<string[]>('basket-wishlist', []);
+  const wishlist = Array.isArray(stored) ? stored : [];
   const toggle = useCallback((id: string) => {
-    setWishlist((prev) => {
-      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
-      try {
-        localStorage.setItem('basket-wishlist', JSON.stringify(next));
-      } catch {}
-      return next;
+    setWishlist(previous => {
+      const items = Array.isArray(previous) ? previous : [];
+      return items.includes(id) ? items.filter(value => value !== id) : [...items, id];
     });
-  }, []);
+  }, [setWishlist]);
   return { wishlist, toggle, isWishlisted: (id: string) => wishlist.includes(id) };
 }
 
-// Son baxılan səbətlər (localStorage)
 function useRecentBaskets(): string[] {
-  const [ids, setIds] = useState<string[]>([]);
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem('recent-baskets');
-      if (raw) setIds(JSON.parse(raw));
-    } catch {}
-  }, []);
-  return ids;
+  const [ids] = useLocalStorage<string[]>('recent-baskets', []);
+  return Array.isArray(ids) ? ids : [];
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -396,7 +385,7 @@ function BasketCardRustic3D({
   onCompare,
 }: {
   item: Basket;
-  onAdd: (data: any, cardElement: HTMLElement | null) => void;
+  onAdd: (data: BasketAddItem, cardElement: HTMLElement | null) => void;
   onCustomize: (basket: Basket, variantId?: string) => Promise<boolean>;
   customizing: boolean;
   isWishlisted: boolean;
@@ -412,7 +401,6 @@ function BasketCardRustic3D({
   const shareEnabled = shareCfg?.enabled !== false;
   const sharePlatforms = shareCfg?.platforms;
   const [selectedVariant, setSelectedVariant] = useState<string | undefined>(undefined);
-  const [qty, setQty] = useState(1);
   const [added, setAdded] = useState(false);
   const [showShareMenu, setShowShareMenu] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
@@ -438,14 +426,13 @@ function BasketCardRustic3D({
   const offer = basketOffer(item, selectedVariant);
   const variantData = offer.variant;
   const unitPrice = offer.price;
+  const [qty, setQty] = useOfferQuantity(item.id, variantData?.id, Math.min(100, offer.stock));
   const totalPrice = unitPrice * qty;
   const originalPrice = offer.originalPrice;
   const discount = offer.discountPercent;
   const stockLevel = offer.stock;
   const isLowStock = lowStockBadgeEnabled && stockLevel > 0 && stockLevel <= 5;
   const isOutOfStock = !offer.available;
-  useEffect(() => { setQty(1); }, [item.id, variantData?.id]);
-  useEffect(() => { setQty(q => Math.max(1, Math.min(q, stockLevel, 100))); }, [stockLevel]);
   const imageUrl = resolveImageUrl(item.media?.[0], '/placeholder.png');
 
   const handleAddAction = useCallback(() => {
@@ -473,11 +460,11 @@ function BasketCardRustic3D({
         image: imageUrl,
         stock: stockLevel,
         contents:
-          variantData?.contents?.map((c: any) =>
+          variantData?.contents?.map((c) =>
             typeof c === 'string' ? c : c.content
           ) || [],
         extras:
-          variantData?.extras?.map((e: any) =>
+          variantData?.extras?.map((e) =>
             typeof e === 'string' ? e : e.extra
           ) || [],
         customConfig: {
@@ -560,8 +547,8 @@ function BasketCardRustic3D({
         onMouseLeave={handleMouseLeave}
         style={{
           transform: 'perspective(1200px)',
-          rotateX: rotateX as any,
-          rotateY: rotateY as any,
+          rotateX: rotateX,
+          rotateY: rotateY,
         }}
         className="relative bg-store-surface rounded-[3rem] overflow-hidden border-2 border-[#D9CBB5] shadow-2xl hover:shadow-[0_40px_80px_-15px_rgba(15,92,60,0.25)] transition-all duration-500 flex flex-col justify-between"
       >
@@ -741,7 +728,7 @@ function BasketCardRustic3D({
           {/* CONTENTS — real product cards (paylaşılan helper) */}
           {(() => {
             const compRows = (item.products || []).filter(
-              (comp: any) => !comp.basketVariantId || comp.basketVariantId === variantData?.id
+              (comp) => !comp.basketVariantId || comp.basketVariantId === variantData?.id
             );
             const cards = basketComposition(item, variantData?.id, allProducts);
             if (cards.length === 0) return null;
@@ -1004,7 +991,7 @@ export default function UltimateBasketsPage() {
   const { customize: handleCustomizeBasket, pendingBasketId } = useCustomizeCatalogBasket();
 
   const handleAddToBasket = useCallback(
-    (basketItem: any, cardElement: HTMLElement | null) => {
+    (basketItem: BasketAddItem, cardElement: HTMLElement | null) => {
       if (cardElement) {
         const rect = cardElement.getBoundingClientRect();
         const particleId = Date.now();
@@ -1200,7 +1187,7 @@ export default function UltimateBasketsPage() {
 
       {/* HERO */}
       <motion.section
-        style={{ y: heroY as any }}
+        style={{ y: heroY }}
         className="relative pt-20 pb-24 sm:pt-28 sm:pb-32 px-4 sm:px-6 text-center overflow-hidden bg-gradient-to-b from-[#EFE8DA] via-[#FAF7F2] to-[#FAF7F2] border-b-2 border-[#D4C3A3]"
       >
         {/* Ambient parlaq kürələr */}
@@ -1335,15 +1322,15 @@ export default function UltimateBasketsPage() {
       <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-10 space-y-4">
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4 border-b-2 border-[#D4C3A3] pb-5">
           <div className="flex items-center gap-2 p-2 bg-[#EFE8DA] rounded-3xl border-2 border-[#D4C3A3] shadow-inner overflow-x-auto no-scrollbar">
-            {[
+            {([
               { key: 'all', label: 'Hamısı' },
               { key: 'catalog', label: 'Kataloq' },
               { key: 'custom', label: 'Müştəri Səbətləri' },
-            ].map((tab) => (
+            ] as const).map((tab) => (
               <button
                 key={tab.key}
                 type="button"
-                onClick={() => setActiveTab(tab.key as any)}
+                onClick={() => setActiveTab(tab.key)}
                 className={`px-5 py-3 rounded-2xl text-xs font-black transition-all whitespace-nowrap ${
                   activeTab === tab.key
                     ? 'bg-emerald-900 text-white shadow-lg'
@@ -1368,7 +1355,12 @@ export default function UltimateBasketsPage() {
             </div>
             <select
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as any)}
+              onChange={event => {
+                const value = event.currentTarget.value;
+                if (value === 'popular' || value === 'price_asc' || value === 'price_desc' || value === 'newest') {
+                  setSortBy(value);
+                }
+              }}
               className="px-3 py-2.5 bg-store-surface border-2 border-[#D4C3A3] rounded-2xl text-xs font-black text-slate-800 outline-none cursor-pointer"
             >
               <option value="popular">Populyar</option>

@@ -199,7 +199,7 @@ export type OrderFull = {
   itemCount: number;
   cashAmount: number;
   cardAmount: number;
-  note?: string;
+  note?: string | null;
   address: string | null;
 };
 

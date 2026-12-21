@@ -1,5 +1,6 @@
 'use client';
 
+import { useBrowserSearch } from '@/hooks/useBrowserValue';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { CheckCircle2, ChevronLeft, ChevronRight, Download, Printer, RefreshCw, Save, Wallet } from 'lucide-react';
@@ -21,34 +22,37 @@ function initialForm(saved: DailySummary | null): DailySummary {
   return form;
 }
 function ClosingForm({ data, saving, onSave, onDirty, onReload }: { data: DailySummaryResponse; saving: boolean; onSave: (form: DailySummary) => Promise<unknown>; onDirty: (dirty: boolean) => void; onReload: () => Promise<DailySummaryResponse | undefined> }) {
-  const [form, setForm] = useState(() => initialForm(data.saved));
+  const [draft, setDraft] = useState<DailySummary>();
+  const form = draft ?? initialForm(data.saved);
   const [dirty, setDirty] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState(false);
-  useEffect(() => { if (!dirty) setForm(initialForm(data.saved)); }, [data.saved, dirty]);
   useEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty, onDirty]);
   const diff = form.realSales - data.system.salesReceived;
   const balance = form.realCashEnd + form.realPos + form.realBank;
   const systemBalance = data.system.systemBalances.reduce((sum, item) => sum + item.balance, 0);
   return <form className="ops-daily-form" onSubmit={async event => {
     event.preventDefault(); setNotice(''); setError(false);
-    try { await onSave({ ...form, date: data.date }); setDirty(false); setNotice('Gün sonu qeydi saxlanıldı.'); }
+    try { await onSave({ ...form, date: data.date }); setDraft(undefined); setDirty(false); setNotice('Gün sonu qeydi saxlanıldı.'); }
     catch(cause) { setError(true); setNotice(cause instanceof Error ? cause.message : 'Qeyd saxlanılmadı. Yenidən cəhd edin.'); }
-  }}><div className="ops-reconcile"><div><span>Real satış − jurnalda satış daxilolması</span><strong>{money(diff)}</strong><small>{Math.abs(diff) < 0.01 ? 'Məbləğlər uyğundur' : 'Fərqi yoxlayıb qeyddə izah edin'}</small></div><div><span>Real qalıq − gün sonu sistem qalığı</span><strong>{money(balance - systemBalance)}</strong><small>Nağd + POS + bank qalıqları</small></div></div><fieldset disabled={saving}><legend className="sr-only">Gün sonu faktiki göstəricilər</legend><div className="ops-form-grid">{fields.map(([key, label]) => <label key={key} className="ops-field">{label}{key === 'realCustomers' ? '' : ' · ₼'}<input name={key} type="number" min="0" max={key === 'realCustomers' ? '2147483647' : '9999999999.99'} step={key === 'realCustomers' ? '1' : '0.01'} required value={form[key]} onChange={event => { setForm(previous => ({ ...previous, [key]: event.target.value === '' ? 0 : Number(event.target.value) })); setDirty(true); setNotice(''); }}/></label>)}</div><label className="ops-field">Günün qeydi / fərqlərin səbəbi<textarea name="note" rows={3} maxLength={5000} value={form.note} placeholder="Nə tamamlandı, hansı iş növbəti günə keçdi?" onChange={event => { setForm(previous => ({...previous, note:event.target.value})); setDirty(true); setNotice(''); }}/></label><div className="ops-row-actions"><button type="submit" className="ops-button ops-button-primary" disabled={saving} aria-busy={saving}><Save size={16}/>{saving ? 'Saxlanılır…' : 'Gün sonunu saxla'}</button>{dirty && <span className="ops-view-note">Yadda saxlanmamış dəyişikliklər var</span>}{error && <button type="button" className="ops-button" onClick={async () => {
+  }}><div className="ops-reconcile"><div><span>Real satış − jurnalda satış daxilolması</span><strong>{money(diff)}</strong><small>{Math.abs(diff) < 0.01 ? 'Məbləğlər uyğundur' : 'Fərqi yoxlayıb qeyddə izah edin'}</small></div><div><span>Real qalıq − gün sonu sistem qalığı</span><strong>{money(balance - systemBalance)}</strong><small>Nağd + POS + bank qalıqları</small></div></div><fieldset disabled={saving}><legend className="sr-only">Gün sonu faktiki göstəricilər</legend><div className="ops-form-grid">{fields.map(([key, label]) => <label key={key} className="ops-field">{label}{key === 'realCustomers' ? '' : ' · ₼'}<input name={key} type="number" min="0" max={key === 'realCustomers' ? '2147483647' : '9999999999.99'} step={key === 'realCustomers' ? '1' : '0.01'} required value={form[key]} onChange={event => { setDraft(previous => ({ ...(previous ?? form), [key]: event.target.value === '' ? 0 : Number(event.target.value) })); setDirty(true); setNotice(''); }}/></label>)}</div><label className="ops-field">Günün qeydi / fərqlərin səbəbi<textarea name="note" rows={3} maxLength={5000} value={form.note} placeholder="Nə tamamlandı, hansı iş növbəti günə keçdi?" onChange={event => { setDraft(previous => ({...(previous ?? form), note:event.target.value})); setDirty(true); setNotice(''); }}/></label><div className="ops-row-actions"><button type="submit" className="ops-button ops-button-primary" disabled={saving} aria-busy={saving}><Save size={16}/>{saving ? 'Saxlanılır…' : 'Gün sonunu saxla'}</button>{dirty && <span className="ops-view-note">Yadda saxlanmamış dəyişikliklər var</span>}{error && <button type="button" className="ops-button" onClick={async () => {
       if (!window.confirm('Serverdəki qeydi açıb bu formadakı dəyişiklikləri silmək istəyirsiniz?')) return;
       const latest = await onReload();
       if (!latest) return;
-      setForm(initialForm(latest.saved)); setDirty(false); setError(false); setNotice('');
+      setDraft(undefined); setDirty(false); setError(false); setNotice('');
     }}>Serverdəki qeydi aç</button>}</div></fieldset><p role={error ? 'alert' : 'status'} className={`ops-notice ${error ? 'is-error' : ''}`}>{notice}</p></form>;
 }
 export default function DailyReport() {
-  const [date, setDate] = useState(bakuToday);
+  const searchValue = useBrowserSearch();
+  const linkedDate = new URLSearchParams(searchValue).get('date');
+  const [today] = useState(bakuToday);
+  const [dateOverride, setDate] = useState<string>();
+  const date = dateOverride ?? (linkedDate && isBusinessDate(linkedDate) ? linkedDate : today);
   const [tab, setTab] = useState<'closing' | 'orders' | 'products'>('closing');
   const [dirty, setDirty] = useState(false);
   const [search, setSearch] = useState('');
   const report = useDailySummary(date);
   const data = report.data;
-  useEffect(() => { const value = new URLSearchParams(window.location.search).get('date'); if(value && isBusinessDate(value)) setDate(value); }, []);
   useEffect(() => {
     if (!dirty) return;
     const protect = (event: BeforeUnloadEvent) => { event.preventDefault(); };

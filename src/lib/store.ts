@@ -315,7 +315,7 @@ export type AppState = {
   // ─── Cart ───────────────────────────────────────────────────────────
   cartItemCount: () => number;
   cartLineCount: () => number;
-  addToCart: (pid: ID, vid?: ID, qty?: number) => number;
+  addToCart: (pid: ID, vid?: ID, qty?: number, snapshot?: Product) => number;
   removeFromCart: (pid: ID, vid?: ID) => void;
   updateCartItemQty: (pid: ID, vid: ID | undefined, qty: number) => void;
   removeCartItem: (pid: ID, vid: ID | undefined) => void;
@@ -1019,10 +1019,11 @@ export const useApp = create<AppState>()(
           get().cart.reduce((sum, item) => sum + (item.qty || 0), 0),
         cartLineCount: () => get().cart.length,
 
-        addToCart: (pid, vid, qty = 1) => {
+        addToCart: (pid, vid, qty = 1, snapshot) => {
           let added = 0;
           set(state => {
-            const product = state.products.find(p => p.id === pid);
+            const cached = state.products.find(p => p.id === pid);
+            const product = cached ?? (snapshot?.id === pid ? snapshot : undefined);
             if (!product || !Number.isSafeInteger(qty) || qty < 1) return state;
             const offer = productOffer(product, vid);
             if (!offer.available || !offer.variant) return state;
@@ -1031,7 +1032,7 @@ export const useApp = create<AppState>()(
             if (!existing && state.cart.length >= 50) return state;
             added = Math.min(qty, remainingPackQuantity(offer.stock, existing?.qty ?? 0));
             if (!added) return state;
-            return { cart: existing ? state.cart.map(c => c === existing ? { ...c, qty: c.qty + added } : c)
+            return { products: cached ? state.products : [...state.products, product], cart: existing ? state.cart.map(c => c === existing ? { ...c, qty: c.qty + added } : c)
               : [...state.cart, { productId: pid, variantId, qty: added }] };
           });
           return added;

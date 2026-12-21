@@ -14,7 +14,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 // ═══════════════════════════════════════════════════════════════════
 const PLACEHOLDER = '/placeholder.jpg';
 
-function resolveImageUrl(media: any, fallback = PLACEHOLDER): string {
+function resolveImageUrl(media: unknown, fallback = PLACEHOLDER): string {
   if (!media) return fallback;
   if (typeof media === 'string') {
     const t = media.trim();
@@ -28,9 +28,9 @@ function resolveImageUrl(media: any, fallback = PLACEHOLDER): string {
   }
   if (typeof media === 'object' && media !== null) {
     const c =
-      (typeof media.url === 'string' && media.url) ||
-      (typeof media.src === 'string' && media.src) ||
-      (typeof media.href === 'string' && media.href);
+      ('url' in media && typeof media.url === 'string' && media.url) ||
+      ('src' in media && typeof media.src === 'string' && media.src) ||
+      ('href' in media && typeof media.href === 'string' && media.href);
     if (c) {
       const t = c.trim();
       if (t && t !== 'null' && t !== 'undefined') return t;
@@ -155,30 +155,40 @@ function makeCartItemId(basketId: string, variantId: string): string {
   return `${basketId}__${variantId || 'default'}`;
 }
 
-function sanitizeItem(raw: any): BasketCartItem | null {
-  if (!raw || typeof raw !== 'object') return null;
+function sanitizeItem(value: unknown): BasketCartItem | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Record<string, unknown>;
   if (!raw.basketId || !raw.variantId) return null;
   if (!Number.isFinite(Number(raw.price)) || Number(raw.price) < 0) return null;
   const stock = Number(raw.stock);
   const quantity = Number(raw.quantity ?? 1);
   if (!Number.isFinite(stock) || stock < 0 || !Number.isInteger(quantity) || quantity < 1) return null;
 
+  const readText = (entry: unknown, field: string) => {
+    if (typeof entry === 'string') return entry;
+    if (!entry || typeof entry !== 'object') return '';
+    const text = (entry as Record<string, unknown>)[field];
+    return typeof text === 'string' ? text : '';
+  };
+
   const contents: string[] = Array.isArray(raw.contents)
     ? raw.contents
-        .map((c: any) => (typeof c === 'string' ? c : c?.content || ''))
+        .map(entry => readText(entry, 'content'))
         .filter((s: string) => s && s.trim().length > 0)
     : [];
 
   const extras: string[] = Array.isArray(raw.extras)
     ? raw.extras
-        .map((e: any) => (typeof e === 'string' ? e : e?.extra || ''))
+        .map(entry => readText(entry, 'extra'))
         .filter((s: string) => s && s.trim().length > 0)
     : [];
 
   return {
     basketId: String(raw.basketId),
     variantId: String(raw.variantId),
-    cartItemId: raw.cartItemId || makeCartItemId(raw.basketId, raw.variantId),
+    cartItemId: typeof raw.cartItemId === 'string' && raw.cartItemId
+      ? raw.cartItemId
+      : makeCartItemId(String(raw.basketId), String(raw.variantId)),
     basketName: String(raw.basketName || 'Kənd Səbəti'),
     variantName: String(raw.variantName || 'Standard'),
     description: typeof raw.description === 'string' ? raw.description : undefined,
@@ -200,7 +210,7 @@ function sanitizeItem(raw: any): BasketCartItem | null {
     contentCount: contents.length,
     customConfig:
       raw.customConfig && typeof raw.customConfig === 'object'
-        ? raw.customConfig
+        ? raw.customConfig as BasketCustomConfig
         : undefined,
     addedAt: typeof raw.addedAt === 'number' ? raw.addedAt : Date.now(),
   };
@@ -219,10 +229,6 @@ export const useBasketStore = create<BasketStore>()(
 // addItem içində DÜZƏLİŞ
 
 addItem: (rawItem) => {
-  // 🔥 KRİTİK: basketId UUID olmalıdır (custom olsa da)
-  // Custom ID-ləri izləyirik ki, sonradan orders API-də null göndərək
-  const isCustom = String(rawItem.basketId).startsWith('custom-');
-
   const sanitized = sanitizeItem({
     ...rawItem,
     quantity: rawItem.quantity ?? 1,
@@ -440,22 +446,19 @@ addItem: (rawItem) => {
 
       // 🔄 MIGRATION: köhnə data düzəlt
       version: 2,
-      migrate: (persistedState: any, version: number) => {
-        if (!persistedState) return persistedState;
-
-        // v1 → v2: image obyektlərini string-ə çevir, tərkib sayını hesabla
-        if (version < 2 && Array.isArray(persistedState.items)) {
-          const sanitizedItems = persistedState.items
-            .map(sanitizeItem)
-            .filter((x: BasketCartItem | null): x is BasketCartItem => x !== null);
-
-          return {
-            ...persistedState,
-            items: sanitizedItems,
-          };
+      migrate: persistedState => {
+        if (!persistedState || typeof persistedState !== 'object') {
+          return { items: [], builderDraft: null };
         }
-
-        return persistedState;
+        const { items, builderDraft } = persistedState as Partial<
+          Pick<BasketStore, 'items' | 'builderDraft'>
+        >;
+        return {
+          items: Array.isArray(items)
+            ? items.map(sanitizeItem).filter(item => item !== null)
+            : [],
+          builderDraft: builderDraft ?? null,
+        };
       },
 
       // 🔄 Rehydrate olduqdan sonra hər şeyi təmizlə

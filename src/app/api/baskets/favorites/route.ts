@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
     })
 
     return NextResponse.json({ 
-      favorites: favorites.map((f: any) => f.basket) 
+      favorites: favorites.map(f => f.basket)
     })
   } catch (error) {
     if (error instanceof AuthError) {

@@ -10,7 +10,7 @@ import { categories } from '@/lib/db/schema';
 import { eq, desc, like, or, and, isNull } from 'drizzle-orm';
 import { generateCategorySlug } from '@/lib/category-helpers';
 import { logger } from '@/lib/logger';
-import type { CategoryCreateInput } from '@/types/category';
+
 import { z } from 'zod';
 import { requireCsrf } from '@/lib/csrf';
  

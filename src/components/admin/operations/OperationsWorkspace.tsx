@@ -1,5 +1,6 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useBrowserSearch } from '@/hooks/useBrowserValue';
+import { useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, ArrowUpRight, CheckCircle2, Clock3, ListChecks, PackageCheck, ShoppingBag, Wallet } from 'lucide-react';
 import { useOperations } from '@/hooks/useOperations';
@@ -20,15 +21,21 @@ function WorkQueue({ data }: { data: OperationsReport }) {
   return <section className="ops-panel ops-work-panel"><header><div><span className="ops-kicker">TARİXDƏN ASILI OLMAYAN CANLI NÖVBƏ</span><h2>İndi görüləcək işlər</h2></div><span className="ops-count">{data.workload.open} açıq</span></header><ChecklistRow label="Təsdiq gözləyən sifarişlər" count={pending} href="/admin/orders?status=PENDING"/><ChecklistRow label="60 dəqiqədir yenilənməyənlər" count={data.workload.stale} href="/admin/orders?attention=stale"/><ChecklistRow label="Kuryer təyinatı gözləyənlər" count={data.workload.unassigned} href="/admin/orders?attention=unassigned"/><ChecklistRow label="Təhvil verilib, ödənişi açıqdır" count={data.workload.unpaidDelivered} href="/admin/orders?status=DELIVERED&paymentStatus=UNPAID"/><div className="ops-work-note"><ListChecks size={16}/><p>Sayğaclar bütün açıq işləri əhatə edir. Sifariş tamamlandıqda növbə avtomatik yenilənir.</p></div></section>;
 }
 export default function OperationsWorkspace({ mode = 'dashboard', children }: { mode?: 'dashboard' | 'analytics'; children?: React.ReactNode }) {
-  const today = bakuToday();
-  const [range, setRange] = useState({ from: mode === 'dashboard' ? today : shiftDate(today, -6), to: today });
+  const [today] = useState(bakuToday);
+  const [rangeOverride, setRange] = useState<{ from: string; to: string }>();
   const [live, setLive] = useState(true);
-  const [rangeError, setRangeError] = useState('');
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const from = params.get('from'), to = params.get('to');
-    if (from && to) { try { operationRange(from, to); setRange({ from, to }); } catch { setRangeError('Keçiddəki tarix aralığı düzgün deyil.'); } }
-  }, []);
+  const [rangeError, setRangeError] = useState<string>();
+  const params = new URLSearchParams(useBrowserSearch());
+  const from = params.get('from');
+  const to = params.get('to');
+  let linkedRange: { from: string; to: string } | undefined;
+  let linkError = '';
+  if (from && to) {
+    try { operationRange(from, to); linkedRange = { from, to }; }
+    catch { linkError = 'Keçiddəki tarix aralığı düzgün deyil.'; }
+  }
+  const range = rangeOverride ?? linkedRange ?? { from: mode === 'dashboard' ? today : shiftDate(today, -6), to: today };
+  const displayedRangeError = rangeError ?? linkError;
   const changeRange = (from: string, to: string) => {
     try { operationRange(from, to); setRange({ from, to }); setRangeError(''); window.history.replaceState(null, '', `${window.location.pathname}?${new URLSearchParams({ from, to })}`); }
     catch(error) { setRangeError(error instanceof Error ? error.message : 'Tarix düzgün deyil'); }
@@ -39,7 +46,7 @@ export default function OperationsWorkspace({ mode = 'dashboard', children }: { 
   const exportReport = () => { if (data) exportOperations(range.from, range.to, [['Dövr', 'Göstərici', 'Dəyər'], ...Object.entries(data.summary).map(([key,value]) => [`${range.from} — ${range.to}`, key, value]), [], ['Tarix', 'Təhvil gəliri', 'Təhvil sayı'], ...data.daily.map(row => [row.date, row.revenue, row.orders])]); };
   return <div className="ops-workspace admin-page-enter"><OperationsNav {...range}/><header className="ops-hero"><div><span className="ops-kicker">YAYLAQ / {mode === 'dashboard' ? 'ƏMƏLİYYAT MƏRKƏZİ' : 'BİZNES STATİSTİKASI'}</span><h1>{mode === 'dashboard' ? <>İşin gedişi,<br/><em>bir baxışda.</em></> : <>Rəqəmlərlə görün.<br/><em>Daha dəqiq idarə edin.</em></>}</h1><p>Sifarişdən təhvilə — satışın, komandanın iş növbəsinin və pulun gedişini izləyin.</p></div><div className="ops-hero-aside"><span className="ops-date-stamp">{new Date(`${range.to}T12:00:00+04:00`).toLocaleDateString('az-AZ', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Baku' })}<small>BAKI VAXTI · UTC+4</small></span><ReportStatus fetching={query.isFetching} error={query.isError} measuredAt={data?.measuredAt}/><label className="ops-live-check"><input type="checkbox" checked={live} onChange={event => setLive(event.target.checked)}/>60 saniyədə avtomatik yenilə</label></div></header>
     <OperationsRange {...range} onChange={changeRange} busy={query.isFetching} onRefresh={() => void query.refetch()} onExport={data ? exportReport : undefined}/>
-    {rangeError && <p role="alert" className="ops-alert">{rangeError}</p>}
+    {displayedRangeError && <p role="alert" className="ops-alert">{displayedRangeError}</p>}
     {query.isError && <div role="alert" className="ops-alert">{query.error instanceof Error ? query.error.message : 'Hesabat yüklənmədi.'} {data && 'Aşağıda əvvəlki ölçmə göstərilir.'}<button type="button" onClick={() => void query.refetch()}>Yenidən cəhd et</button></div>}
     {!data ? <div className="ops-loading" role="status">{query.isError ? 'Hesabat əlçatan deyil.' : 'İş göstəriciləri hazırlanır…'}</div> : <>
     <section className="ops-metrics" aria-label="Dövrün göstəriciləri"><Metric label="Təhvil gəliri" value={money(data.summary.revenue)} hint="Yekun sifariş məbləği" change={data.changes.revenue} previous={money(data.previous.revenue)} accent/><Metric label="Daxil olan sifarişlər" value={data.summary.orders} hint={`${data.summary.customers} unikal müştəri`} change={data.changes.orders} previous={String(data.previous.orders)}/><Metric label="Tamamlanma" value={`${data.summary.completion}%`} hint={`${data.summary.delivered} / ${data.summary.orders} sifariş təhvil verilib`}/><Metric label="Əməliyyat mənfəəti" value={money(data.summary.profit)} hint="Təhvil gəliri − maya dəyəri − xərclər"/></section>

@@ -14,16 +14,16 @@ function loader(overrides = {}) {
     if (!existsSync(path) && existsSync(path + '.ts')) path += '.ts';
     if (statSync(path).isDirectory()) path = join(path, 'index.ts');
     if (modules.has(path)) return modules.get(path).exports;
-    const module = { exports: {} };
-    modules.set(path, module);
+    const loadedModule = { exports: {} };
+    modules.set(path, loadedModule);
     const source = ts.transpileModule(readFileSync(path, 'utf8'), {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true },
     }).outputText;
     const localRequire = spec => Object.hasOwn(overrides, spec) ? overrides[spec]
       : spec.startsWith('@/') ? load('src/' + spec.slice(2))
       : spec.startsWith('.') ? load(join(dirname(path), spec)) : require(spec);
-    runInThisContext('(function(require, module, exports) {' + source + '\n})', { filename: path })(localRequire, module, module.exports);
-    return module.exports;
+    runInThisContext('(function(require, module, exports) {' + source + '\n})', { filename: path })(localRequire, loadedModule, loadedModule.exports);
+    return loadedModule.exports;
   }
   return load;
 }

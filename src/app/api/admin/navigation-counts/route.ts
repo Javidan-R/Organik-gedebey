@@ -1,7 +1,7 @@
 // src/app/api/admin/navigation-counts/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { orders, products, productVariants, users } from '@/lib/db/schema';
+import { orders, productVariants, users } from '@/lib/db/schema';
 import { eq, and, sql } from 'drizzle-orm';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { logger } from '@/lib/logger';

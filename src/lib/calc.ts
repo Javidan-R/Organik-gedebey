@@ -107,7 +107,7 @@ export function abcSplit(items: { id: string; name: string; revenue: number }[])
 // ============================================================
 // 3. YAŞ VƏ TƏZƏLİK HESABLAMA
 // ============================================================
-export function ageInDays(from: Date | string, to: Date | string = new Date()): number {
+export function ageInDays(from: Date | string | null | undefined, to: Date | string = new Date()): number {
   if (!from) return 0;
   const f = new Date(from).getTime();
   const t = new Date(to).getTime();

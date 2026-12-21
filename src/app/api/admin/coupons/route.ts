@@ -5,10 +5,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth, AuthError } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { coupons } from '@/lib/db/schema'
-import { eq, desc, and, like, sql } from 'drizzle-orm'
+import { eq, desc, and, like, sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import { logger } from '@/lib/logger'
-import { parsePaginationParams } from '@/lib/validation';
+
 
 const createCouponSchema = z.object({
   code: z.string()
@@ -95,7 +95,7 @@ export async function GET(request: NextRequest) {
     const status = searchParams.get('status') // 'active', 'expired', 'all'
     const search = searchParams.get('search')
 
-    const conditions: any[] = []
+    const conditions: SQL[] = []
     
     if (status === 'active') {
       conditions.push(eq(coupons.isActive, true))

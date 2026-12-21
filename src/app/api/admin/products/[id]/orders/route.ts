@@ -2,10 +2,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth, AuthError } from '@/lib/auth'
 import { db } from '@/lib/db'
-import { orderItems, orders } from '@/lib/db/schema'
+import { orderItems, orders, productVariants } from '@/lib/db/schema'
 import { eq, desc, and, sql, gte, lte } from 'drizzle-orm'
 import { logger } from '@/lib/logger';
-import { parsePaginationParams } from '@/lib/validation';
+
 
 export async function GET(
   request: NextRequest,
@@ -26,7 +26,9 @@ export async function GET(
     const conditions = [eq(orderItems.productId, id)]
 
     if (status) {
-      conditions.push(eq(orders.status, status as any))
+      const value = orders.status.enumValues.find(option => option === status);
+      if (!value) return NextResponse.json({ error: 'Filtr dəyəri düzgün deyil' }, { status: 400 });
+      conditions.push(eq(orders.status, value));
     }
 
     if (dateFrom) {
@@ -42,55 +44,33 @@ export async function GET(
     const whereClause = and(...conditions)
     const offset = (page - 1) * limit
 
-    const orderRelations = await db.query.orderItems.findMany({
-      where: whereClause,
-      with: {
-        order: {
-          with: {
-            user: {
-              columns: {
-                id: true,
-                firstName: true,
-                lastName: true,
-                email: true,
-              },
-            },
-          },
-        },
-        variant: {
-          columns: {
-            id: true,
-            name: true,
-            sku: true,
-          },
-        },
-      },
-      orderBy: [desc(orders.createdAt)],
-      limit,
-      offset,
-    })
-
-    // ✅ say sorğusu – `totalResult` massiv şəklində gəlir, birinci elementi götürürük
-    const totalResult = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(orderItems)
-      .where(whereClause)
-
-    const count = Number(totalResult[0]?.count ?? 0)
-
-    const formattedRelations = orderRelations.map((item: any) => ({
-      productId: id,
-      orderId: item.orderId,
-      orderNumber: item.order?.orderNumber,
-      orderDate: item.order?.createdAt,
-      quantity: item.quantity,
-      priceAtPurchase: item.price,
-      variantId: item.variantId,
-      variantName: item.variant?.name,
-      customerName: item.order?.customerName,
-      customerEmail: item.order?.customerEmail,
-      orderStatus: item.order?.status,
-    }))
+    const [formattedRelations, [totalResult]] = await Promise.all([
+      db.select({
+        productId: orderItems.productId,
+        orderId: orderItems.orderId,
+        orderNumber: orders.orderNumber,
+        orderDate: orders.createdAt,
+        quantity: orderItems.qty,
+        priceAtPurchase: orderItems.priceAtOrder,
+        variantId: orderItems.variantId,
+        variantName: productVariants.name,
+        customerName: orders.customerName,
+        customerEmail: orders.customerEmail,
+        orderStatus: orders.status,
+      })
+        .from(orderItems)
+        .innerJoin(orders, eq(orderItems.orderId, orders.id))
+        .leftJoin(productVariants, eq(orderItems.variantId, productVariants.id))
+        .where(whereClause)
+        .orderBy(desc(orders.createdAt), desc(orderItems.id))
+        .limit(limit)
+        .offset(offset),
+      db.select({ count: sql<number>`count(*)` })
+        .from(orderItems)
+        .innerJoin(orders, eq(orderItems.orderId, orders.id))
+        .where(whereClause),
+    ]);
+    const count = Number(totalResult?.count ?? 0);
 
     return NextResponse.json({
       relations: formattedRelations,

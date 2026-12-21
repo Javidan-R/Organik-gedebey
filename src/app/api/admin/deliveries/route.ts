@@ -4,11 +4,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth, AuthError } from '@/lib/auth'
 import { db } from '@/lib/db'
-import { deliveries, orders, users, deliveryTracking } from '@/lib/db/schema'
-import { eq, desc, and, like, gte, lte, sql } from 'drizzle-orm'
+import { deliveries, deliveryTracking } from '@/lib/db/schema'
+import { eq, desc, and, gte, lte, sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import { logger } from '@/lib/logger';
-import { parsePaginationParams } from '@/lib/validation';
+
 
 const updateDeliverySchema = z.object({
   courierId: z.string().uuid().optional(),
@@ -30,10 +30,12 @@ export async function GET(request: NextRequest) {
     const dateFrom = searchParams.get('dateFrom')
     const dateTo = searchParams.get('dateTo')
 
-    const conditions: any[] = []
+    const conditions: SQL[] = []
     
     if (status) {
-      conditions.push(eq(deliveries.status, status as any))
+      const value = deliveries.status.enumValues.find(option => option === status);
+      if (!value) return NextResponse.json({ error: 'Filtr dəyəri düzgün deyil' }, { status: 400 });
+      conditions.push(eq(deliveries.status, value));
     }
     
     if (courierId) {
@@ -52,7 +54,7 @@ export async function GET(request: NextRequest) {
 
     const offset = (page - 1) * limit
 
-    const deliveriesData = await (db.query as any).deliveries.findMany({
+    const deliveriesData = await db.query.deliveries.findMany({
       where: conditions.length > 0 ? and(...conditions) : undefined,
       with: {
         order: {

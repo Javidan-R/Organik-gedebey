@@ -219,8 +219,8 @@ export default function AdminBaskets() {
         // Modalı bağla və siyahını yenilə
         setEditingBasket(null);
         refetch();
-      } catch (error: any) {
-        toast.error(error.message || 'Xəta baş verdi');
+      } catch (error) {
+        toast.error(error instanceof Error && error.message ? error.message : 'Xəta baş verdi');
         throw error; // Modalın bağlanmaması üçün
       }
     },
@@ -232,8 +232,8 @@ export default function AdminBaskets() {
       try {
         await archiveBasketMutation.mutateAsync(id);
         toast.success('Səbət arxivləşdirildi');
-      } catch (error: any) {
-        toast.error(error.message || 'Arxivləşdirmə alınmadı');
+      } catch (error) {
+        toast.error(error instanceof Error && error.message ? error.message : 'Arxivləşdirmə alınmadı');
       }
     },
     [archiveBasketMutation]
@@ -244,8 +244,8 @@ export default function AdminBaskets() {
       try {
         await unarchiveBasketMutation.mutateAsync(id);
         toast.success('Səbət arxivdən çıxarıldı');
-      } catch (error: any) {
-        toast.error(error.message || 'Arxivdən çıxarma alınmadı');
+      } catch (error) {
+        toast.error(error instanceof Error && error.message ? error.message : 'Arxivdən çıxarma alınmadı');
       }
     },
     [unarchiveBasketMutation]
@@ -262,8 +262,8 @@ export default function AdminBaskets() {
       try {
         await deleteBasketMutation.mutateAsync(id);
         toast.success('Səbət silindi');
-      } catch (error: any) {
-        toast.error(error.message || 'Silinmə alınmadı');
+      } catch (error) {
+        toast.error(error instanceof Error && error.message ? error.message : 'Silinmə alınmadı');
       }
     },
     [deleteBasketMutation]
@@ -294,6 +294,7 @@ export default function AdminBaskets() {
               <Button
                 onClick={() =>
                   setEditingBasket({
+                    id: '', createdAt: '', updatedAt: '',
                     name: '',
                     slug: '',
                     type: 'custom',
@@ -302,7 +303,7 @@ export default function AdminBaskets() {
                     archived: false,
                     stock: 0,
                     discount: 0,
-                  } as any)
+                    })
                 }
               >
                 <Plus className="w-4 h-4 mr-2" /> Yeni Səbət
@@ -344,7 +345,7 @@ export default function AdminBaskets() {
                 name="type"
                 value={filters.type}
                 onChange={(v) =>
-                  setFilters((prev) => ({ ...prev, type: v as any }))
+                  setFilters((prev) => ({ ...prev, type: v }))
                 }
                 options={[
                   { value: '', label: 'Bütün növlər' },
@@ -408,12 +409,10 @@ export default function AdminBaskets() {
                       </label>
                       <select
                         value={filters.stockFilter}
-                        onChange={(e) =>
-                          setFilters((prev) => ({
-                            ...prev,
-                            stockFilter: e.target.value as any,
-                          }))
-                        }
+                        onChange={event => {
+                          const value = event.currentTarget.value;
+                          if (value === 'all' || value === 'in_stock' || value === 'low_stock' || value === 'out_of_stock') setFilters(previous => ({ ...previous, stockFilter: value }));
+                        }}
                         className="w-full rounded-ui-sm border border-ui-line bg-ui-surface p-2.5 text-sm shadow-ui focus:border-emerald-500 focus:outline-none"
                       >
                         <option value="all">Hamısı</option>
@@ -448,12 +447,10 @@ export default function AdminBaskets() {
                       </label>
                       <select
                         value={filters.sortKey}
-                        onChange={(e) =>
-                          setFilters((prev) => ({
-                            ...prev,
-                            sortKey: e.target.value as any,
-                          }))
-                        }
+                        onChange={event => {
+                          const value = event.currentTarget.value;
+                          if (value === 'newest' || value === 'price_asc' || value === 'price_desc' || value === 'name') setFilters(previous => ({ ...previous, sortKey: value }));
+                        }}
                         className="w-full rounded-ui-sm border border-ui-line bg-ui-surface p-2.5 text-sm shadow-ui focus:border-emerald-500 focus:outline-none"
                       >
                         <option value="newest">Ən yeni</option>
@@ -538,7 +535,7 @@ export default function AdminBaskets() {
               Məlumat yüklənərkən xəta baş verdi
             </h3>
             <p className="mt-1 text-sm text-red-600">
-              {(queryError as any)?.message ||
+              {(queryError instanceof Error ? queryError.message : undefined) ||
                 'Server cavab vermir. Yenidən cəhd edin.'}
             </p>
             <Button
@@ -562,6 +559,7 @@ export default function AdminBaskets() {
               variant="primary"
               onClick={() =>
                 setEditingBasket({
+                  id: '', createdAt: '', updatedAt: '',
                   name: '',
                   slug: '',
                   type: 'custom',
@@ -570,7 +568,7 @@ export default function AdminBaskets() {
                   archived: false,
                   stock: 0,
                   discount: 0,
-                } as any)
+                  })
               }
               className="mt-6"
             >

@@ -3,15 +3,18 @@
 
 import { useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { ShoppingBag, Star, TrendingUp, Award, Sparkles } from 'lucide-react';
+import { ShoppingBag, TrendingUp, Award, Sparkles } from 'lucide-react';
 import { formatCurrency } from '@/utils/product';
 import type { Basket, FormVariant } from '@/types/basket';
+import type { Product } from '@/types/products';
+import type { SelectedProductItem } from './BasketEditModal';
+import StorefrontImage from '@/components/StorefrontImage';
 
 interface BasketPreviewProps {
   basket: Partial<Basket>;
   variants: FormVariant[];
-  selectedProducts: any[];
-  products: any[];
+  selectedProducts: Pick<SelectedProductItem, 'productId' | 'productVariantId' | 'quantity'>[];
+  products: Product[];
 }
 
 export default function BasketPreview({
@@ -50,8 +53,8 @@ export default function BasketPreview({
       const product = products.find((p) => p.id === sp.productId);
       if (!product) { complete = false; continue; }
       const variant = sp.productVariantId
-        ? product.variants?.find((v: any) => v.id === sp.productVariantId)
-        : product.variants?.find((v: any) => v.isDefault) ?? product.variants?.[0];
+        ? product.variants?.find(v => v.id === sp.productVariantId)
+        : product.variants?.find(v => v.isDefault) ?? product.variants?.[0];
       if (!variant) { complete = false; continue; }
       const rawCost = variant.costPrice ?? product.costPrice;
       if (rawCost == null || !Number.isFinite(Number(rawCost))) {
@@ -80,12 +83,14 @@ export default function BasketPreview({
         className="bg-ui-surface rounded-ui overflow-hidden shadow-ui-raised border border-ui-line"
       >
         {/* Image Placeholder */}
-        <div className="aspect-video bg-gradient-to-br from-emerald-100 to-green-100 flex items-center justify-center">
+        <div className="relative aspect-video bg-gradient-to-br from-emerald-100 to-green-100 flex items-center justify-center">
           {basket.media?.[0]?.url ? (
-            <img
+            <StorefrontImage
               src={basket.media[0].url}
               alt=""
-              className="w-full h-full object-cover"
+              fill
+              sizes="(max-width: 768px) 100vw, 400px"
+              className="object-cover"
             />
           ) : (
             <ShoppingBag className="w-16 h-16 text-emerald-300" />

@@ -45,8 +45,8 @@ type FilterMode = 'all' | 'low' | 'critical';
 export default function InventoryPage() {
   const productsQuery = useProducts();
   const categoriesQuery = useAdminCategories();
-  const products = productsQuery.data ?? [];
-  const categories = categoriesQuery.data ?? [];
+  const products = useMemo(() => productsQuery.data ?? [], [productsQuery.data]);
+  const categories = useMemo(() => categoriesQuery.data ?? [], [categoriesQuery.data]);
   const adjustment = useAdjustStock();
   const adjusting = useRef(new Set<string>());
 
@@ -66,7 +66,7 @@ export default function InventoryPage() {
   // -----------------------------
   const rows: InventoryRow[] = useMemo(() => {
     return products.map((p) => {
-      const totalStock = productTotalStock(p as any);
+      const totalStock = productTotalStock(p);
       const minStock = p.minStock ?? 5;
       const lowBy = totalStock < minStock ? minStock - totalStock : 0;
       let status: InventoryStatus = 'ok';
@@ -150,7 +150,7 @@ export default function InventoryPage() {
 
   const currentStock = useMemo(() => {
     if (!simProduct) return 0;
-    if (!simVariant) return productTotalStock(simProduct as any);
+    if (!simVariant) return productTotalStock(simProduct);
     return simVariant.stock ?? 0;
   }, [simProduct, simVariant]);
 
@@ -200,8 +200,8 @@ export default function InventoryPage() {
         `${simProduct.name} (${simVariant.name}) üçün stok ${simDelta > 0 ? '+' : ''}${simDelta} dəyişdi. Yeni stok: ${data.newStock}.`,
       );
       setSimDelta(0);
-    } catch (err: any) {
-      setSimError(err.message);
+    } catch (err) {
+      setSimError(err instanceof Error ? err.message : "Əməliyyat uğursuz oldu");
     } finally {
       setApplying(false);
     }
@@ -410,12 +410,12 @@ export default function InventoryPage() {
                             <span className="truncate text-xs font-semibold text-slate-800 md:text-sm">
                               {row.product.name}
                             </span>
-                            {(row.product as any).organic && (
+                            {(row.product.isOrganic || row.product.organic) && (
                               <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
                                 🌿 Orqanik
                               </span>
                             )}
-                            {(row.product as any).seasonal && (
+                            {row.product.seasonal && (
                               <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
                                 ☀️ Mövsümi
                               </span>

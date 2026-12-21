@@ -68,6 +68,11 @@ const getInitialData = unstable_cache(
   { revalidate: 15, tags: ['home-catalog', 'catalog', 'categories'] },
 );
 
+async function loadHomeCatalog() {
+  const data = await getInitialData().catch(() => undefined);
+  return { data, referenceTime: Date.now() };
+}
+
 async function HomeCatalog({ settings }: { settings: HomeSettings }) {
   const frame = (children: React.ReactNode) => (
     <div className="restored-home">
@@ -75,10 +80,10 @@ async function HomeCatalog({ settings }: { settings: HomeSettings }) {
       <div className="home-page-content">{children}</div>
     </div>
   );
-  const initialData = await getInitialData().catch(() => undefined);
+  const { data: initialData, referenceTime } = await loadHomeCatalog();
   return frame(
     <HomePageClient initialData={initialData ?? { products: [], categories: [] }} settings={settings}
-      initialLoadFailed={!initialData} referenceTime={Date.now()} />
+      initialLoadFailed={!initialData} referenceTime={referenceTime} />
   );
 }
 

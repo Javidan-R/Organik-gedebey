@@ -128,7 +128,7 @@ export async function GET(
         { status: error.status }
       );
     }
-    logger.error(`[Basket ${(await params).id} GET]`, error as any);
+    logger.error(`[Basket ${(await params).id} GET]`, error);
     return NextResponse.json(
       { error: 'Server xətası baş verdi' },
       { status: 500 }
@@ -326,7 +326,7 @@ export async function PATCH(
         { status: 400 }
       );
     }
-    logger.error(`[Basket ${(await params).id} PATCH]`, error as any);
+    logger.error(`[Basket ${(await params).id} PATCH]`, error);
     return NextResponse.json(
       { error: 'Server xətası baş verdi' },
       { status: 500 }
@@ -380,7 +380,7 @@ export async function DELETE(
         { status: error.status }
       );
     }
-    logger.error(`[Basket ${(await params).id} DELETE]`, error as any);
+    logger.error(`[Basket ${(await params).id} DELETE]`, error);
     return NextResponse.json(
       { error: 'Server xətası baş verdi' },
       { status: 500 }

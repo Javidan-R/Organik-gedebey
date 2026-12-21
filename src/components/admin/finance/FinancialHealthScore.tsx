@@ -2,7 +2,7 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { Activity, TrendingUp, TrendingDown } from 'lucide-react';
+import { Activity } from 'lucide-react';
 
 interface FinancialHealthScoreProps {
   score: number;

@@ -19,6 +19,8 @@ import Link from "next/link";
 import { useState, useEffect, useRef, useCallback, type RefObject } from "react";
 import { useAdminAuth } from "@/hooks/useAdminAuth";
 import { motion, AnimatePresence, useScroll, useSpring } from "framer-motion";
+import { useLocalStorage } from '@/hooks/useLocalStorage';
+import type { Notification } from '@/types/notification';
 import { NotificationProvider, useNotifications } from "@/contexts/NotificationContext";
 import { useNavigationCounts } from "@/hooks/useNavigationCounts";
 import type { NavigationCounts } from "@/hooks/useNavigationCounts";
@@ -193,7 +195,7 @@ function NotificationsPanel({ onClose }: { onClose: () => void }) {
     return map[type] || "text-slate-400 bg-slate-50 border-slate-100";
   }, []);
 
-  const getNotificationLink = useCallback((notification: any) => {
+  const getNotificationLink = useCallback((notification: Notification) => {
     const { refType, refId } = notification;
     if (refType === "ORDER" && refId) return `/admin/orders/${refId}`;
     if (refType === "PRODUCT" && refId) return `/admin/products/${refId}`;
@@ -203,7 +205,7 @@ function NotificationsPanel({ onClose }: { onClose: () => void }) {
     return null;
   }, []);
 
-  const handleNotificationClick = useCallback(async (notification: any) => {
+  const handleNotificationClick = useCallback(async (notification: Notification) => {
     try {
       if (!notification.isRead) await markAsRead(notification.id);
       const link = getNotificationLink(notification);
@@ -547,7 +549,7 @@ function Sidebar({
       await logout();
     } catch (err) {
       console.error("Logout error:", err);
-      window.location.href = "/admin/login";
+      window.location.replace("/admin/login");
     } finally {
       setLoggingOut(false);
       setShowLogoutConfirm(false);
@@ -833,31 +835,18 @@ function LoadingScreen() {
 // Qorunan Panel Layout (Yalnız daxil olmuş adminlər üçün)
 // ============================================================
 function ProtectedAdminLayout({ children }: { children: React.ReactNode }) {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  const [openSidebarPath, setOpenSidebarPath] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useLocalStorage("admin_sidebar_collapsed", false);
   const [searchOpen, setSearchOpen] = useState(false);
   const mainRef = useRef<HTMLElement | null>(null);
   const { user, loading, error, status, refetch, logout } = useAdminAuth();
   const router = useRouter();
   const pathname = usePathname();
 
-  useEffect(() => {
-    setSidebarOpen(false);
-  }, [pathname]);
+  if (openSidebarPath !== null && openSidebarPath !== pathname) setOpenSidebarPath(null);
+  const sidebarOpen = openSidebarPath !== null && openSidebarPath === pathname;
+  const toggleCollapse = useCallback(() => setCollapsed(value => !value), [setCollapsed]);
 
-  useEffect(() => {
-    try {
-      if (localStorage.getItem("admin_sidebar_collapsed") === "true") setCollapsed(true);
-    } catch { /* Storage may be unavailable in private browsing. */ }
-  }, []);
-
-  const toggleCollapse = useCallback(() => {
-    setCollapsed((c) => {
-      const next = !c;
-      try { localStorage.setItem("admin_sidebar_collapsed", String(next)); } catch { /* The toggle still works for this visit. */ }
-      return next;
-    });
-  }, []);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -911,10 +900,10 @@ function ProtectedAdminLayout({ children }: { children: React.ReactNode }) {
   return (
     <NotificationProvider key={user.id} userId={user.id}>
       <div className="admin-root flex h-screen bg-ui-tint text-ui-ink overflow-hidden antialiased">
-        <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} collapsed={collapsed} toggleCollapse={toggleCollapse} />
+        <Sidebar open={sidebarOpen} onClose={() => setOpenSidebarPath(null)} collapsed={collapsed} toggleCollapse={toggleCollapse} />
 
         <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
-          <TopHeader onMenuClick={() => setSidebarOpen(true)} onSearchTrigger={() => setSearchOpen(true)} />
+          <TopHeader onMenuClick={() => setOpenSidebarPath(pathname)} onSearchTrigger={() => setSearchOpen(true)} />
 
           <main ref={mainRef} className="flex-1 overflow-y-auto bg-ui-tint pb-20 lg:pb-0">
             <PageContent as="div" layout="workspace" className="min-h-full">

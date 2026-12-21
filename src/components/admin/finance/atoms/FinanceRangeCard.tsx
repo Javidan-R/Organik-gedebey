@@ -1,5 +1,5 @@
 import React from 'react';
-import { CalendarDays, TrendingUp, DollarSign } from 'lucide-react';
+
 
 interface FinanceRangeCardProps {
   title: string;

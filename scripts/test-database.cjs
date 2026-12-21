@@ -11,13 +11,13 @@ function loadModule(spec, mocks = {}, globals = {}, cache = new Map()) {
   let file = spec.startsWith('@/') ? path.resolve('src', spec.slice(2)) : spec;
   if (!file.endsWith('.ts')) file += '.ts';
   if (cache.has(file)) return cache.get(file).exports;
-  const module = { exports: {} }; cache.set(file, module);
+  const loadedModule = { exports: {} }; cache.set(file, loadedModule);
   const source = ts.transpileModule(fs.readFileSync(file, 'utf8'), { fileName: file,
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true },
   }).outputText;
   const local = name => loadModule(name.startsWith('.') ? path.resolve(path.dirname(file), name) : name, mocks, globals, cache);
-  vm.runInNewContext(`(function(require,module,exports){${source}\n})`, { process, console, URL, Date, performance, Map, Set, ...globals }, { filename: file })(local, module, module.exports);
-  return module.exports;
+  vm.runInNewContext(`(function(require,module,exports){${source}\n})`, { process, console, URL, Date, performance, Map, Set, ...globals }, { filename: file })(local, loadedModule, loadedModule.exports);
+  return loadedModule.exports;
 }
 const load = (spec, mocks, globals) => loadModule(spec, mocks, globals);
 

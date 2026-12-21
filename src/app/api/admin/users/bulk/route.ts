@@ -23,11 +23,10 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const validatedData = bulkActionSchema.parse(body)
 
-    let result
     let message
 
     // Use transaction for atomic operations
-    result = await db.transaction(async (tx) => {
+    const result = await db.transaction(async (tx) => {
       let updatedUsers
       
       switch (validatedData.action) {

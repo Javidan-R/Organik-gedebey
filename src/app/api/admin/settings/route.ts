@@ -3,7 +3,7 @@ import { revalidateTag } from 'next/cache';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { settings } from '@/lib/db/schema';
-import { eq, sql, notLike } from 'drizzle-orm';
+import { sql, notLike } from 'drizzle-orm';
 import { CUSTOMER_SETTINGS_PREFIX } from '@/lib/account/contracts';
 import { z } from 'zod';
 import { requireCsrf } from '@/lib/csrf';
@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
     await requireAuth(request, ['ADMIN', 'MANAGER', 'SUPERADMIN']);
 
     const allSettings = await db.select().from(settings).where(notLike(settings.key, CUSTOMER_SETTINGS_PREFIX + '%'));
-    const settingsObj = allSettings.reduce((acc: Record<string, any>, setting: any) => {
+    const settingsObj = allSettings.reduce((acc: Record<string, unknown>, setting) => {
       acc[setting.key] = setting.value;
       return acc;
     }, {});

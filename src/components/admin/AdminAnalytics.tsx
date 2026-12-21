@@ -1,13 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import Link from 'next/link';
+
 import OperationsWorkspace from './operations/OperationsWorkspace';
-import { Activity, ArrowUpRight, CheckCircle2, Download, Eye, Package, RefreshCw, ShoppingBag, Users, Wallet } from 'lucide-react';
-import { adminFetch } from '@/lib/fetch-admin';
-import { ANALYTICS_PERIODS, analyticsMoney, type AnalyticsPeriod, type DashboardAnalytics } from '@/lib/analytics/contracts';
+import { Activity, CheckCircle2, Eye, RefreshCw } from 'lucide-react';
+
+
 import { useStorefrontActivity } from '@/components/activity/StorefrontActivity';
-import { ORDER_LABELS } from '@/lib/commerce/rules';
+
 import './analytics.css';
 
 function LiveActivityPanel() {

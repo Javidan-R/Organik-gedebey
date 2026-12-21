@@ -24,6 +24,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=dependencies /app/node_modules/@next/env ./node_modules/@next/env
+COPY --from=dependencies /app/node_modules/bcryptjs ./node_modules/bcryptjs
 COPY --from=dependencies /app/node_modules/postgres ./node_modules/postgres
 COPY --from=build /app/public ./public
 COPY --from=build /app/scripts ./scripts

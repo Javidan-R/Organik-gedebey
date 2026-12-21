@@ -19,7 +19,7 @@ import { requireCsrf } from '@/lib/csrf';
 import { checkRateLimitByTier, getRateLimitTier, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
 import { logAudit } from '@/lib/audit';
 import { sanitizeString, sanitizeUrl, containsSqlInjection, containsXss } from '@/lib/validation/inputSanitizer';
-import { parsePaginationParams } from '@/lib/validation';
+
 import { productUpdateError } from '@/lib/commerce/product-validation';
 
 // ─── Coercion helpers ─────────────────────────────────────────
@@ -255,7 +255,7 @@ const createProductSchema = z.object({
   return validData;
 }).refine((data) => {
   // Business validation: Ensure at least one default variant
-  const defaultCount = data.variants.filter((v: any) => v.isDefault).length;
+  const defaultCount = data.variants.filter((v) => v.isDefault).length;
   if (defaultCount !== 1) {
     return false;
   }
@@ -412,7 +412,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error: 'Validasiya xətası',
-          details: parsed.error.issues.map((i: any) => ({
+          details: parsed.error.issues.map((i) => ({
             path: i.path.join('.'),
             message: i.message,
           })),

@@ -44,12 +44,12 @@ export default function AdminProducts() {
   // ── Data ──────────────────────────────────────────────────────
   const productsQuery = useProductsAPI();
   const categoriesQuery = useCategoriesAPI();
-  const archiveMutation = useArchiveProduct();
-  const unarchiveMutation = useUnarchiveProduct();
-  const deleteMutation = useDeleteProduct();
+  const { mutateAsync: archiveProduct } = useArchiveProduct();
+  const { mutateAsync: unarchiveProduct } = useUnarchiveProduct();
+  const { mutateAsync: deleteProduct } = useDeleteProduct();
   // Server data is authoritative; persisted browser data must not hide updates or deletions.
   const products = productsQuery.data ?? [];
-  const categories = categoriesQuery.data ?? [];
+  const categories = useMemo(() => categoriesQuery.data ?? [], [categoriesQuery.data]);
 
   const filteredProducts = useProductFilters(products, filters);
 
@@ -77,14 +77,14 @@ export default function AdminProducts() {
   // NOTE: Delete confirmation is now handled INSIDE ProductCard.
   // The page just passes the raw deleteProduct function.
   const handleArchiveProduct = useCallback(async (id: ID) => {
-    try { await archiveMutation.mutateAsync(id); }
+    try { await archiveProduct(id); }
     catch (error) { toast.error(error instanceof Error ? error.message : 'Məhsul arxivləşdirilmədi'); }
-  }, [archiveMutation.mutateAsync]);
+  }, [archiveProduct]);
   const handleUnarchiveProduct = useCallback(async (id: ID) => {
-    try { await unarchiveMutation.mutateAsync(id); }
+    try { await unarchiveProduct(id); }
     catch (error) { toast.error(error instanceof Error ? error.message : 'Məhsul bərpa edilmədi'); }
-  }, [unarchiveMutation.mutateAsync]);
-  const handleDeleteProduct = useCallback((id: ID) => deleteMutation.mutateAsync(id), [deleteMutation.mutateAsync]);
+  }, [unarchiveProduct]);
+  const handleDeleteProduct = useCallback((id: ID) => deleteProduct(id), [deleteProduct]);
 
   const handleCreateNew = useCallback(() => setEditor({ mode: 'create' }), []);
   const handleEdit = useCallback((product: Product | null) => {
@@ -144,10 +144,7 @@ export default function AdminProducts() {
             <Select
               label="Kateqoriya" name="categoryFilter"
               value={filters.categoryId}
-              onChange={(valOrEvent: any) => {
-                const val = typeof valOrEvent === 'string' ? valOrEvent : valOrEvent?.target?.value ?? '';
-                handleFilterChange('categoryId', val as ID | '');
-              }}
+              onChange={value => handleFilterChange('categoryId', value)}
               options={[
                 { value: '', label: 'Bütün kateqoriyalar' },
                 ...categories.map(c => ({ value: c.id, label: c.name })),

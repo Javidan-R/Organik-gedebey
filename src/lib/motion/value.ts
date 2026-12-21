@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any, react-hooks/refs -- animasiya engine-i: dinamik dəyərlər + lazy-init ref pattern (framer-motion ilə eyni) */
+/* eslint-disable @typescript-eslint/no-explicit-any -- animasiya engine-i: dinamik dəyərlər + lazy-init ref pattern (framer-motion ilə eyni) */
 // src/lib/motion/value.ts
 // MotionValue + rAF animasiya engine. framer-motion-un əsas_pipe-ı:
 // hər animasiya olunabilən prop öz MotionValue-suna malikdir, engine

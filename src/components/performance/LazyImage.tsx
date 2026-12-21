@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+
 import { useIntersectionObserver } from '@/hooks/useIntersectionObserver';
 import { OptimizedImage } from '@/utils/image-optimization';
 

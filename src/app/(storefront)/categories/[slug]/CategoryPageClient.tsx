@@ -6,15 +6,22 @@ import { notFound } from 'next/navigation'
 import { RusticProductCard } from '@/components/ui/organisms/RusticProductCard'
 import { motion, AnimatePresence, useScroll, useMotionValueEvent } from '@/lib/motion'
 import {
-  Search, Leaf, Package, XCircle, Sparkles, Loader2, ArrowRight,
-  ShieldCheck, Zap, Filter, CheckCircle2, ChevronDown, SlidersHorizontal,
-  Star, TrendingUp, Calendar, Percent, Grid3X3, List, X, Minus, Plus,
-  Eye, Heart, ShoppingBag, ArrowUp, Layers
+  Search,
+  Package,
+  Sparkles,
+  ShieldCheck,
+  Filter,
+  ChevronDown,
+  SlidersHorizontal,
+  Grid3X3,
+  List,
+  X,
+  ArrowUp,
 } from 'lucide-react'
 import { useMemo, useState, useCallback } from 'react'
 import Image from '@/components/StorefrontImage'
 import { categoryPhoto } from '@/lib/storefront/category-photo';
-import Link from 'next/link'
+
 import { useQuery } from '@tanstack/react-query'
 import { requestJson, RequestError } from '@/lib/api/client'
 import { collectCatalogPages, storefrontProductsPageSize } from '@/lib/data/catalog-client'
@@ -277,7 +284,10 @@ export default function CategoryPageClient({ slug }: { slug: string }) {
               <div className="relative">
                 <select
                   value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as any)}
+                  onChange={event => {
+                    const value = event.currentTarget.value;
+                    if (value === 'recent' || value === 'price_asc' || value === 'price_desc' || value === 'rating' || value === 'discount') setSortBy(value);
+                  }}
                   className="appearance-none bg-emerald-50 border border-emerald-100 rounded-xl px-4 py-2.5 pr-8 text-sm font-medium text-emerald-800 cursor-pointer focus:ring-2 focus:ring-emerald-300"
                 >
                   <option value="recent">Ən yeni</option>
@@ -386,10 +396,10 @@ export default function CategoryPageClient({ slug }: { slug: string }) {
               <div className="mb-4">
                 <p className="text-sm font-bold text-slate-700 mb-2">Minimum reytinq</p>
                 <div className="flex gap-2">
-                  {[0, 3, 4].map((r) => (
+                  {([0, 3, 4] as const).map((r) => (
                     <button
                       key={r}
-                      onClick={() => setMinRating(r as any)}
+                      onClick={() => setMinRating(r)}
                       className={`px-3 py-1.5 rounded-full text-xs font-bold transition ${minRating === r ? 'bg-store-brand text-store-on-brand' : 'bg-store-tint text-store-ink'}`}
                     >
                       {r === 0 ? 'Hamısı' : `${r}+ ★`}

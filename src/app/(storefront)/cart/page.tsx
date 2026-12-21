@@ -1,5 +1,6 @@
 // src/app/(storefront)/cart/page.tsx
 'use client';
+import { showCartAddition } from '@/lib/commerce/cart-feedback';
 import { BasketCampaign } from '@/components/ui/organisms/BasketCampaign';
 import { browserUuid } from '@/lib/browser-uuid';
 import { OrderWhatsAppButton } from '@/components/account/OrderWhatsAppButton';
@@ -13,13 +14,34 @@ import toast from 'react-hot-toast';
 import Link from 'next/link';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import {
-  Trash2, Minus, Plus, ShoppingCart, Shield, ArrowLeft, CreditCard,
-  MessageCircle, Percent, Gift, Truck, Heart, Zap, Award,
-  ChevronRight, CheckCircle, MapPin, Clock, Sparkles, Box, ChevronDown,
-  ChevronUp, Flame, Package, Crown, Wand2, TrendingUp, Timer,
-  Star, Users, Lock, ArrowRight, BadgeCheck, Rocket, Coffee,
-  Sun, Moon, PartyPopper, ThumbsUp, Eye, CircleDollarSign,
-  Leaf, Sparkle, CheckCheck, Wallet, Landmark, Banknote, ShoppingBag,
+  Trash2,
+  Minus,
+  Plus,
+  ShoppingCart,
+  Shield,
+  ArrowLeft,
+  CreditCard,
+  MessageCircle,
+  Gift,
+  Truck,
+  Heart,
+  Award,
+  ChevronRight,
+  CheckCircle,
+  Sparkles,
+  Box,
+  ChevronDown,
+  ChevronUp,
+  Flame,
+  Package,
+  Wand2,
+  Lock,
+  BadgeCheck,
+  PartyPopper,
+  CircleDollarSign,
+  Landmark,
+  Banknote,
+  ShoppingBag,
 } from 'lucide-react';
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import dynamic from 'next/dynamic';
@@ -30,7 +52,7 @@ import { Button } from '@/components/atoms/button';
 import { useCartAvailability } from '@/hooks/useCartAvailability';
 import { productOffer } from '@/lib/commerce/product-offer';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useBasketStore } from '@/stores/basketStore';
+import { useBasketStore, type BasketCustomConfig } from '@/stores/basketStore';
 import Image from '@/components/StorefrontImage';
 import { resolveImageUrl } from '@/utils/product';
 
@@ -544,7 +566,20 @@ const BasketItemCard = ({
   onIncrease,
   onRemove,
 }: {
-  item: any;
+  item: {
+    type: 'basket' | 'product';
+    name: string;
+    image: string;
+    variant?: string;
+    qty: number;
+    price: number;
+    originalPrice?: number;
+    stock: number;
+    contents?: string[];
+    extras?: string[];
+    contentCount?: number;
+    customConfig?: BasketCustomConfig;
+  };
   onDecrease: () => void;
   onIncrease: () => void;
   onRemove: () => void;
@@ -594,7 +629,7 @@ const BasketItemCard = ({
 
             {item.type === 'basket' && (
               <div className="flex items-center flex-wrap gap-1.5 mt-1.5">
-                {item.contentCount > 0 && (
+                {(item.contentCount ?? 0) > 0 && (
                   <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-800 text-[9px] sm:text-[10px] font-black px-2 py-0.5 rounded-full border border-store-line">
                     <Box className="w-2.5 h-2.5" />
                     {item.contentCount} məhsul
@@ -647,8 +682,8 @@ const BasketItemCard = ({
             <span className="flex items-center gap-1.5">
               <Box className="w-3.5 h-3.5" />
               Səbətin tərkibi
-              {hasContents && ` (${item.contents.length} məhsul)`}
-              {hasExtras && ` + ${item.extras.length} hədiyyə`}
+              {hasContents && ` (${item.contents?.length ?? 0} məhsul)`}
+              {hasExtras && ` + ${item.extras?.length ?? 0} hədiyyə`}
             </span>
             {expanded ? (
               <ChevronUp className="w-4 h-4" />
@@ -672,15 +707,13 @@ const BasketItemCard = ({
                         <Package className="w-3 h-3" /> Məhsullar
                       </p>
                       <div className="flex flex-wrap gap-1.5">
-                        {item.contents.map((content: any, i: number) => (
+                        {item.contents?.map((content, i) => (
                           <span
                             key={i}
                             className="text-[10px] sm:text-xs bg-store-surface text-amber-700 px-2 py-1 rounded-md border border-amber-200/50 font-semibold"
                           >
                             ✓{' '}
-                            {typeof content === 'string'
-                              ? content
-                              : content.content || 'Məhsul'}
+                            {content}
                           </span>
                         ))}
                       </div>
@@ -693,15 +726,13 @@ const BasketItemCard = ({
                         <Gift className="w-3 h-3" /> Hədiyyələr
                       </p>
                       <div className="flex flex-wrap gap-1.5">
-                        {item.extras.map((extra: any, i: number) => (
+                        {item.extras?.map((extra, i) => (
                           <span
                             key={i}
                             className="text-[10px] sm:text-xs bg-purple-50 text-purple-700 px-2 py-1 rounded-md border border-purple-200 font-semibold"
                           >
                             🎁{' '}
-                            {typeof extra === 'string'
-                              ? extra
-                              : extra.extra || 'Hədiyyə'}
+                            {extra}
                           </span>
                         ))}
                       </div>
@@ -730,9 +761,10 @@ export default function CartPage() {
   const productPriceNow = useApp(state => state.productPriceNow);
   const clearCart = useApp(state => state.clearCart);
   const addToCart = useApp(state => state.addToCart);
+  const notifyOnAdd = useApp(state => state.storefrontConfig.showAddToCartNotification !== false);
   const minOrderCfg = useApp(state => state.storefrontConfig.minimumOrderAmount);
   const freeShipThreshold = useApp(state => state.storefrontConfig.freeShippingThreshold);
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, user, hasHydrated: sessionReady } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
   const pathname = usePathname();
@@ -802,21 +834,23 @@ export default function CartPage() {
     return saved;
   }, [cart, products, productPriceNow, basketItems]);
 
+  const wantsCheckout = hasHydrated && sessionReady && searchParams.get('openCheckout') === '1';
+  const [checkoutLinkHandled, setCheckoutLinkHandled] = useState(false);
+  if (checkoutLinkHandled !== wantsCheckout) {
+    setCheckoutLinkHandled(wantsCheckout);
+    if (wantsCheckout && isAuthenticated) setShowCheckoutModal(true);
+  }
+
   useEffect(() => {
-    const openCheckout = searchParams.get('openCheckout');
-    if (openCheckout !== '1') return;
+    if (!wantsCheckout) return;
+    if (!isAuthenticated) {
+      router.replace(`/signup?callbackUrl=${encodeURIComponent('/cart?openCheckout=1')}`);
+      return;
+    }
     const newParams = new URLSearchParams(searchParams.toString());
     newParams.delete('openCheckout');
-    const cleanUrl = newParams.toString() ? `${pathname}?${newParams}` : pathname;
-    router.replace(cleanUrl, { scroll: false });
-    if (isAuthenticated) {
-      setShowCheckoutModal(true);
-    } else {
-      router.push(
-        `/signup?callbackUrl=${encodeURIComponent('/cart?openCheckout=1')}`
-      );
-    }
-  }, [searchParams, isAuthenticated, pathname, router]);
+    router.replace(newParams.size ? `${pathname}?${newParams}` : pathname, { scroll: false });
+  }, [wantsCheckout, searchParams, isAuthenticated, pathname, router]);
 
   const productCartItems = useMemo(() => {
     if (!hasHydrated || !products.length) return [];
@@ -827,8 +861,8 @@ export default function CartPage() {
           p ? productOffer(p, c.variantId && c.variantId !== 'default' ? c.variantId : undefined).variant : undefined;
         if (!p || !v) return {
           id: `${c.productId}_${c.variantId || 'default'}`, type: 'product' as const,
-          name: p?.name ?? 'Məhsul artıq satışda deyil', qty: c.qty, price: 0, originalPrice: 0,
-          variant: 'Satışda deyil', image: '/placeholder.jpg', stock: 0,
+          name: p?.name ?? (availability.isPending ? 'Məhsul yüklənir…' : 'Məhsul artıq satışda deyil'), qty: c.qty, price: 0, originalPrice: 0,
+          variant: availability.isPending ? undefined : 'Satışda deyil', image: '/placeholder.jpg', stock: 0,
           productId: c.productId, variantId: c.variantId ?? 'default',
         };
         const price = productPriceNow(p, v);
@@ -852,7 +886,7 @@ export default function CartPage() {
         };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
-  }, [hasHydrated, cart, products, productPriceNow]);
+  }, [hasHydrated, cart, products, productPriceNow, availability.isPending]);
 
   const basketCartItems = useMemo(
     () =>
@@ -954,10 +988,10 @@ export default function CartPage() {
       const p = products.find((x) => x.id === productId);
       if (!p) return;
       const offer = productOffer(p);
-      if (!offer.available || !addToCart(productId, offer.variant?.id, 1)) return;
-      toast.success(`${p.name} səbətə əlavə edildi!`, { icon: '✨' });
+      const added = offer.available ? addToCart(productId, offer.variant?.id, 1, p) : 0;
+      showCartAddition(p.name, offer.variant?.name, added, 1, notifyOnAdd);
     },
-    [products, addToCart]
+    [products, addToCart, notifyOnAdd]
   );
 
   const handlePlaceOrder = useCallback(
@@ -1079,12 +1113,6 @@ export default function CartPage() {
   if (!cart.length && !basketItems.length) {
     return (
       <div className="min-h-screen bg-store-canvas">
-        {(availability.isError || unavailable || availability.isFetching) && (
-        <div role="status" className="mx-auto max-w-7xl px-4 pt-4 text-sm text-amber-800">
-          {availability.isFetching ? 'Qiymət və stok yoxlanılır…' : availability.isError ? 'Cari qiymətlər yoxlanılmadı.' : 'Bəzi seçimlər satışda deyil və ya miqdar stokdan artıqdır. Seçimləri düzəldin.'}
-          {availability.isError && <button type="button" onClick={() => availability.refetch()} className="ml-2 underline">Yenidən yoxla</button>}
-        </div>
-      )}
         <div className="max-w-2xl mx-auto px-4 py-20">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -1187,6 +1215,22 @@ export default function CartPage() {
 
       {/* CONTENT */}
       <div className="max-w-7xl mx-auto px-4 py-6 space-y-4">
+        {(availability.isError || unavailable || availability.isFetching) && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-ui border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <span>{availability.isFetching ? 'Qiymət və stok yoxlanılır…' : availability.isError
+              ? 'Cari qiymət və stoku yoxlamaq mümkün olmadı.'
+              : 'Bəzi seçimlər stokda deyil və ya miqdarı qalıqdan çoxdur. Səbətdəki miqdarı dəyişin və ya həmin seçimi çıxarın.'}</span>
+            {availability.isError && (
+              <button type="button" onClick={() => void availability.refetch()} className="font-semibold underline">Yenidən yoxla</button>
+            )}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-ui border border-ui-line bg-ui-surface px-4 py-3">
+          <p className="text-sm font-semibold text-ui-ink">{allItems.length} seçim · {itemCount} ədəd</p>
+          <Link href="/products" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-store-brand">
+            Alış-verişə davam et <ChevronRight className="h-4 w-4" aria-hidden />
+          </Link>
+        </div>
         <UrgencyBanner />
         {minOrderAmount > 0 && (
           <MinimumOrderNotice subtotal={total} amount={minOrderAmount} message={minOrderCfg?.message} />

@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useHydrated } from '@/hooks/useHydrated';
+import { useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, Check, Clock, Eye, EyeOff, KeyRound, Mail, ShieldCheck } from 'lucide-react';
@@ -14,8 +15,7 @@ import { useAuthCooldown } from '@/hooks/useAuthCooldown';
 export function RecoveryForm({ mode }: { mode: 'forgot' | 'reset' }) {
   const params = useSearchParams();
   const { remaining, startCooldown } = useAuthCooldown();
-  const [ready, setReady] = useState(false);
-  useEffect(() => setReady(true), []);
+  const ready = useHydrated();
   const reset = mode === 'reset';
   const token = params.get('token');
   const admin = params.get('context') === 'admin';

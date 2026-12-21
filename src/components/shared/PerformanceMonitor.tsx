@@ -14,11 +14,11 @@ export function PerformanceMonitor() {
 
   useEffect(() => {
     if (process.env.NODE_ENV === 'development') {
-      setWebVitals(getWebVitals());
       
       // Toggle with Ctrl+Shift+P
       const handleKeyPress = (e: KeyboardEvent) => {
         if (e.ctrlKey && e.shiftKey && e.key === 'P') {
+          setWebVitals(getWebVitals());
           setIsVisible((prev) => !prev);
         }
       };

@@ -15,7 +15,7 @@ import dynamic from 'next/dynamic';
 import { matchesRegion, productRegions, regionById, type ProductRegionSetting } from '@/lib/commerce/regions';
 import { useSearchParams } from 'next/navigation';
 import { applyCatalogFilters, filterCatalog, catalogFiltersFromUrl } from '@/lib/commerce/catalog-filters';
-import { isDiscountActive as discountActive } from '@/lib/calc';
+import { finalPrice, isDiscountActive as discountActive } from '@/lib/calc';
 import { useCountdownTimer } from '@/hooks/useCountdownTimer';
 import {
   useMemo,
@@ -41,14 +41,10 @@ import {
   Truck,
   Flame,
   ShieldCheck,
-  CheckCircle2,
   Clock,
   LayoutGrid,
   Rows3,
-  SlidersHorizontal,
-  ChevronDown,
   ArrowUpDown,
-  ShoppingBag,
 } from "lucide-react";
 import { useProgressiveStorefrontCatalog } from '@/hooks/useStorefrontCatalog';
 import { useApp, type Category } from "@/lib/store";
@@ -124,6 +120,8 @@ interface InitialData {
   categories: CategoryItem[];
   pagination?: { page: number; hasMore: boolean };
 }
+
+const emptyCatalog: InitialData = { products: [], categories: [] };
 
 // ─── Marketinq & Sosial Təsir Komponentləri ─────────────────────────
 
@@ -333,23 +331,21 @@ const DEFAULT_FILTERS: FilterState = {
 export function ProductsPageClient({
   initialData: serverData,
   regionSettings,
+  referenceTime,
 }: {
   initialData?: InitialData;
   regionSettings?: ProductRegionSetting[];
+  referenceTime: number;
 }) {
-  const { data: initialData, isError: catalogError, isFetching: catalogFetching, refetch: refetchCatalog } = useProgressiveStorefrontCatalog<InitialData>(serverData ?? { products: [], categories: [] });
+  const { data: initialData, isError: catalogError, isFetching: catalogFetching, refetch: refetchCatalog } = useProgressiveStorefrontCatalog<InitialData>(serverData ?? emptyCatalog);
   const catalogIncomplete = !initialData || Boolean(initialData.pagination?.hasMore) || (!serverData && !initialData.products.length && (catalogFetching || catalogError));
   const catalogLoading = catalogIncomplete && !catalogError;
-  const productPriceNow = useApp(state => state.productPriceNow);
-  const isDiscountActive = useApp(state => state.isDiscountActive);
   const addToCart = useApp(state => state.addToCart);
   const cartSubtotal = useApp(state => state.cartTotal());
   const basketSubtotal = useBasketStore(state => state.items.reduce((sum, item) => sum + item.price * item.quantity, 0));
   const hydrated = useHydrated();
   const currentCartTotal = hydrated ? cartSubtotal + basketSubtotal : 0;
   const storefrontConfig = useApp(state => state.storefrontConfig);
-  const setProducts = useApp(state => state.upsertProducts);
-  const setCategories = useApp(state => state.setCategories);
 
   const currency = storefrontConfig?.currency || "AZN";
   const [isPending, startTransition] = useTransition();
@@ -378,29 +374,28 @@ export function ProductsPageClient({
   const defaultLayout = storefrontConfig?.productViewMode ?? storefrontConfig?.productCardConfig?.layout;
   const viewMode = viewOverride ?? (defaultLayout === "list" ? "list" : "grid");
   const filterDrawer = useRef<HTMLDialogElement>(null);
-  const [quickSortOpen, setQuickSortOpen] = useState(false);
 
   const deferredSearch = useDeferredValue(filters.searchTerm);
   const deferredFilters = useDeferredValue(filters);
 
-  // Məhsulları dərhal kanonik formatda normallaşdırırıq
-  const normalizedProducts = useMemo<FormattedProduct[]>(() => {
-    if (!initialData?.products) return [];
-    return initialData.products.map(normalizeStock);
-  }, [initialData?.products]);
+  const sourceProducts = initialData?.products ?? emptyCatalog.products;
+  const normalizedProducts = useMemo<FormattedProduct[]>(
+    () => sourceProducts.map(normalizeStock),
+    [sourceProducts],
+  );
 
-  const categoriesList = useMemo<CategoryItem[]>(() => {
-    return initialData?.categories ?? [];
-  }, [initialData?.categories]);
+  const categoriesList = initialData?.categories ?? emptyCatalog.categories;
 
   // Store hydration — imza dedupe ilə (useCatalogStoreSync)
-  useCatalogStoreSync('products', normalizedProducts as unknown as Product[], { categories: categoriesList as unknown as Category[] });
+  useCatalogStoreSync('products', normalizedProducts as unknown as Product[], { categories: categoriesList as unknown as Category[], mode: 'upsert' });
 
   // "Kənddən yeni gələnlər" — Instagram story zolağı
   const [storySession, setStorySession] = useState<{ items: Product[]; index: number } | null>(null);
-  const freshStories = useMemo<FreshStoryItem[]>(() => {
-    const arrivals = selectFreshArrivals(normalizedProducts, Date.now()).slice(0, 10);
-    return arrivals.map(p => ({
+  const arrivals = useMemo(
+    () => selectFreshArrivals(normalizedProducts, referenceTime).slice(0, 10),
+    [normalizedProducts, referenceTime],
+  );
+  const freshStories = useMemo<FreshStoryItem[]>(() => arrivals.map(p => ({
       id: p.id,
       productName: p.name,
       farmName: p.originRegion || 'Yaylaq',
@@ -410,11 +405,8 @@ export function ProductsPageClient({
       isNew: p.isNewArrival,
       isBestSeller: p.isFeatured,
       description: p.shortDescription || p.description,
-    }));
-  }, [normalizedProducts]);
-  const freshStoryProducts = useMemo<Product[]>(() =>
-    selectFreshArrivals(normalizedProducts, Date.now()).slice(0, 10) as unknown as Product[],
-  [normalizedProducts]);
+    })), [arrivals]);
+  const freshStoryProducts = arrivals as unknown as Product[];
 
   // Dəqiq Filtrasiya və Sıralama
   const filteredProducts = useMemo<FormattedProduct[]>(() => {
@@ -425,15 +417,16 @@ export function ProductsPageClient({
   const stats = useMemo(() => {
     const total = filteredProducts.length;
     const organicCount = filteredProducts.filter((p) => p.isOrganic).length;
-    const discountedCount = filteredProducts.filter((p) => isDiscountActive(p as any)).length;
+    const at = new Date(referenceTime);
+    const discountedCount = filteredProducts.filter(product => discountActive(product, at)).length;
 
     let avgSaving = 0;
     let savingItems = 0;
 
     for (const p of filteredProducts) {
       const base = getProductBasePrice(p);
-      if (base > 0 && isDiscountActive(p as any)) {
-        const now = productPriceNow(p as any);
+      if (base > 0 && discountActive(p, at)) {
+        const now = finalPrice(base, p.discountType, p.discountValue);
         if (now < base) {
           avgSaving += base - now;
           savingItems++;
@@ -447,7 +440,7 @@ export function ProductsPageClient({
       discountedCount,
       avgSaving: savingItems > 0 ? avgSaving / savingItems : 0,
     };
-  }, [filteredProducts, isDiscountActive, productPriceNow]);
+  }, [filteredProducts, referenceTime]);
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
@@ -828,7 +821,11 @@ export function ProductsPageClient({
                   <label className="mb-1.5 block text-xs font-black uppercase text-slate-600">Sıralama Qaydası</label>
                   <select
                     value={filters.sortKey}
-                    onChange={(e) => handleFilterChange({ ...filters, sortKey: e.target.value as any })}
+                    onChange={event => {
+                      const sort = event.currentTarget.value;
+                      const { sortKey } = catalogFiltersFromUrl(new URLSearchParams({ sort }));
+                      handleFilterChange({ ...filters, sortKey });
+                    }}
                     className="w-full rounded-ui border border-ui-line bg-ui-surface p-3 text-xs font-bold text-ui-ink focus:outline-none"
                   >
                     <option value="newest">Ən Yenilər</option>

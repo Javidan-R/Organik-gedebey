@@ -17,7 +17,7 @@ describe('Commerce calculations', () => {
     expect(calculateDeliveryFee(0)).toBe(0);
   });
   it('handles missing and future batch dates', () => {
-    expect(ageInDays(null as any)).toBe(0);
+    expect(ageInDays(null)).toBe(0);
     expect(ageInDays('2027-01-01', '2026-11-06')).toBe(0);
     expect(ageInDays('2026-11-05', '2026-11-06')).toBe(1);
   });

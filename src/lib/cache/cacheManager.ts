@@ -1,3 +1,4 @@
+import type { Redis } from '@upstash/redis';
 // src/lib/cache/cacheManager.ts
 // Advanced caching layer with Redis fallback and cache invalidation
 
@@ -186,8 +187,7 @@ class InMemoryCacheStore implements CacheStore {
 // ============================================================================
 
 class RedisCacheStore implements CacheStore {
-  private client: any;
-  private connected: boolean = false;
+  private client: Redis | null = null;
   private stats: CacheStats = {
     hits: 0,
     misses: 0,
@@ -213,14 +213,13 @@ class RedisCacheStore implements CacheStore {
           token: env.UPSTASH_REDIS_REST_TOKEN || '',
         });
 
-        this.connected = true;
         logger.info('Upstash Redis cache connected');
       }
       // Standard Redis removed due to dependency issues
       // Use Upstash Redis or in-memory fallback
     } catch (error) {
       logger.warn('Redis cache failed to connect, falling back to in-memory', { error });
-      this.connected = false;
+      this.client = null;
     }
   }
 
@@ -230,17 +229,17 @@ class RedisCacheStore implements CacheStore {
   }
 
   async get<T>(key: string): Promise<T | null> {
-    if (!this.connected) return null;
+    if (!this.client) return null;
 
     try {
-      const data = await this.client.get(key);
+      const data = await this.client.get<CacheEntry<T> | string>(key);
       if (!data) {
         this.stats.misses++;
         this.updateHitRate();
         return null;
       }
 
-      const entry = JSON.parse(data as string) as CacheEntry<T>;
+      const entry = typeof data === 'string' ? JSON.parse(data) as CacheEntry<T> : data;
       
       // Check if expired
       if (entry.expiresAt < Date.now()) {
@@ -262,7 +261,7 @@ class RedisCacheStore implements CacheStore {
   }
 
   async set<T>(key: string, value: T, ttl: number): Promise<void> {
-    if (!this.connected) return;
+    if (!this.client) return;
 
     try {
       const entry: CacheEntry<T> = {
@@ -272,14 +271,7 @@ class RedisCacheStore implements CacheStore {
         version: 1,
       };
 
-      const env = getEnv();
-      if (env.UPSTASH_REDIS_REST_URL) {
-        // Upstash Redis
-        await this.client.set(key, JSON.stringify(entry), { px: ttl });
-      } else {
-        // Standard Redis
-        await this.client.setEx(key, Math.ceil(ttl / 1000), JSON.stringify(entry));
-      }
+      await this.client.set(key, JSON.stringify(entry), { px: ttl });
       this.stats.sets++;
     } catch (error) {
       logger.error('Redis SET error in cache', { error });
@@ -287,7 +279,7 @@ class RedisCacheStore implements CacheStore {
   }
 
   async delete(key: string): Promise<void> {
-    if (!this.connected) return;
+    if (!this.client) return;
 
     try {
       await this.client.del(key);
@@ -298,20 +290,7 @@ class RedisCacheStore implements CacheStore {
   }
 
   async clear(): Promise<void> {
-    if (!this.connected) return;
-
-    try {
-      const env = getEnv();
-      if (env.UPSTASH_REDIS_REST_URL) {
-        // Upstash doesn't support flushDb, we would need to delete keys individually
-        // For now, this is a no-op for Upstash
-        logger.warn('Clear not fully implemented for Upstash Redis');
-      } else {
-        await this.client.flushDb();
-      }
-    } catch (error) {
-      logger.error('Redis FLUSHDB error in cache', { error });
-    }
+    if (this.client) logger.warn('Clear not fully implemented for Upstash Redis');
   }
 
   getStats(): CacheStats {
@@ -331,15 +310,7 @@ class RedisCacheStore implements CacheStore {
   }
 
   async disconnect(): Promise<void> {
-    if (this.connected && this.client) {
-      const env = getEnv();
-      if (env.UPSTASH_REDIS_REST_URL) {
-        // Upstash Redis doesn't need explicit disconnect
-        this.connected = false;
-      } else {
-        await this.client.quit();
-      }
-    }
+    this.client = null;
   }
 }
 
@@ -518,7 +489,7 @@ export const cacheManagers = {
 // Cache Decorator for Functions
 // ============================================================================
 
-export function cached<T extends (...args: any[]) => Promise<any>>(
+export function cached<T extends (...args: never[]) => Promise<unknown>>(
   fn: T,
   options: {
     keyGenerator?: (...args: Parameters<T>) => string;

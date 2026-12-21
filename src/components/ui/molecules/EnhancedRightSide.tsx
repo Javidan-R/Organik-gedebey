@@ -1,5 +1,7 @@
 "use client";
 
+import { useHydrated } from '@/hooks/useHydrated';
+import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useStorefrontActivity } from '@/components/activity/StorefrontActivity';
 import { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence, useMotionValue, useSpring, useTransform, PanInfo } from "@/lib/motion";
@@ -95,27 +97,19 @@ class OrganicSound {
 const organicSound = new OrganicSound();
 
 // ========== WİSHLIST HOOK (lokal storage, SSR təhlükəsiz) ==========
-const useWishlist = () => {
-  const [wishlist, setWishlist] = useState<string[] | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const saved = localStorage.getItem("organic_wishlist");
-    setWishlist(saved ? JSON.parse(saved) : []);
-    setLoading(false);
-  }, []);
-
+function useWishlist() {
+  const [saved, setSaved] = useLocalStorage<string[]>('organic_wishlist', []);
+  const loading = !useHydrated();
+  const wishlist = Array.isArray(saved) ? saved : [];
   const toggle = useCallback((id: string) => {
-    setWishlist(prev => {
-      if (prev === null) return prev;
-      const next = prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id];
-      localStorage.setItem("organic_wishlist", JSON.stringify(next));
-      return next;
+    setSaved(previous => {
+      const items = Array.isArray(previous) ? previous : [];
+      return items.includes(id) ? items.filter(item => item !== id) : [...items, id];
     });
-  }, []);
+  }, [setSaved]);
 
-  return { wishlist: wishlist || [], loading, toggle };
-};
+  return { wishlist, loading, toggle };
+}
 
 // ========== TƏZƏLİK DƏİRƏVİ PROQRESS (düzəldilmiş) ==========
 const FreshnessRing = ({ percent }: { percent: number }) => {
@@ -191,7 +185,14 @@ const QuickViewModal = ({ product, onClose }: { product: Product | null; onClose
 };
 
 // ========== TƏKMİLLƏŞDİRİLMİŞ ORQANİK SÜFRƏ (3D tilt, 10+ məhsul) ==========
-const EnhancedOrganicTable = ({ products, onQuickView, wishlist }: any) => {
+type ProductDisplayProps = {
+  products: Product[];
+  onQuickView: (product: Product) => void;
+  wishlist: string[];
+  toggleWishlist: (id: string) => void;
+};
+
+const EnhancedOrganicTable = ({ products, onQuickView, wishlist }: ProductDisplayProps) => {
   const [activeId, setActiveId] = useState<string | null>(null);
   const mouseX = useMotionValue(0);
   const mouseY = useMotionValue(0);
@@ -205,6 +206,7 @@ const EnhancedOrganicTable = ({ products, onQuickView, wishlist }: any) => {
   }
 
   const items = products.slice(0, 10).map((p: Product, i: number) => ({
+    product: p,
     id: p.id,
     name: p.name,
     icon: getIconForProduct(p),
@@ -225,7 +227,7 @@ const EnhancedOrganicTable = ({ products, onQuickView, wishlist }: any) => {
     >
       <motion.div style={{ rotateX, rotateY, transformStyle: "preserve-3d" }} className="relative w-full h-full">
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,rgba(250,245,235,0.8),transparent)]" />
-        {items.map((item: any) => {
+        {items.map(item => {
           const isActive = activeId === item.id;
           return (
             <motion.div
@@ -237,7 +239,7 @@ const EnhancedOrganicTable = ({ products, onQuickView, wishlist }: any) => {
               whileHover={{ scale: 1.3, z: 50 }}
               onMouseEnter={() => setActiveId(item.id)}
               onMouseLeave={() => setActiveId(null)}
-              onClick={() => onQuickView(products.find((p: Product) => p.id === item.id))}
+              onClick={() => onQuickView(item.product)}
             >
               <div className="relative w-16 h-16 md:w-20 md:h-20 rounded-full bg-ui-surface shadow-lg border border-emerald-100 flex items-center justify-center">
                 <span className="text-3xl md:text-4xl">{item.icon}</span>
@@ -264,13 +266,13 @@ const EnhancedOrganicTable = ({ products, onQuickView, wishlist }: any) => {
 };
 
 // ========== SÜRÜŞDÜRÜLƏN SLİDER (PREMIUM) ==========
-const EnhancedSwipeSlider = ({ products, onQuickView, wishlist, toggleWishlist }: any) => {
+const EnhancedSwipeSlider = ({ products, onQuickView, wishlist, toggleWishlist }: ProductDisplayProps) => {
   const [idx, setIdx] = useState(0);
   const addToCart = useApp(s => s.addToCart);
   if (products.length === 0) return null;
-  const cur = products[idx];
+  const cur = products[idx % products.length];
   const price = finalPrice(getProductBasePrice(cur), cur.discountType, cur.discountValue);
-  const handleDragEnd = (_: any, info: PanInfo) => {
+  const handleDragEnd = (_: unknown, info: PanInfo) => {
     if (info.offset.x < -50) setIdx((idx + 1) % products.length);
     else if (info.offset.x > 50) setIdx((idx - 1 + products.length) % products.length);
   };
@@ -304,7 +306,7 @@ const EnhancedSwipeSlider = ({ products, onQuickView, wishlist, toggleWishlist }
         </div>
       </motion.div>
       <div className="flex justify-center gap-1 mt-3">
-        {products.map((_: any, i: number) => (
+        {products.map((_, i) => (
           <button key={i} onClick={() => setIdx(i)} className={`h-1 rounded-full transition-all ${i===idx ? "w-5 bg-emerald-600" : "w-1 bg-slate-300"}`} />
         ))}
       </div>
@@ -313,7 +315,7 @@ const EnhancedSwipeSlider = ({ products, onQuickView, wishlist, toggleWishlist }
 };
 
 // ========== MOBİL ÜÇÜN ÜFÜQİ SÜRÜŞƏN (scrollbar gizlədilib) ==========
-const HorizontalScroll = ({ products, onQuickView, wishlist, toggleWishlist }: any) => {
+const HorizontalScroll = ({ products, onQuickView, wishlist, toggleWishlist }: ProductDisplayProps) => {
   if (products.length === 0) return null;
   return (
     <div className="md:hidden">
@@ -346,15 +348,13 @@ export const EnhancedRightSide = ({ products }: { products: Product[] }) => {
   const [soundEnabled, setSoundEnabled] = useState(false);
   const { data: activity } = useStorefrontActivity();
   const dailyOrders = activity?.confirmedOrders24h;
-  const [seasonEnd, setSeasonEnd] = useState("");
-
-  useEffect(() => {
+  const [seasonEnd] = useState(() => {
     const today = new Date();
     const end = new Date(today.getFullYear(), 9, 15);
     if (today > end) end.setFullYear(end.getFullYear() + 1);
     const diff = Math.ceil((end.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-    setSeasonEnd(`${diff} gün qaldı`);
-  }, []);
+    return `${diff} gün qaldı`;
+  });
 
   const topProducts = products.filter(p => !p.archived).sort((a,b) => getDiscountPct(b) - getDiscountPct(a)).slice(0, 10);
 

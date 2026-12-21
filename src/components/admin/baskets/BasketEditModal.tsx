@@ -7,7 +7,6 @@ import {
   X,
   Plus,
   Trash2,
-  Package,
   ShoppingBag,
   Save,
   AlertCircle,
@@ -20,44 +19,22 @@ import {
   Tag,
   Star,
   TrendingUp,
-  Leaf,
-  Upload,
-  Camera,
-  Eye,
-  EyeOff,
-  Link as LinkIcon,
-  ExternalLink,
   Grid,
   List,
-  Filter,
-  ChevronDown,
   Check,
-  Percent,
-  Calendar,
   Sparkles,
-  Mountain,
-  Award,
   Box,
-  Truck,
-  ShieldCheck,
-  Clock,
-  RotateCcw,
-  Zap,
-  Info,
-  SlidersHorizontal,
-  Flame,
-  ArrowRight,
 } from 'lucide-react';
 import { Button } from '@/components/atoms/button';
 import { Input } from '@/components/atoms/input';
 import { Textarea } from '@/components/atoms/textarea';
 import { useApp } from '@/lib/store';
 import { basketVariantsWriteSchema } from '@/lib/validations/variantSchemas';
-import { Basket, FormVariant, emptyFormVariant, toFormVariant, BasketVariant, BasketProductComposition, BasketMedia } from '@/types/basket';
+import { Basket, FormVariant, emptyFormVariant, toFormVariant, BasketProductComposition, BasketMedia } from '@/types/basket';
 import type { Product } from '@/types/products';
 import type { Category } from '@/types/category';
 import type { TableTemplate } from '@/lib/validations/tableTemplate';
-import { formatCurrency, safeImageUrl } from '@/utils/product';
+import { safeImageUrl } from '@/utils/product';
 import toast from 'react-hot-toast';
 import { useAdminBasketTemplates } from '@/hooks/useBasketTemplates';
 import BasketPreview from './BasketPreview';
@@ -191,14 +168,11 @@ const ProductCatalogSelector = ({
 
   const activeVariants = activeProduct?.variants || [];
 
-  useEffect(() => {
-    if (activeVariants.length > 0) {
-      setActiveVariantId(activeVariants[0].id);
-    } else {
-      setActiveVariantId(null);
-    }
+  const selectProduct = (id: string | null) => {
+    setActiveProductId(id);
+    setActiveVariantId(products.find(product => product.id === id)?.variants?.[0]?.id ?? null);
     setQty(1);
-  }, [activeProductId]);
+  };
 
   const handleConfirmAdd = () => {
     if (!activeProductId || !activeProduct) return;
@@ -344,7 +318,7 @@ const ProductCatalogSelector = ({
 
                 <button
                   type="button"
-                  onClick={() => setActiveProductId(null)}
+                  onClick={() => selectProduct(null)}
                   className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg"
                 >
                   <X className="w-4 h-4" />
@@ -366,7 +340,7 @@ const ProductCatalogSelector = ({
             return (
               <div
                 key={prod.id}
-                onClick={() => setActiveProductId(prod.id)}
+                onClick={() => selectProduct(prod.id)}
                 className={`p-2.5 rounded-2xl border transition cursor-pointer flex flex-col justify-between ${
                   isActive
                     ? 'border-emerald-600 bg-emerald-50 ring-2 ring-emerald-500/20'
@@ -396,7 +370,7 @@ const ProductCatalogSelector = ({
           return (
             <div
               key={prod.id}
-              onClick={() => setActiveProductId(prod.id)}
+              onClick={() => selectProduct(prod.id)}
               className={`p-2.5 rounded-2xl border transition cursor-pointer flex items-center justify-between gap-3 ${
                 isActive
                   ? 'border-emerald-600 bg-emerald-50 ring-2 ring-emerald-500/20'
@@ -671,8 +645,9 @@ export default function BasketEditModal({
   const [newMediaUrl, setNewMediaUrl] = useState('');
   const [newMediaType, setNewMediaType] = useState<'image' | 'video'>('image');
 
-  // Məlumatların initialize edilməsi
-  useEffect(() => {
+  const [formSource, setFormSource] = useState<{ basket: Basket | null; open: boolean } | null>(null);
+  if (formSource?.basket !== basket || formSource?.open !== open) {
+    setFormSource({ basket, open });
     if (basket && Object.keys(basket).length > 1) {
       setFormData({
         ...basket,
@@ -696,7 +671,7 @@ export default function BasketEditModal({
 
       setSelectedProducts(
         (basket.products || []).map((p: BasketProductComposition, idx: number) => ({
-          id: p.id || `comp-${idx}-${Date.now()}`,
+          id: p.id || `comp-${idx}`,
           productId: p.productId,
           productVariantId: p.productVariantId || null,
           basketVariantId: p.basketVariantId || null,
@@ -756,7 +731,7 @@ export default function BasketEditModal({
     setError('');
     setActiveTab('general');
     setFormTouched(false);
-  }, [basket, open]);
+  }
 
   // Artıq seçilmiş məhsul ID-lərinin toplusu
   const selectedProductIdsSet = useMemo(

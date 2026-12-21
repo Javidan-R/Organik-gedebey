@@ -1,5 +1,7 @@
 'use client';
 
+import { useStoredText } from '@/hooks/useBrowserValue';
+import { useHydrated } from '@/hooks/useHydrated';
 import { SELLER_HOME, sellerCanOpen } from '@/lib/auth/staff-roles';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -17,12 +19,13 @@ function AdminLoginForm() {
   const { remaining, startCooldown } = useAuthCooldown();
   const { user: existingAdmin, checking } = useAdminAuth({ fresh: true });
   const params = useSearchParams();
-  const [ready, setReady] = useState(false);
-  useEffect(() => setReady(true), []);
-  const [email, setEmail] = useState('');
+  const ready = useHydrated();
+  const storedEmail = useStoredText('yaylaq.admin.email');
+  const [emailOverride, setEmail] = useState<string>();
+  const email = emailOverride ?? storedEmail;
   const [password, setPassword] = useState('');
-  const [rememberEmail, setRememberEmail] = useState(false);
-  useEffect(() => { try { const email = localStorage.getItem('yaylaq.admin.email'); if (email) { setEmail(email); setRememberEmail(true); } } catch {} }, []);
+  const [rememberOverride, setRememberEmail] = useState<boolean>();
+  const rememberEmail = rememberOverride ?? Boolean(storedEmail);
   const [show, setShow] = useState(false);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [error, setError] = useState('');

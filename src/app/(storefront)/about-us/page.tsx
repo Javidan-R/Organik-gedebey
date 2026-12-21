@@ -17,7 +17,7 @@ export interface Section {
   displayOrder: number;
   isActive: boolean;
   sectionType: string;
-  metadata?: any;
+  metadata?: unknown;
 }
 
 export interface Region {

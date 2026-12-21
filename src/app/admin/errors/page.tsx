@@ -6,29 +6,22 @@
 import { useDeferredValue, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
-  AlertTriangle, Info, X,
+  AlertTriangle,
+  Info,
+  X,
   RefreshCw,
-  Filter,
   CheckCircle2,
   XCircle,
-  Clock,
-  Search,
   Download,
   Eye,
   Trash2,
   AlertCircle,
   Bug,
-  Server,
-  Database,
   ShieldAlert,
   Activity,
-  ChevronDown,
-  Calendar,
-  User,
-  ArrowLeft,
 } from 'lucide-react';
 import { Button } from '@/components/atoms/button';
-import Link from 'next/link';
+
 import { adminFetch } from '@/lib/fetch-admin';
 import toast from 'react-hot-toast';
 import { csvCell, downloadBlob } from '@/lib/utils/download';
@@ -146,7 +139,7 @@ export default function AdminErrorsPage() {
   };
 
   const getLevelIcon = (level: string) => {
-    const icons: Record<string, any> = {
+    const icons: Record<string, React.ReactNode> = {
       ERROR: <AlertTriangle className="w-5 h-5" />,
       WARNING: <AlertCircle className="w-5 h-5" />,
       INFO: <Info className="w-5 h-5" />,
@@ -386,7 +379,7 @@ export default function AdminErrorsPage() {
             </thead>
             <tbody className="divide-y divide-slate-200">
               {errors.map((error) => {
-                const LevelIcon = getLevelIcon(error.level);
+                const levelIcon = getLevelIcon(error.level);
                 return (
                   <tr
                     key={error.id}
@@ -395,7 +388,7 @@ export default function AdminErrorsPage() {
                   >
                     <td className="px-4 py-3">
                       <span className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold border ${getLevelColor(error.level)}`}>
-                        <LevelIcon />
+                        {levelIcon}
                         {error.level}
                       </span>
                     </td>

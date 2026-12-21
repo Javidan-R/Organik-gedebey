@@ -1,5 +1,5 @@
 import { motion } from '@/lib/motion';
-import { Sparkles, Snowflake, Sun, Cloud, Flower, Leaf } from 'lucide-react';
+import { Sparkles, Snowflake, Sun, Flower, Leaf } from 'lucide-react';
 
 interface SeasonBannerProps {
   season?: 'spring' | 'summer' | 'autumn' | 'winter';

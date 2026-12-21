@@ -5,7 +5,7 @@ export const dynamic = 'force-dynamic';
 interface SSEEvent {
   type: 'ping' | 'order' | 'notification' | 'system';
   timestamp: number;
-  data?: any;
+  data?: unknown;
 } 
 
 export async function GET(req: NextRequest) {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 interface UseIntersectionObserverProps {
   threshold?: number;
@@ -25,9 +25,7 @@ export function useIntersectionObserver({
   triggerOnce = true,
 }: UseIntersectionObserverProps = {}): IntersectionResult {
   const [node, setNode] = useState<HTMLElement | null>(null);
-  const [isVisible, setIsVisible] = useState(false);
   const [entry, setEntry] = useState<IntersectionObserverEntry | null>(null);
-  const observerRef = useRef<IntersectionObserver | null>(null);
 
   const ref = useCallback((next: HTMLElement | null) => {
     setNode(prev => (prev === next ? prev : next));
@@ -36,33 +34,19 @@ export function useIntersectionObserver({
   useEffect(() => {
     if (!node || typeof IntersectionObserver === 'undefined') return;
 
-    observerRef.current?.disconnect();
     const observer = new IntersectionObserver(
       ([first]) => {
         if (!first) return;
-        setEntry(first);
-        if (first.isIntersecting) {
-          setIsVisible(true);
-          if (triggerOnce) observer.unobserve(node);
-        } else if (!triggerOnce) {
-          setIsVisible(false);
-        }
+        setEntry(first.isIntersecting ? first : null);
+        if (first.isIntersecting && triggerOnce) observer.unobserve(node);
       },
       { threshold, rootMargin }
     );
-    observerRef.current = observer;
     observer.observe(node);
 
-    return () => {
-      observer.disconnect();
-      if (observerRef.current === observer) observerRef.current = null;
-    };
+    return () => observer.disconnect();
   }, [node, threshold, rootMargin, triggerOnce]);
 
-  // Element dəyişəndə və ya triggerOnce=false + yenidən gizlənəndə state sıfırlanır
-  useEffect(() => {
-    if (node && !isVisible) setEntry(null);
-  }, [node, isVisible]);
-
-  return { ref, isVisible, entry };
+  const currentEntry = entry?.target === node ? entry : null;
+  return { ref, isVisible: currentEntry?.isIntersecting ?? false, entry: currentEntry };
 }

@@ -34,8 +34,6 @@ import {
   TabKey,
   Product,
   ProductGrade,
-  ProductImage,
-  ProductCardViewMode,
   UnitType,
 } from '@/types/products';
 import BasicTab from '@/components/admin/molecules/BasicTab';
@@ -190,7 +188,7 @@ export const buildInitialProduct = (initial?: Product | null): Product => {
     seoDescription: '',
     metaDescription: '',
     keywords: [],
-    attributes: [],
+    attributes: {},
     nutritionalFacts: [],
     updatedAt: now,
     weight: undefined,
@@ -228,13 +226,16 @@ export default function ProductEditModal({
   );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    setProduct(buildInitialProduct(initial));
-    setTab('basic');
-    setSubmitted(false);
-    setErrorMsg(null);
-  }, [initial, open]);
+  const [formSource, setFormSource] = useState({ initial, open });
+  if (formSource.initial !== initial || formSource.open !== open) {
+    setFormSource({ initial, open });
+    if (open) {
+      setProduct(buildInitialProduct(initial));
+      setTab('basic');
+      setSubmitted(false);
+      setErrorMsg(null);
+    }
+  }
 
   const isNew = mode === 'create';
   const productDetails = useProduct(open && !isNew ? product.id : '');
@@ -449,11 +450,11 @@ export default function ProductEditModal({
 
       // 2. Şəkillərin normallaşdırılması
       const cleanImages = (product.images || [])
-        .map((img: any, idx: number) => {
+        .map((img: NonNullable<Product['images']>[number] | string, idx) => {
           const url = typeof img === 'string' ? img.trim() : (img?.url || '').trim();
           if (!url) return null;
           return {
-            id: ensureValidUuid(img?.id),
+            id: ensureValidUuid(typeof img === 'string' ? undefined : img?.id),
             url,
             alt: (typeof img === 'object' && img?.alt ? img.alt : product.name).trim(),
             displayOrder: idx,
@@ -508,7 +509,7 @@ export default function ProductEditModal({
       const url = isNew ? '/api/admin/products' : `/api/admin/products/${product.id}`;
       const method = isNew ? 'POST' : 'PATCH';
 
-      const responseData: any = await adminFetch(url, {
+      const responseData = await adminFetch<Product & { product?: Product }>(url, {
         method,
         body: payload,
       });

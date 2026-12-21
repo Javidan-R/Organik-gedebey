@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { RefreshCw } from 'lucide-react';
 
 const THRESHOLD = 90; // px — bu qədər aşağı çəkəndə refresh tetiklenir
@@ -18,9 +18,8 @@ export function usePullToRefresh(onRefresh: () => void | Promise<void>, enabled 
   const [progress, setProgress] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const startY = useRef<number | null>(null);
-  const pulling = useRef(false);
-  const onRefreshRef = useRef(onRefresh);
-  onRefreshRef.current = onRefresh;
+  const gestureProgress = useRef(0);
+  const refresh = useEffectEvent(onRefresh);
 
   useEffect(() => {
     if (!enabled || typeof window === 'undefined') return;
@@ -39,46 +38,48 @@ export function usePullToRefresh(onRefresh: () => void | Promise<void>, enabled 
       const el = getScroller();
       if (!el || !atTop(el)) { startY.current = null; return; }
       startY.current = e.touches[0].clientY;
-      pulling.current = false;
+      gestureProgress.current = 0;
     };
 
     const onTouchMove = (e: TouchEvent) => {
       if (startY.current === null || refreshing) return;
       const el = getScroller();
-      if (!el || !atTop(el)) { setProgress(0); startY.current = null; return; }
+      if (!el || !atTop(el)) { resetGesture(); return; }
       const dy = e.touches[0].clientY - startY.current;
-      if (dy <= 0) { setProgress(0); return; }
+      if (dy <= 0) { gestureProgress.current = 0; setProgress(0); return; }
       // Sürüşdürmə həddindən kiçikdirsə dartma
       const next = Math.min(dy / THRESHOLD, 1);
-      pulling.current = next > 0.05;
-      setProgress(pulling.current ? next : 0);
+      gestureProgress.current = next;
+      setProgress(next > 0.05 ? next : 0);
     };
+
+    function resetGesture() {
+      startY.current = null;
+      gestureProgress.current = 0;
+      setProgress(0);
+    }
 
     const onTouchEnd = () => {
       if (startY.current === null) return;
-      const shouldRefresh = pulling.current && progress >= 1;
-      startY.current = null;
-      pulling.current = false;
-      if (shouldRefresh) {
-        setRefreshing(true);
-        setProgress(0);
-        Promise.resolve(onRefreshRef.current())
-          .catch(() => undefined)
-          .finally(() => setRefreshing(false));
-      } else {
-        setProgress(0);
-      }
+      const shouldRefresh = gestureProgress.current >= 1;
+      resetGesture();
+      if (!shouldRefresh) return;
+      setRefreshing(true);
+      void Promise.resolve()
+        .then(() => refresh())
+        .catch(() => undefined)
+        .finally(() => setRefreshing(false));
     };
 
     window.addEventListener('touchstart', onTouchStart, { passive: true });
     window.addEventListener('touchmove', onTouchMove, { passive: true });
     window.addEventListener('touchend', onTouchEnd, { passive: true });
-    window.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', resetGesture, { passive: true });
     return () => {
       window.removeEventListener('touchstart', onTouchStart);
       window.removeEventListener('touchmove', onTouchMove);
       window.removeEventListener('touchend', onTouchEnd);
-      window.removeEventListener('touchcancel', onTouchEnd);
+      window.removeEventListener('touchcancel', resetGesture);
     };
   }, [enabled, refreshing]);
 

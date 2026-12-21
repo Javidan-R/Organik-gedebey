@@ -17,11 +17,11 @@ function load(file) {
   source = source.replace(/export\s+(const|function|class)\s+(\w+)/g, (_, kind, name) => {
     exports.push(name); return `${kind} ${name}`;
   });
-  const module = { exports: {} };
+  const loadedModule = { exports: {} };
   const requireLocal = spec => load(path.resolve(path.dirname(absolute), `${spec}.ts`));
-  vm.runInThisContext(`(function(require, module) {${source}\nmodule.exports = {${exports.join(',')}};\n})`, { filename: absolute })(requireLocal, module);
-  cache.set(absolute, module.exports);
-  return module.exports;
+  vm.runInThisContext(`(function(require, module) {${source}\nmodule.exports = {${exports.join(',')}};\n})`, { filename: absolute })(requireLocal, loadedModule);
+  cache.set(absolute, loadedModule.exports);
+  return loadedModule.exports;
 }
 const rules = load('src/lib/commerce/rules.ts');
 const calc = load('src/lib/calc.ts');

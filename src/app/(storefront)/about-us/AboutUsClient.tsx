@@ -7,25 +7,14 @@ import Link from 'next/link';
 import {
   Sparkles,
   Leaf,
-  Heart,
   ChevronDown,
-  MapPin,
   Mountain,
-  SunMedium,
   CheckCircle2,
   Compass,
-  Droplet,
   Trees,
-  CloudSun,
   Flame,
-  Wind,
-  Clock,
   ArrowRight,
   BookOpen,
-  Award,
-  ShieldCheck,
-  Feather,
-  Flower2,
 } from 'lucide-react';
 import './yaylaq-about.css';
 import type { Section, Region, Stat } from './page';

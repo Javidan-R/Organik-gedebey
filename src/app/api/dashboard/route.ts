@@ -9,7 +9,7 @@ import {
   categories,
   users,
 } from '@/lib/db/schema';
-import { eq, and, gte, lte, sql, inArray, sum, count, avg, desc } from 'drizzle-orm';
+import { eq, and, gte, lte, sql, sum, count, avg, desc } from 'drizzle-orm';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { logger } from '@/lib/logger';
  

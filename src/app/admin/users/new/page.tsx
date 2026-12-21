@@ -75,8 +75,8 @@ export default function NewUserPage() {
     try {
       await adminFetch('/api/admin/users', { method: 'POST', body: formData });
       router.push('/admin/users');
-    } catch (err: any) {
-      setError(err.message || 'Xəta baş verdi. Zəhmət olmasa yenidən cəhd edin.');
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : 'Xəta baş verdi. Zəhmət olmasa yenidən cəhd edin.');
     } finally {
       setIsSubmitting(false);
     }

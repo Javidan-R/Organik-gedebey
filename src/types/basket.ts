@@ -213,7 +213,7 @@ export interface BasketAnalytics {
   userId?: string;
   sessionId?: string;
   eventType: 'view' | 'click' | 'add_to_cart' | 'purchase';
-  metadata?: Record<string, any>;
+  metadata?: Record<string, unknown>;
   createdAt: string;
 }
 

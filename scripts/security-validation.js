@@ -4,8 +4,8 @@
  * This script validates the security improvements and checks for common issues
  */
 
-const fs = require('fs');
-const path = require('path');
+import fs from 'node:fs';
+import path from 'node:path';
 
 console.log('🔒 Security Validation Script');
 console.log('=============================\n');
@@ -140,7 +140,7 @@ try {
       console.log(`⚠️  ${pkg} - Not installed (recommended for enhanced security)`);
     }
   });
-} catch (error) {
+} catch {
   console.log('❌ Could not read package.json');
 }
 

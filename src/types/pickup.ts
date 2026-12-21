@@ -19,7 +19,7 @@ export interface PickupSlot {
   isHoliday: boolean;
   isLunchBreak: boolean;
   notes: string | null;
-  metadata: Record<string, any> | null;
+  metadata: Record<string, unknown> | null;
   createdAt: string;
   updatedAt: string;
 }
