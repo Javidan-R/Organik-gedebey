@@ -1,0 +1,46 @@
+{
+  "name": "Yaylaq - Təbii Kənd Məhsulları",
+  "short_name": "Yaylaq",
+  "description": "Yaylaqda bal, pendir, qaymaq və digər kənd nemətlərini seçin.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fefcf5",
+  "theme_color": "#4f9f4f",
+  "orientation": "portrait-primary",
+  "scope": "/",
+  "lang": "az",
+  "dir": "ltr",
+  "icons": [
+    {
+      "src": "/yaylaq-mark.jpg",
+      "sizes": "any",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ],
+  "categories": ["shopping", "food", "lifestyle"],
+
+  "shortcuts": [
+    {
+      "name": "Məhsullar",
+      "short_name": "Məhsullar",
+      "description": "Bütün məhsulları gör",
+      "url": "/products",
+      "icons": [{ "src": "/yaylaq-mark.jpg", "sizes": "any" }]
+    },
+    {
+      "name": "Səbət",
+      "short_name": "Səbət",
+      "description": "Səbətinə bax",
+      "url": "/cart",
+      "icons": [{ "src": "/yaylaq-mark.jpg", "sizes": "any" }]
+    },
+    {
+      "name": "Kateqoriyalar",
+      "short_name": "Kateqoriyalar",
+      "description": "Kateqoriyaları gözdən keçir",
+      "url": "/categories",
+      "icons": [{ "src": "/yaylaq-mark.jpg", "sizes": "any" }]
+    }
+  ]
+}

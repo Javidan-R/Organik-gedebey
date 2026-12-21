@@ -1,27 +1,22 @@
 'use client';
 
 import { MOBILE_BREAKPOINT } from '@/const';
-import { useState, useEffect } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 
-export function useIsMobile(debounceMs = 150): boolean {
-  const [isMobile, setIsMobile] = useState(false);
+const getServerSnapshot = () => false;
 
-  useEffect(() => {
-    let timeoutId: ReturnType<typeof setTimeout>;
-    const check = () => {
-      setIsMobile(window.innerWidth < MOBILE_BREAKPOINT);
-    };
-    const handleResize = () => {
-      clearTimeout(timeoutId);
-      timeoutId = setTimeout(check, debounceMs);
-    };
-    check();
-    window.addEventListener('resize', handleResize);
-    return () => {
-      window.removeEventListener('resize', handleResize);
-      clearTimeout(timeoutId);
-    };
-  }, [debounceMs]);
+export function useBelowBreakpoint(breakpoint: number): boolean {
+  const query = `(max-width: ${breakpoint - 1}px)`;
+  const subscribe = useCallback((onChange: () => void) => {
+    const media = window.matchMedia(query);
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, [query]);
+  const snapshot = useCallback(() => window.matchMedia(query).matches, [query]);
+  return useSyncExternalStore(subscribe, snapshot, getServerSnapshot);
+}
 
-  return isMobile;
+export function useIsMobile(_debounceMs = 150): boolean {
+  void _debounceMs;
+  return useBelowBreakpoint(MOBILE_BREAKPOINT);
 }

@@ -1,7 +1,17 @@
 // lib/email/index.ts
 import { Resend } from 'resend'
+import { logger } from '@/lib/logger'
 
-const resend = new Resend(process.env.RESEND_API_KEY!)
+let resend: Resend | undefined
+
+function getEmailClient() {
+  const key = process.env.RESEND_API_KEY?.trim()
+  if (!key) throw new Error('Email delivery is not configured')
+  return resend ??= new Resend(key)
+}
+
+const htmlEntities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
+const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => htmlEntities[character])
 
 interface EmailParams {
   to: string
@@ -14,20 +24,20 @@ interface EmailParams {
  */
 export async function sendEmail({ to, subject, html }: EmailParams) {
   try {
-    const { data, error } = await resend.emails.send({
-      from: 'Organik Gədəbəy <orders@organikgedebey.az>',
+    const { data, error } = await getEmailClient().emails.send({
+      from: 'Yaylaq <orders@yaylaq.az>',
       to,
       subject,
       html,
     })
-    
+
     if (error) {
       throw new Error(error.message)
     }
-    
+
     return data
   } catch (error) {
-    console.error("Email send error:", error)
+    logger.error("Email send error:", { error })
     throw error
   }
 }
@@ -51,18 +61,18 @@ export async function sendOrderConfirmationEmail(order: {
     .map(item => `
       <tr>
         <td style="padding: 8px; border-bottom: 1px solid #eee;">
-          ${item.productName} ${item.variantName}
+          ${escapeHtml(item.productName)} ${escapeHtml(item.variantName)}
         </td>
         <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">
           ${item.qty}
         </td>
         <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right;">
-          ${item.priceAtOrder} AZN
+          ${escapeHtml(item.priceAtOrder)} AZN
         </td>
       </tr>
     `)
     .join('')
-  
+
   const html = `
     <!DOCTYPE html>
     <html>
@@ -81,15 +91,15 @@ export async function sendOrderConfirmationEmail(order: {
       <body>
         <div class="container">
           <div class="header">
-            <h1>🌿 Organik Gədəbəy</h1>
+            <h1>🌿 Yaylaq</h1>
           </div>
           <div class="content">
             <h2>Sifarişiniz təsdiqləndi!</h2>
-            <p>Hörmətli ${order.customerName},</p>
+            <p>Hörmətli ${escapeHtml(order.customerName)},</p>
             <p>Sifarişiniz uğurla qəbul edildi və tezliklə çatdırılacaq.</p>
-            
-            <p><strong>Sifariş nömrəsi:</strong> ${order.orderNumber}</p>
-            
+
+            <p><strong>Sifariş nömrəsi:</strong> ${escapeHtml(order.orderNumber)}</p>
+
             <h3>Məhsullar:</h3>
             <table>
               <thead>
@@ -103,19 +113,19 @@ export async function sendOrderConfirmationEmail(order: {
                 ${itemsList}
               </tbody>
             </table>
-            
-            <p class="total">Ümumi: ${order.total} AZN</p>
-            
+
+            <p class="total">Ümumi: ${escapeHtml(order.total)} AZN</p>
+
             <p>Təşəkkürlər!</p>
             <p style="color: #666; font-size: 14px;">
-              Sual yaranarsa bizə müraciət edin: info@organikgedebey.az
+              Sual yaranarsa bizə müraciət edin: info@yaylaq.az
             </p>
           </div>
         </div>
       </body>
     </html>
   `
-  
+
   return sendEmail({
     to: order.customerEmail,
     subject: `Sifarişiniz təsdiqləndi - ${order.orderNumber}`,
@@ -138,23 +148,24 @@ export async function sendOrderStatusEmail(
     OUT_FOR_DELIVERY: "yoldadır",
     DELIVERED: "çatdırıldı",
   }
-  
+
+  const statusText = Object.hasOwn(statusTexts, status) ? statusTexts[status] : 'yeniləndi'
   const html = `
     <!DOCTYPE html>
     <html>
       <body style="font-family: Arial, sans-serif;">
         <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
           <h2>🌿 Sifariş statusu yeniləndi</h2>
-          <p>Sifarişiniz <strong>${orderNumber}</strong> indi "${statusTexts[status]}" statusundadır.</p>
+          <p>Sifarişiniz <strong>${escapeHtml(orderNumber)}</strong> indi "${statusText}" statusundadır.</p>
           <p>Təşəkkürlər!</p>
         </div>
       </body>
     </html>
   `
-  
+
   return sendEmail({
     to: email,
-    subject: `Sifariş statusu: ${statusTexts[status]}`,
+    subject: `Sifariş statusu: ${statusText}`,
     html,
   })
 }

@@ -1,18 +1,62 @@
-@import "tailwindcss";
+@import "tailwindcss" source("../");
+@import "./storefront-theme.css";
+@import "./design-system.css";
+@config "../../tailwind.config.ts";
+
+@theme {
+  --color-yaylaq-pine: #20392c;
+  --color-yaylaq-ivory: #fff8e9;
+  --color-yaylaq-linen: #f6efe1;
+  --color-yaylaq-honey: #f4d595;
+  --font-yaylaq-display: Palatino, "Book Antiqua", Georgia, serif;
+}
+
+.storefront-palette {
+  --sf-ink: color-mix(in srgb, var(--sf-primary) 30%, #111a13);
+  --sf-muted: color-mix(in srgb, var(--sf-secondary) 30%, #343e35);
+  --sf-surface: color-mix(in srgb, var(--sf-secondary) 4%, #fffdf8);
+  --sf-photo-accent: color-mix(in srgb, var(--sf-accent) 48%, #fff0c6);
+  --color-yaylaq-pine: var(--sf-ink);
+  --color-yaylaq-linen: color-mix(in srgb, var(--sf-secondary) 9%, #fbf5e8);
+  --color-yaylaq-honey: var(--sf-accent);
+  --font-yaylaq-display: var(--sf-display);
+  --heading-font: var(--sf-display);
+  background: var(--color-yaylaq-linen);
+  font-family: var(--sf-body);
+  color: var(--sf-ink);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .storefront-palette[data-page-transitions="true"] .storefront-page {
+    animation: storefront-page-in var(--sf-transition-duration) ease-out both;
+  }
+}
+
+@keyframes storefront-page-in {
+  from { opacity: .84; }
+  to { opacity: 1; }
+}
+
+.storefront-palette .storefront-buy-button {
+  background: var(--sf-primary);
+  color: var(--sf-on-primary);
+}
+
+.storefront-palette .bg-yaylaq-honey.text-yaylaq-pine { color: var(--sf-on-accent); }
+
 
 @layer base {
-  /* Rəngləri və şriftləri CSS dəyişənləri kimi birbaşa buraya yazırıq, 
-     beləcə config faylından asılılıq qalmayacaq */
   :root {
     --color-organic-950: #0f2611;
     --color-cream-50: #fefcf5;
     --color-earth-900: #4c3d30;
     --color-organic-500: #4f9f4f;
     --color-organic-200: #b7e4b7;
+    --heading-font: ui-sans-serif, system-ui, sans-serif;
+    --animation-duration: 0.4s;
   }
 
   html {
-    /* Birbaşa CSS dəyişənlərini işlədirik */
     background-color: var(--color-cream-50);
     color: var(--color-earth-900);
     font-family: ui-sans-serif, system-ui, sans-serif;
@@ -21,11 +65,14 @@
 
   body {
     min-height: 100vh;
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
   }
 
   h1, h2, h3, h4, h5, h6 {
     color: var(--color-organic-950);
     font-weight: 800;
+    font-family: var(--heading-font);
   }
 
   ::selection {
@@ -37,6 +84,33 @@
     outline: none;
     box-shadow: 0 0 0 2px var(--color-organic-500);
   }
+
+  [data-hover-effects="false"] a:hover,
+  [data-hover-effects="false"] button:hover {
+    transform: none !important;
+  }
+
+  [data-shadows="false"] .shadow-lg,
+  [data-shadows="false"] .shadow-md,
+  [data-shadows="false"] .shadow-sm,
+  [data-shadows="false"] .shadow-xl {
+    box-shadow: none !important;
+  }
+
+  [data-rounded-corners="false"] .rounded-xl,
+  [data-rounded-corners="false"] .rounded-2xl,
+  [data-rounded-corners="false"] .rounded-lg,
+  [data-rounded-corners="false"] .rounded-full {
+    border-radius: 0 !important;
+  }
+
+  [data-gradients="false"] .bg-gradient-to-r,
+  [data-gradients="false"] .bg-gradient-to-br,
+  [data-gradients="false"] .bg-gradient-to-bl,
+  [data-gradients="false"] .bg-gradient-to-tr,
+  [data-gradients="false"] .bg-gradient-to-tl {
+    background-image: none !important;
+  }
 }
 
 @layer utilities {
@@ -47,4 +121,141 @@
   .scrollbar-hide::-webkit-scrollbar {
     display: none;
   }
+
+  .container-padding {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+  @media (min-width: 640px) {
+    .container-padding {
+      padding-left: 1.5rem;
+      padding-right: 1.5rem;
+    }
+  }
+  @media (min-width: 1024px) {
+    .container-padding {
+      padding-left: 2rem;
+      padding-right: 2rem;
+    }
+  }
+
+  .grid-responsive {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+  @media (min-width: 640px) {
+    .grid-responsive {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  @media (min-width: 768px) {
+    .grid-responsive {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+  @media (min-width: 1024px) {
+    .grid-responsive {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+  }
+  @media (min-width: 1280px) {
+    .grid-responsive {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+  }
+
+  .text-responsive {
+    font-size: 0.875rem;
+  }
+  @media (min-width: 640px) {
+    .text-responsive {
+      font-size: 1rem;
+    }
+  }
+  @media (min-width: 768px) {
+    .text-responsive {
+      font-size: 1.125rem;
+    }
+  }
+
+  .heading-responsive {
+    font-size: 1.25rem;
+    font-weight: 700;
+  }
+  @media (min-width: 640px) {
+    .heading-responsive {
+      font-size: 1.5rem;
+    }
+  }
+  @media (min-width: 768px) {
+    .heading-responsive {
+      font-size: 1.875rem;
+    }
+  }
+  @media (min-width: 1024px) {
+    .heading-responsive {
+      font-size: 2.25rem;
+    }
+  }
+
+  .section-spacing {
+    padding-top: 1.5rem;
+    padding-bottom: 1.5rem;
+  }
+  @media (min-width: 640px) {
+    .section-spacing {
+      padding-top: 2rem;
+      padding-bottom: 2rem;
+    }
+  }
+  @media (min-width: 768px) {
+    .section-spacing {
+      padding-top: 3rem;
+      padding-bottom: 3rem;
+    }
+  }
+  @media (min-width: 1024px) {
+    .section-spacing {
+      padding-top: 4rem;
+      padding-bottom: 4rem;
+    }
+  }
+
+  .safe-area-pb {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .safe-area-pt {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .touch-target {
+    min-height: 44px;
+    min-width: 44px;
+    touch-action: manipulation;
+  }
+
+  .scroll-fade {
+    mask-image: linear-gradient(to right, transparent, black 20%, black 80%, transparent);
+    -webkit-mask-image: linear-gradient(to right, transparent, black 20%, black 80%, transparent);
+  }
+}
+
+@media (max-width: 640px) {
+  .hide-mobile { display: none !important; }
+  .show-mobile { display: block !important; }
+}
+@media (min-width: 641px) and (max-width: 1024px) {
+  .hide-tablet { display: none !important; }
+  .show-tablet { display: block !important; }
+}
+@media (min-width: 1025px) {
+  .hide-desktop { display: none !important; }
+}
+@media (min-width:1024px) and (prefers-reduced-motion:no-preference) {
+  .yaylaq-basket-float { animation: yaylaq-basket-float 14s ease-in-out infinite; }
+}
+@keyframes yaylaq-basket-float {
+  0%,100% { transform:translateY(0); opacity:.08; }
+  50% { transform:translateY(-36px) rotate(12deg); opacity:.28; }
 }

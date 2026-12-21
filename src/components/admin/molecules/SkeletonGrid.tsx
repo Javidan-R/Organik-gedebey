@@ -9,7 +9,7 @@ export function SkeletonGrid({ viewMode }: SkeletonProps) {
         {items.map((i) => (
           <div
             key={i}
-            className="flex animate-pulse flex-col overflow-hidden rounded-2xl border border-slate-100 bg-white/80 shadow-sm sm:flex-row"
+            className="flex animate-pulse flex-col overflow-hidden rounded-2xl border border-ui-line bg-white/80 shadow-sm sm:flex-row"
           >
             <div className="h-40 w-full bg-slate-100 sm:h-28 sm:w-44" />
             <div className="flex flex-1 flex-col justify-between p-3 sm:p-4">
@@ -37,7 +37,7 @@ export function SkeletonGrid({ viewMode }: SkeletonProps) {
       {items.map((i) => (
         <div
           key={i}
-          className="animate-pulse rounded-2xl border border-slate-100 bg-white/80 p-3 shadow-sm"
+          className="animate-pulse rounded-2xl border border-ui-line bg-white/80 p-3 shadow-sm"
         >
           <div className="mb-3 h-36 rounded-xl bg-slate-100" />
           <div className="mb-2 h-4 w-3/4 rounded-full bg-slate-100" />

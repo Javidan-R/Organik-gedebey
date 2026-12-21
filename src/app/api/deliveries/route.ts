@@ -1,13 +1,15 @@
 // app/api/deliveries/route.ts
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { deliveries, orders, users } from "@/lib/db/schema"
-import { eq, desc } from "drizzle-orm"
+
+import { eq, desc, and } from 'drizzle-orm'
+import { deliveries, orders, users } from '@/lib/db/schema'
 import { requireAuth } from "@/lib/auth"
+import { logger } from '@/lib/logger'
 
 export async function GET(request: NextRequest) {
   try {
-    const session = await requireAuth(["ADMIN", "MANAGER", "COURIER"])
+    const session = await requireAuth(request, ["ADMIN", "MANAGER", "COURIER"])
     
     const { searchParams } = new URL(request.url)
     const status = searchParams.get("status")
@@ -17,9 +19,9 @@ export async function GET(request: NextRequest) {
     const conditions = []
     
     if (status && status !== "all") {
-      conditions.push(eq(deliveries.status, status))
+      conditions.push(eq(deliveries.status, status as "PENDING" | "DELIVERED" | "ASSIGNED" | "PICKED_UP" | "IN_TRANSIT" | "FAILED" | "RETURNED"))
     }
-    
+     
     if (courierId) {
       conditions.push(eq(deliveries.courierId, courierId))
     }
@@ -54,7 +56,7 @@ export async function GET(request: NextRequest) {
       })),
     })
   } catch (error) {
-    console.error("Deliveries GET error:", error)
+    logger.error("Deliveries GET error:", { error })
     return NextResponse.json(
       { error: "Çatdırılmalar yüklənərkən xəta" },
       { status: 500 }

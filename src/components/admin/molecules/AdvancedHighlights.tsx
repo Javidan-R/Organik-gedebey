@@ -29,7 +29,7 @@ export const AdvancedHighlights = memo(({ margin, topSellers, lowStockItems }: {
             </div>
 
             {/* 2. Top Satışlar Siyahısı */}
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-lg col-span-2">
+            <div className="rounded-ui-sm border border-ui-line bg-ui-surface p-4 shadow-lg col-span-2">
                 <h3 className="mb-3 text-sm font-bold uppercase text-blue-700 flex items-center gap-2">
                     <Zap className="h-4 w-4 text-blue-500" />
                     Top 5 Ən Çox Satılan Məhsul

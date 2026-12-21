@@ -1,18 +1,19 @@
 // src/utils/orders/exportToExcel.ts
 "use client";
+ 
 
-import * as XLSX from "xlsx";
 import type { OrderWithTotal } from "@/types/orders";
 
-export function exportOrdersToExcel(orders: OrderWithTotal[]) {
+export async function exportOrdersToExcel(orders: OrderWithTotal[]) {
   if (!orders.length) return;
+  const XLSX = await import("xlsx");
 
   const rows = orders.map((o) => ({
     ID: o.id,
     Müştəri: o.customerName ?? "Anonim",
     Status: o.status,
-    "Məhsul sayı": (o as any).itemCount ?? o.items.length,
-    "Cəmi məbləğ": o.total.toFixed(2),
+    "Məhsul sayı": o.itemCount ?? o.items.length,
+    "Cəmi məbləğ": Number(o.total).toFixed(2),
     "Yaradılma tarixi": new Date(o.createdAt).toLocaleString("az-AZ"),
   }));
 

@@ -1,0 +1,37 @@
+.yaylaq-product{background:var(--sf-canvas);color:var(--sf-ink);border:1px solid var(--sf-line)}
+.yaylaq-product-toolbar{background:var(--sf-tint);border-bottom:1px solid var(--sf-line)}
+.yaylaq-product-layout{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);align-items:start;gap:clamp(1rem,4vw,3.75rem)}
+.yaylaq-product-layout>div{min-width:0}
+.yaylaq-product-info{padding:clamp(.85rem,2.5vw,2rem);background:var(--sf-surface);border-top:4px solid var(--sf-accent);box-shadow:var(--sf-card-shadow)}
+.yaylaq-product .yaylaq-product-info h1{color:var(--sf-ink);font:500 clamp(2.3rem,4.5vw,4.5rem)/.99 var(--sf-display);letter-spacing:-.055em;margin:.55rem 0}
+.yaylaq-product-gallery>.yaylaq-product-gallery-stage{border-radius:0;background:var(--sf-tint);border:1px solid var(--sf-line);box-shadow:var(--sf-card-shadow)}
+.yaylaq-product-gallery-stage img{padding:clamp(.25rem,1.2vw,1rem)}
+.yaylaq-product-price{background:var(--sf-dark);color:var(--sf-light-ink);padding:1rem;border-left:4px solid var(--sf-accent)}
+.yaylaq-product-price>span:first-child{color:#fff1ce;font:500 clamp(1.9rem,4vw,3.15rem) var(--sf-display)}
+.yaylaq-product-price>span:nth-child(2){color:#ded2bc}
+.yaylaq-product-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5rem),1fr));background:#eae2d0;gap:1px}
+.yaylaq-product-facts>div{background:#fbf4e6;padding:.65rem;overflow-wrap:anywhere}
+.yaylaq-product-facts dt{font-size:.72rem;color:#5e604b}.yaylaq-product-facts dd{margin:.25rem 0 0;font-weight:650;color:#293d30}
+@media(max-width:850px){.yaylaq-product-layout{grid-template-columns:minmax(0,1fr);gap:1.25rem}.yaylaq-product-gallery>.yaylaq-product-gallery-stage{box-shadow:none}.yaylaq-product-info{box-shadow:none}}
+@media(prefers-reduced-motion:reduce){.yaylaq-product *{scroll-behavior:auto;transition:none!important}}
+
+@media(max-width:600px){.yaylaq-product-gallery>.yaylaq-product-gallery-stage:not(.h-full){aspect-ratio:5/4}.yaylaq-product .yaylaq-product-info h1{font-size:clamp(2rem,9vw,3rem)}}
+
+.yaylaq-product { background: linear-gradient(120deg,#eaddc3,#f9f2e5 55%,#eee1ca); }
+.yaylaq-product-info { border-radius: 0 1.65rem .3rem .3rem; }
+.yaylaq-product-gallery>.yaylaq-product-gallery-stage { border-radius: 2.7rem .35rem .35rem .35rem; }
+.yaylaq-product-gallery-stage img { animation: yaylaq-product-enter .72s cubic-bezier(.18,.74,.3,1) both; }
+@keyframes yaylaq-product-enter { from { transform:scale(1.045);opacity:.78 } to { transform:scale(1);opacity:1 } }
+.yaylaq-buy-row > button { background:#254836;color:#fff7df; }
+.yaylaq-buy-row > button:hover:enabled { background:#386047; }
+.yaylaq-product-facts { border:1px solid #dbc9a3; }
+@media(max-width:480px) {
+  .yaylaq-product-layout { gap:.8rem; }
+  .yaylaq-product-gallery>.yaylaq-product-gallery-stage { border-radius:1.55rem .25rem .25rem .25rem; }
+  .yaylaq-product-info { padding:.8rem; }
+  .yaylaq-product-price { padding:.75rem; }
+}
+@media(prefers-reduced-motion:reduce) { .yaylaq-product-gallery-stage img { animation:none; } }
+
+.yaylaq-product { min-width:0; overflow-x:clip; }
+.yaylaq-product-info { min-width:0; overflow-wrap:anywhere; }

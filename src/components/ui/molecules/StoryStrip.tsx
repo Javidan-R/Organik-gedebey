@@ -1,6 +1,6 @@
 'use client';
 
-import { useScroll, useTransform, motion, useInView } from 'framer-motion';
+import { useScroll, useTransform, motion, useInView } from '@/lib/motion';
 import { TreePine, ArrowRight, ExternalLink } from 'lucide-react';
 import { useRef, ReactNode } from 'react';
 
@@ -21,7 +21,7 @@ export interface StoryStripProps {
   backgroundGradient?: string;
   accentColor?: string;
 }
-
+ 
 const DEFAULT_MILESTONES: Milestone[] = [
   { year: '2019', text: 'İlk çatdırılma – 3 ailə' },
   { year: '2021', text: '100+ daimi müştəri' },

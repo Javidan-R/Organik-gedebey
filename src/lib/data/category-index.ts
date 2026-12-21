@@ -1,0 +1,34 @@
+import 'server-only';
+import { unstable_cache } from 'next/cache';
+import { getTableColumns } from 'drizzle-orm';
+import { db } from '@/lib/db';
+import { categories, products } from '@/lib/db/schema';
+import { eq, desc, sql, and } from 'drizzle-orm';
+
+export const getCategoryIndex = unstable_cache(async () => {
+  const cats = await db.select({
+    ...getTableColumns(categories),
+    productsCount: sql<number>`count(${products.id})`.mapWith(Number),
+  }).from(categories)
+    .leftJoin(products, and(eq(products.categoryId, categories.id), eq(products.archived, false)))
+    .where(and(eq(categories.archived, false), eq(categories.isActive, true)))
+    .groupBy(categories.id)
+    .orderBy(desc(categories.isFeatured), desc(categories.displayOrder), desc(categories.createdAt));
+
+  return cats.map((cat) => ({
+    id: cat.id,
+    name: cat.name,
+    slug: cat.slug,
+    description: cat.description ?? undefined,
+    image: cat.imageUrl ?? undefined,
+    imageUrl: cat.imageUrl ?? undefined,
+    color: cat.color,
+    icon: cat.icon,
+    parentId: cat.parentId,
+    displayOrder: cat.displayOrder,
+    isFeatured: cat.isFeatured,
+    archived: cat.archived,
+    productsCount: cat.productsCount,
+    _count: { products: cat.productsCount },
+  }));
+}, ['public-category-index-v2'], { revalidate: 60, tags: ['categories', 'catalog'] });

@@ -5,13 +5,12 @@ import {
   ShoppingCart,
   Menu,
   Grid2X2,
-  Phone,
   User,
-  Heart,
   Package,
+  BookOpen,
   type LucideIcon,
 } from "lucide-react";
-
+ 
 export interface NavItem {
   key: string;
   href?: string;
@@ -33,7 +32,7 @@ export const MAIN_NAV_ITEMS: NavItem[] = [
   { key: "home", href: "/", label: "Ana Səhifə", icon: Home },
   { key: "products", href: "/products", label: "Məhsullar", icon: ShoppingBag },
   { key: "fresh-today", href: "/fresh-today", label: "Bu Gün Gələnlər", icon: Grid2X2 },
-  { key: "chat", href: "/chat", label: "Əlaqə", icon: Heart },
+  { key: "about-us", href: "/about-us", label: "Haqqımızda", icon: BookOpen },
   { key: "baskets", href: "/baskets", label: "Səbətlər", icon: Package },
 
 ];
@@ -53,10 +52,11 @@ export const DESKTOP_DOCK_ITEMS: NavItem[] = [
   { key: "home", href: "/", label: "Ana Səhifə", icon: Home },
   { key: "products", href: "/products", label: "Bütün Məhsullar", icon: ShoppingBag },
   { key: "fresh-today", href: "/fresh-today", label: "Bu Gün Gələnlər", icon: Grid2X2 },
-  { key: "categories", label: "Kateqoriyalar", icon: Grid2X2, action: () => {} },
+  { key: "category", href: "/category", label: "Kateqoriyalar", icon: Grid2X2 },
+  { key: "about-us", href: "/about-us", label: "Haqqımızda", icon: BookOpen },
   { key: "cart", href: "/cart", label: "Səbət", icon: ShoppingCart, badge: 0 },
   { key: "account", href: "/account", label: "Hesabım", icon: User },
 ];
 
 // Axtarış overlay üçün populyar terminlər
-export const POPULAR_SEARCHES = ["Bal", "Tərəvəz", "Meyvə", "Süd məhsulları", "Yumurta"];
+export const POPULAR_SEARCHES = ["Bal", "Tərəvəz", "Meyvə", "Süd məhsulları", "Yumurta" ,];

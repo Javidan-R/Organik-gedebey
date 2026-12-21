@@ -1,13 +1,29 @@
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
 
-// NEW: Scroll to top hook
+const SHOW_AFTER_PX = 600;
+
+// NEW: Scroll to top hook — rAF throttle + passive listener
 export function useScrollToTop(): [boolean, () => void] {
   const [visible, setVisible] = useState(false)
+  const frameRef = useRef<number | null>(null)
+
   useEffect(() => {
-    const onScroll = () => setVisible(window.scrollY > 600)
-    window.addEventListener('scroll', onScroll)
-    return () => window.removeEventListener('scroll', onScroll)
+    const onScroll = () => {
+      // Her scroll event-inde deyil, frame başına bir state update
+      if (frameRef.current !== null) return
+      frameRef.current = requestAnimationFrame(() => {
+        frameRef.current = null
+        setVisible(window.scrollY > SHOW_AFTER_PX)
+      })
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    onScroll() // ilkin vəziyyət
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      if (frameRef.current !== null) cancelAnimationFrame(frameRef.current)
+    }
   }, [])
+
   const scrollToTop = useCallback(() => window.scrollTo({ top: 0, behavior: 'smooth' }), [])
   return [visible, scrollToTop]
 }

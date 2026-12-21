@@ -1,42 +1,112 @@
-import { cryptoId } from "@/lib/store";
+import { cryptoId } from "@/components/admin/products/productEditorFields";
 import { Product, ProductImage } from "@/types/products";
 import { DropResult, DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
-import { Camera, ImageIcon, Link2, GripVertical, Star, Maximize2, Trash2 } from "lucide-react";
-import { useState } from "react";
-import { INPUT_BASE } from "../products/ProductEditModal";
+import {
+  Camera,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  ImageIcon,
+  Link2,
+  GripVertical,
+  Loader2,
+  Star,
+  Maximize2,
+  Trash2,
+  TriangleAlert,
+  X,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import toast from "react-hot-toast";
+import { INPUT_BASE } from "../products/productEditorFields";
 import FormGroup from "../../shared/FormGroup";
-import Image from 'next/image';
+import StorefrontImage from "@/components/StorefrontImage";
+
+const MAX_IMAGES = 10;
+const MAX_FILE_SIZE = 10 * 1024 * 1024; // server ilə eyni limit
+const ACCEPTED_TYPES = /^image\/(png|jpe?g|webp|avif|gif)$/i;
 
 type MediaTabProps = {
   product: Product;
   setProduct: React.Dispatch<React.SetStateAction<Product>>;
 };
 
+function useStableImageIds(images: ProductImage[]) {
+  return useMemo(() => {
+    const occurrences = new Map<string, number>();
+    return images.map((image) => {
+      const source = image.id || image.url;
+      const occurrence = (occurrences.get(source) ?? 0) + 1;
+      occurrences.set(source, occurrence);
+      const id = image.id && occurrence === 1
+        ? image.id
+        : `legacy:${JSON.stringify([source, occurrence])}`;
+      return { ...image, id };
+    });
+  }, [images]);
+}
+
+/**
+ * Yükləməmişdən əvvəl client-side optimizasiya:
+ * 2000px-dən böyük şəkilləri resize edir, WebP-yə çevirir → daha sürətli upload + daha yüngül server.
+ * Qeyri-şəkil / SVG / GIF üçün orijinal qaytarılır.
+ */
+async function optimizeImageFile(file: File): Promise<File> {
+  if (!ACCEPTED_TYPES.test(file.type) || file.type === 'image/gif' || file.type === 'image/svg+xml') {
+    return file;
+  }
+  try {
+    const bitmap = await createImageBitmap(file);
+    const maxDim = 2000;
+    const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+    // Artıq kiçik və yüngüldürsə toxunma
+    if (scale >= 1 && file.size < 400 * 1024) {
+      bitmap.close();
+      return file;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      bitmap.close();
+      return file;
+    }
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob =
+      (await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/webp', 0.85))) ??
+      (await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', 0.85)));
+    if (!blob || blob.size >= file.size) return file; // optimizasiya fayda vermirsə orijinal
+    const name = file.name.replace(/\.[^.]+$/, '') + '.webp';
+    return new File([blob], name, { type: blob.type || 'image/webp' });
+  } catch {
+    return file; // createImageBitmap dəstəklənmirsə orijinal ilə davam et
+  }
+}
+
 export function MediaTab({ product, setProduct }: MediaTabProps) {
   const images = (product.images as ProductImage[]) ?? [];
+  const normalizedImages = useStableImageIds(images);
   const [urlInput, setUrlInput] = useState('');
-  const [isUploading, setIsUploading] = useState(false);
-  const [previewImage, setPreviewImage] = useState<ProductImage | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(null);
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
 
-  // product.images-i normalize edək (köhnə datada id yoxdursa id ver)
-  const normalizedImages: ProductImage[] = images.map((img) => ({
-    id: img.id ?? cryptoId(),
-    url: img.url,
-    alt: img.alt ?? '',
-    source: img.source ?? 'url',
-  }));
-
-  const updateImages = (next: ProductImage[]) => {
-    setProduct((s) => ({
-      ...s,
-      images: next,
-    }));
-  };
+  const updateImages = useCallback(
+    (next: ProductImage[]) => {
+      setProduct((s) => ({ ...s, images: next }));
+    },
+    [setProduct]
+  );
 
   /* 🔹 1. Link ilə şəkil əlavə etmək */
   const handleAddUrlImage = () => {
     const url = urlInput.trim();
     if (!url) return;
+    if (normalizedImages.length >= MAX_IMAGES) {
+      toast.error(`Ən çox ${MAX_IMAGES} şəkil əlavə oluna bilər`);
+      return;
+    }
 
     const newImage: ProductImage = {
       id: cryptoId(),
@@ -47,6 +117,7 @@ export function MediaTab({ product, setProduct }: MediaTabProps) {
 
     updateImages([...normalizedImages, newImage]);
     setUrlInput('');
+    toast.success('Şəkil əlavə edildi');
   };
 
   const handleUrlInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -56,38 +127,88 @@ export function MediaTab({ product, setProduct }: MediaTabProps) {
     }
   };
 
-  /* 🔹 2. Qalereyadan & kameradan şəkil əlavə (high quality) */
- // MediaTab.tsx – handleFileUpload funksiyasını bununla əvəz edin
-const handleFileUpload = async (files: FileList | null) => {
-  if (!files || files.length === 0) return;
-  setIsUploading(true);
+  /* 🔹 2. Paralel upload + client-side optimizasiya + validasiya */
+  const handleFileUpload = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
 
-  const created: ProductImage[] = [];
+    const remaining = MAX_IMAGES - normalizedImages.length;
+    if (remaining <= 0) {
+      toast.error(`Ən çox ${MAX_IMAGES} şəkil əlavə oluna bilər`);
+      return;
+    }
 
-  for (const file of Array.from(files)) {
-    const formData = new FormData();
-    formData.append('file', file);
+    const all = Array.from(files);
+    const accepted = all.filter(
+      (f) => ACCEPTED_TYPES.test(f.type) && f.size <= MAX_FILE_SIZE
+    );
+    const rejected = all.length - accepted.length;
+    const batch = accepted.slice(0, remaining);
 
-    const res = await fetch('/api/upload', {
-      method: 'POST',
-      body: formData,
-    });
+    if (rejected > 0) {
+      toast.error(`${rejected} fayl qəbul edilmədi (yalnız PNG/JPG/WebP/AVIF/GIF, maks 10MB)`);
+    }
+    if (batch.length === 0) return;
+    if (batch.length < accepted.length) {
+      toast(`Yalnız ${remaining} yer qaldığı üçün ${accepted.length - batch.length} fayl atlandı`, {
+        icon: 'ℹ️',
+      });
+    }
 
-    if (!res.ok) continue;
+    setUploadProgress({ done: 0, total: batch.length });
+    let finished = 0;
+    const bumpProgress = () => {
+      finished += 1;
+      setUploadProgress({ done: finished, total: batch.length });
+    };
 
-    const data = await res.json();
+    // Paralel — ardıcıl gözləmə yoxdur; hər fayl əvvəlcə optimallaşdırılır
+    const results = await Promise.allSettled(
+      batch.map((file) =>
+        (async (): Promise<ProductImage> => {
+          const optimized = await optimizeImageFile(file);
+          const formData = new FormData();
+          formData.append('file', optimized);
+          formData.append('folder', 'products');
 
-    created.push({
-      id: cryptoId(),
-      url: data.url, // Cloudinary-dən gələn daimi URL
-      alt: file.name.replace(/\.[^/.]+$/, ''),
-      source: 'upload',
-    });
-  }
+          const res = await fetch('/api/upload', { method: 'POST', body: formData });
+          if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err?.error || `Yükləmə xətası (${res.status})`);
+          }
+          const data = await res.json();
+          if (!data?.url) throw new Error('Serverdən URL qaytarılmadı');
 
-  updateImages([...normalizedImages, ...created]);
-  setIsUploading(false);
-};
+          return {
+            id: cryptoId(),
+            url: data.url as string,
+            alt: file.name.replace(/\.[^/.]+$/, ''),
+            source: 'upload',
+          };
+        })().finally(bumpProgress)
+      )
+    );
+
+    const created = results
+      .filter((r): r is PromiseFulfilledResult<ProductImage> => r.status === 'fulfilled')
+      .map((r) => r.value);
+    const failed = results.length - created.length;
+
+    if (created.length > 0) {
+      updateImages([...normalizedImages, ...created]);
+    }
+    if (failed > 0) {
+      toast.error(`${failed} şəkil yüklənmədi — yenidən cəhd edin`);
+    } else if (created.length > 0) {
+      toast.success(`${created.length} şəkil əlavə edildi`);
+    }
+    setUploadProgress(null);
+  };
+
+  const resetFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
+    handleFileUpload(e.target.files);
+    e.target.value = ''; // eyni faylı yenidən seçmək mümkün olsun
+  };
+
   /* 🔹 3. Drag & Drop reorder */
   const onDragEnd = (result: DropResult) => {
     if (!result.destination) return;
@@ -100,7 +221,7 @@ const handleFileUpload = async (files: FileList | null) => {
   /* 🔹 4. Alt text dəyişmək */
   const handleAltChange = (id: string, alt: string) => {
     const next = normalizedImages.map((img) =>
-      img.id === id ? { ...img, alt } : img,
+      img.id === id ? { ...img, alt } : img
     );
     updateImages(next);
   };
@@ -109,6 +230,7 @@ const handleFileUpload = async (files: FileList | null) => {
   const handleDelete = (id: string) => {
     const next = normalizedImages.filter((img) => img.id !== id);
     updateImages(next);
+    setPreviewIndex((p) => (p !== null && p >= next.length ? null : p));
   };
 
   /* 🔹 6. Əsas şəkil seçmək (ilk sıraya çəkmək) */
@@ -121,33 +243,64 @@ const handleFileUpload = async (files: FileList | null) => {
     updateImages(copy);
   };
 
+  /* 🔹 Preview modal naviqasiya + ESC */
+  const previewImage = previewIndex !== null ? normalizedImages[previewIndex] : null;
+  const goPreview = useCallback(
+    (dir: 1 | -1) => {
+      setPreviewIndex((p) =>
+        p === null ? p : (p + dir + normalizedImages.length) % normalizedImages.length
+      );
+    },
+    [normalizedImages.length]
+  );
+  useEffect(() => {
+    if (previewIndex === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPreviewIndex(null);
+      if (e.key === 'ArrowRight') goPreview(1);
+      if (e.key === 'ArrowLeft') goPreview(-1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [previewIndex, goPreview]);
+
   return (
-    <div className="space-y-6 rounded-2xl bg-white p-4 shadow-inner">
+    <div className="space-y-6 rounded-ui bg-ui-surface p-4 shadow-inner">
       {/* Üst panel: kamera + qalereya + URL ilə əlavə */}
       <div className="flex flex-wrap items-center gap-3">
         {/* Kamera ilə şəkil çək */}
-        <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-100 px-3 py-2 text-xs font-semibold text-emerald-800 shadow-sm hover:bg-emerald-200">
+        <label
+          className={`flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-100 px-3 py-2 text-xs font-semibold text-emerald-800 shadow-sm transition hover:bg-emerald-200 ${
+            uploadProgress ? 'pointer-events-none opacity-60' : ''
+          }`}
+        >
           <Camera className="h-4 w-4" />
           <span>Kameradan çək</span>
           <input
             type="file"
             accept="image/*"
-            capture="environment" // Mobil telefonda arxa kamera açılır
-            onChange={(e) => handleFileUpload(e.target.files)}
+            capture="environment"
+            onChange={resetFileInput}
             className="hidden"
+            disabled={uploadProgress !== null}
           />
         </label>
 
         {/* Qalereyadan şəkil seç */}
-        <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-blue-100 px-3 py-2 text-xs font-semibold text-blue-800 shadow-sm hover:bg-blue-200">
+        <label
+          className={`flex cursor-pointer items-center gap-2 rounded-xl bg-blue-100 px-3 py-2 text-xs font-semibold text-blue-800 shadow-sm transition hover:bg-blue-200 ${
+            uploadProgress ? 'pointer-events-none opacity-60' : ''
+          }`}
+        >
           <ImageIcon className="h-4 w-4" />
           <span>Qalereyadan seç</span>
           <input
             type="file"
             accept="image/*"
             multiple
-            onChange={(e) => handleFileUpload(e.target.files)}
+            onChange={resetFileInput}
             className="hidden"
+            disabled={uploadProgress !== null}
           />
         </label>
 
@@ -169,7 +322,7 @@ const handleFileUpload = async (files: FileList | null) => {
           <button
             type="button"
             onClick={handleAddUrlImage}
-            className="inline-flex items-center gap-1 rounded-xl bg-gray-900 px-3 py-2 text-xs font-semibold text-white shadow hover:bg-black"
+            className="inline-flex items-center gap-1 rounded-xl bg-gray-900 px-3 py-2 text-xs font-semibold text-white shadow transition hover:bg-black"
           >
             <ImageIcon className="h-3 w-3" />
             Əlavə et
@@ -177,15 +330,46 @@ const handleFileUpload = async (files: FileList | null) => {
         </div>
       </div>
 
-      {isUploading && (
-        <p className="text-xs text-emerald-600">Şəkillər yüklənir...</p>
+      {/* Upload progress */}
+      {uploadProgress && (
+        <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+          <Loader2 className="h-4 w-4 animate-spin text-emerald-600" />
+          <div className="flex-1">
+            <p className="text-xs font-semibold text-emerald-800">
+              Şəkillər yüklənir… {uploadProgress.done}/{uploadProgress.total}
+            </p>
+            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-emerald-100">
+              <div
+                className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                style={{
+                  width: `${Math.round((uploadProgress.done / Math.max(1, uploadProgress.total)) * 100)}%`,
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Limit göstəricisi */}
+      {normalizedImages.length > 0 && (
+        <p className="text-[11px] text-gray-400">
+          {normalizedImages.length}/{MAX_IMAGES} şəkil — birinci şəkil əsasdır
+        </p>
       )}
 
       {/* Əgər şəkil yoxdursa info kart */}
       {normalizedImages.length === 0 && (
-        <div className="flex items-center justify-center rounded-2xl border border-dashed border-gray-300 bg-gray-50 p-8 text-center text-xs text-gray-500">
-          Hələ şəkil əlavə edilməyib. Kameradan çəkə, qalereyadan seçə və ya link
-          ilə şəkil əlavə edə bilərsiniz.
+        <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-gray-300 bg-gray-50 p-8 text-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-100">
+            <ImageIcon className="h-6 w-6 text-emerald-600" />
+          </div>
+          <p className="text-xs font-medium text-gray-600">
+            Hələ şəkil əlavə edilməyib
+          </p>
+          <p className="max-w-xs text-[11px] text-gray-400">
+            Kameradan çəkə, qalereyadan seçə və ya link ilə şəkil əlavə edə
+            bilərsiniz. Şəkillər avtomatik optimallaşdırılır.
+          </p>
         </div>
       )}
 
@@ -214,7 +398,7 @@ const handleFileUpload = async (files: FileList | null) => {
                         {/* Drag handle */}
                         <div
                           {...provided.dragHandleProps}
-                          className="absolute left-2 top-2 flex cursor-grab items-center rounded-full bg-black/30 px-1 py-0.5 text-[10px] text-white"
+                          className="absolute left-2 top-2 z-10 flex cursor-grab items-center rounded-full bg-black/30 px-1 py-0.5 text-[10px] text-white backdrop-blur-sm"
                         >
                           <GripVertical className="mr-1 h-3 w-3" />
                           {index + 1}
@@ -222,15 +406,24 @@ const handleFileUpload = async (files: FileList | null) => {
 
                         {/* Şəkil preview */}
                         <div
-                          className="relative aspect-square cursor-pointer overflow-hidden rounded-xl bg-gray-100"
-                          onClick={() => setPreviewImage(img)}
+                          className="group relative aspect-square cursor-pointer overflow-hidden rounded-xl bg-gray-100"
+                          onClick={() => setPreviewIndex(index)}
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`Şəkil ${index + 1} böyüt`}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setPreviewIndex(index);
+                            }
+                          }}
                         >
-                          <Image
+                          <StorefrontImage
                             src={img.url || ''}
                             alt={img.alt || `Məhsul şəkli ${index + 1}`}
                             fill
                             sizes="240px"
-                            className="object-cover"
+                            className="object-cover transition-transform duration-300 group-hover:scale-105"
                           />
                           {index === 0 && (
                             <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold text-white shadow">
@@ -238,13 +431,10 @@ const handleFileUpload = async (files: FileList | null) => {
                               Əsas
                             </span>
                           )}
-                          <button
-                            type="button"
-                            className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-full bg-black/50 px-2 py-0.5 text-[10px] text-white hover:bg-black/70"
-                          >
+                          <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-black/50 px-2 py-0.5 text-[10px] text-white opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100">
                             <Maximize2 className="h-3 w-3" />
                             Böyüt
-                          </button>
+                          </span>
                         </div>
 
                         {/* Alt text */}
@@ -260,7 +450,18 @@ const handleFileUpload = async (files: FileList | null) => {
 
                         {/* Alt panel: mənbə, əsas etmə, silmə */}
                         <div className="flex items-center justify-between text-[10px] text-gray-500">
-                          <span className="rounded-full bg-white px-2 py-0.5">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 ${
+                              img.source === 'upload'
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-blue-50 text-blue-700'
+                            }`}
+                          >
+                            {img.source === 'upload' ? (
+                              <CheckCircle2 className="h-3 w-3" />
+                            ) : (
+                              <Link2 className="h-3 w-3" />
+                            )}
                             {img.source === 'upload' ? 'Yüklənib' : 'Link'}
                           </span>
                           <div className="flex items-center gap-1">
@@ -268,7 +469,7 @@ const handleFileUpload = async (files: FileList | null) => {
                               <button
                                 type="button"
                                 onClick={() => handleSetPrimary(img.id!)}
-                                className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-100"
+                                className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 transition hover:bg-emerald-100"
                               >
                                 Əsas et
                               </button>
@@ -276,7 +477,8 @@ const handleFileUpload = async (files: FileList | null) => {
                             <button
                               type="button"
                               onClick={() => handleDelete(img.id!)}
-                              className="rounded-full bg-red-50 p-1 text-red-600 hover:bg-red-100"
+                              aria-label="Şəkli sil"
+                              className="rounded-full bg-red-50 p-1 text-red-600 transition hover:bg-red-100"
                             >
                               <Trash2 className="h-3 w-3" />
                             </button>
@@ -294,7 +496,7 @@ const handleFileUpload = async (files: FileList | null) => {
         </DragDropContext>
       )}
 
-      {/* Video URL hissəsi (səndəki kimi qalır) */}
+      {/* Video URL hissəsi */}
       <FormGroup
         label="Video URL (opsional)"
         icon={<ImageIcon className="h-4 w-4" />}
@@ -311,30 +513,86 @@ const handleFileUpload = async (files: FileList | null) => {
         />
       </FormGroup>
 
-      {/* Böyüdülmüş preview modalı */}
-      {previewImage && (
+      {/* Premium preview modal — ESC/oxlarla naviqasiya */}
+      {previewImage && previewIndex !== null && (
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 p-4"
-          onClick={() => setPreviewImage(null)}
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => setPreviewIndex(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Şəkil önizləmə ${previewIndex + 1}/${normalizedImages.length}`}
         >
           <div
-            className="relative max-h-[90vh] w-full max-w-3xl overflow-hidden rounded-3xl bg-black"
+            className="relative flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl bg-neutral-900 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <Image
-              src={previewImage.url || ''}
-              alt={previewImage.alt || 'Preview'}
-              width={1600}
-              height={1200}
-              className="h-full w-full object-contain"
-            />
-            <button
-              type="button"
-              onClick={() => setPreviewImage(null)}
-              className="absolute right-4 top-4 rounded-full bg-black/70 px-3 py-1 text-xs font-semibold text-white hover:bg-black"
-            >
-              Bağla
-            </button>
+            {/* Header */}
+            <div className="flex items-center justify-between border-b border-white/10 px-5 py-3">
+              <div className="flex items-center gap-3">
+                <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-white">
+                  {previewIndex + 1} / {normalizedImages.length}
+                </span>
+                {previewImage.alt && (
+                  <span className="max-w-[240px] truncate text-xs text-white/60">
+                    {previewImage.alt}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewIndex(null)}
+                aria-label="Bağla"
+                className="rounded-full bg-white/10 p-2 text-white transition hover:bg-white/20"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Şəkil */}
+            <div className="relative flex-1 overflow-hidden bg-black/40">
+              <StorefrontImage
+                src={previewImage.url || ''}
+                alt={previewImage.alt || 'Preview'}
+                fill
+                sizes="(max-width: 896px) 100vw, 896px"
+                className="object-contain"
+              />
+              {normalizedImages.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => goPreview(-1)}
+                    aria-label="Əvvəlki şəkil"
+                    className="absolute left-3 top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-2.5 text-white backdrop-blur-sm transition hover:bg-black/70"
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => goPreview(1)}
+                    aria-label="Növbəti şəkil"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-2.5 text-white backdrop-blur-sm transition hover:bg-black/70"
+                  >
+                    <ChevronRight className="h-5 w-5" />
+                  </button>
+                </>
+              )}
+            </div>
+
+            {/* Alt Footer: mənbə + xəbərdarlıq */}
+            <div className="flex items-center justify-between border-t border-white/10 px-5 py-3">
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-white/50">
+                {previewImage.source === 'upload' ? (
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                ) : (
+                  <TriangleAlert className="h-3.5 w-3.5 text-amber-400" />
+                )}
+                {previewImage.source === 'upload'
+                  ? 'Cloudinary-də saxlanılır'
+                  : 'Xarici link — mövcudluğu zəmanət verilmir'}
+              </span>
+              <span className="text-[11px] text-white/40">ESC — bağla · ← → — keçid</span>
+            </div>
           </div>
         </div>
       )}

@@ -54,7 +54,7 @@ export type Account = {
   id: string;
   name: string;          // "Kassa", "Bank - Kapital", "POS - ABB"
   type: 'cash' | 'bank' | 'pos' | 'wallet';
-  currency?: 'AZN';
+  currency?: string;
   balance: Money;        // realtime balans (auto-deriv, state-də saxlanmır)
 };
 
@@ -64,6 +64,7 @@ export type Expense = {
   category: string  // əvvəllər enum idi, indi azaddır
   amount: number
   accountId?: string
+  description?: string
 }
 export type Purchase = {
   id: string;

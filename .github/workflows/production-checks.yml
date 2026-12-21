@@ -1,0 +1,71 @@
+name: Production checks
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  release-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci-postgres
+          POSTGRES_DB: yaylaq_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:ci-postgres@127.0.0.1:5432/yaylaq_ci
+      RETAIL_TEST_PG_SOCKET: 127.0.0.1
+      PGUSER: postgres
+      PGPASSWORD: ci-postgres
+      NEXTAUTH_URL: https://yaylaq.example.invalid
+      NEXTAUTH_SECRET: ci-only-session-secret-not-for-production
+      CSRF_SECRET: ci-only-csrf-secret-not-for-production
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run check:syntax
+      - run: npm run audit:routes
+      - run: npm test -- --runInBand
+      - run: npm run test:regression && npm run test:retail
+      - name: Provision test schema
+        run: |
+          npm run db:bootstrap
+          npm run migrate:retail
+          npm run migrate:retail
+          psql -X -v ON_ERROR_STOP=1 "$DATABASE_URL" -f drizzle/manual/006_finance_integrity.sql -f drizzle/manual/007_daily_reporting_indexes.sql
+          npm run audit:db -- --require-indexes
+          npm run test:fresh:db
+      - name: Build release image
+        run: |
+          docker build --tag yaylaq-ci \
+            --build-arg NEXT_PUBLIC_SITE_URL=https://yaylaq.example.invalid \
+            --build-arg NEXT_PUBLIC_APP_URL=https://yaylaq.example.invalid .
+      - name: Smoke test release image
+        run: |
+          docker run --detach --name yaylaq-smoke --network host \
+            -e DATABASE_URL -e NEXTAUTH_URL -e NEXTAUTH_SECRET -e CSRF_SECRET yaylaq-ci
+          trap 'docker logs yaylaq-smoke; docker rm -f yaylaq-smoke' EXIT
+          curl --fail --silent --show-error --retry 15 --retry-delay 2 --retry-connrefused http://127.0.0.1:3000/api/health
+          curl --fail --silent --show-error http://127.0.0.1:3000/ -o /dev/null
+          curl --fail --silent --show-error 'http://127.0.0.1:3000/api/products?limit=1' -o /dev/null
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:3000/api/admin/retail)" = 401

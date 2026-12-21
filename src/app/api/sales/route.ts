@@ -1,326 +1,127 @@
-// app/api/sales/route.ts
-import { NextRequest, NextResponse } from "next/server"
-import { db } from "@/lib/db"
-import {
-  orders,
-  orderItems,
-  productVariants,
-  products,
-  inventoryLogs,
-  adminLogs,
-} from "@/lib/db/schema"
-import { eq, inArray } from "drizzle-orm"
-import { requireAuth } from "@/lib/auth"
-import { z } from "zod"
+import { createHash, randomUUID } from 'node:crypto';
+import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/lib/db';
+import { orders, orderItems, productVariants, products, inventoryLogs, adminLogs, financeAccounts, financeLedger } from '@/lib/db/schema';
+import { and, eq, inArray, asc, sql } from 'drizzle-orm';
+import { requireAuth, AuthError } from '@/lib/auth';
+import { requireCsrf } from '@/lib/csrf';
+import { z } from 'zod';
+import { logger } from '@/lib/logger';
+import { CommerceError } from '@/lib/commerce/errors';
+import { posPayment, posQuantities } from '@/lib/commerce/pos';
+import { lineTotal } from '@/lib/commerce/rules';
+import { finalPrice } from '@/lib/calc';
 
-// ============================================
-// POST /api/sales (POS Satış)
-// ============================================
-const createSaleSchema = z.object({
-  items: z.array(z.object({
-    productId: z.string().uuid(),
-    variantId: z.string().uuid(),
-    productName: z.string().min(1),
-    variantName: z.string().min(1),
-    qty: z.number().positive().int(),
-    unitPrice: z.number().positive(),
-    lineTotal: z.number().positive(),
-    unit: z.string().default("ədəd"),
-    costPrice: z.number().optional(),
-  })).min(1, "Ən azı 1 məhsul olmalıdır"),
-  
-  customerName: z.string().default("Walk-in Customer"),
-  customerPhone: z.string().default(""),
-  note: z.string().optional().nullable(),
-  
-  paymentMethod: z.enum(["cash", "card", "mixed"]),
-  cashAmount: z.number().min(0).default(0),
-  cardAmount: z.number().min(0).default(0),
-})
+const schema = z.object({
+  saleId: z.uuid().optional(),
+  expectedTotalCents: z.number().int().nonnegative().optional(),
+  items: z.array(z.object({ productId: z.string().uuid(), variantId: z.string().uuid(), qty: z.number().int().min(1).max(100) })).min(1).max(100),
+  customerName: z.string().trim().min(1).max(200).default('Mağaza müştərisi'),
+  customerPhone: z.string().trim().max(20).default(''),
+  note: z.string().max(2000).nullish(),
+  paymentMethod: z.enum(['cash', 'card', 'mixed']),
+  cashAmount: z.number().finite().min(0).max(99999999).default(0),
+  cardAmount: z.number().finite().min(0).max(99999999).default(0),
+});
 
 export async function POST(request: NextRequest) {
   try {
-    // Auth yoxlaması - yalnız admin, menecer və anbar işçiləri
-    const session = await requireAuth(["ADMIN", "MANAGER", "WAREHOUSE_STAFF"])
-    const userId = session.user?.id
-    
-    if (!userId) {
-      return NextResponse.json(
-        { error: "İstifadəçi identifikasiyası tapılmadı" },
-        { status: 401 }
-      )
-    }
-    
-    const body = await request.json()
-    const validatedData = createSaleSchema.parse(body)
-    
-    // ==========================================
-    // Ümumi məbləği hesabla
-    // ==========================================
-    const subtotal = validatedData.items.reduce(
-      (sum, item) => sum + item.lineTotal, 
-      0
-    )
-    
-    // ==========================================
-    // Ödəniş validasiyası
-    // ==========================================
-    let actualCash = 0
-    let actualCard = 0
-    
-    if (validatedData.paymentMethod === "cash") {
-      actualCash = validatedData.cashAmount
-    } else if (validatedData.paymentMethod === "card") {
-      actualCard = validatedData.cardAmount
-    } else if (validatedData.paymentMethod === "mixed") {
-      actualCash = validatedData.cashAmount
-      actualCard = validatedData.cardAmount
-    }
-    
-    const totalPaid = actualCash + actualCard
-    
-    if (totalPaid < subtotal) {
-      return NextResponse.json(
-        { 
-          error: `Ödəniş kifayət deyil. Tələb: ${subtotal.toFixed(2)} AZN, Ödənildi: ${totalPaid.toFixed(2)} AZN` 
-        },
-        { status: 400 }
-      )
-    }
-    
-    // ==========================================
-    // Stok yoxlaması
-    // ==========================================
-    const variantIds = validatedData.items.map(item => item.variantId)
-    
-    // Drizzle `inArray` istifadə edərək variantları çək
-    const variantsData = await db
-      .select()
-      .from(productVariants)
-      .where(inArray(productVariants.id, variantIds))
-    
-    // Tapılmayan variantları yoxla
-    const foundIds = new Set(variantsData.map(v => v.id))
-    const missingVariants = validatedData.items.filter(
-      item => !foundIds.has(item.variantId)
-    )
-    
-    if (missingVariants.length > 0) {
-      return NextResponse.json(
-        { 
-          error: `Variant tapılmadı: ${missingVariants.map(v => v.variantName).join(', ')}` 
-        },
-        { status: 400 }
-      )
-    }
-    
-    // Stok yetərliliyini yoxla
-    for (const item of validatedData.items) {
-      const variant = variantsData.find(v => v.id === item.variantId)!
-      
-      if (variant.stock < item.qty) {
-        return NextResponse.json(
-          { 
-            error: `${item.productName} üçün kifayət qədər stok yoxdur. Mövcud: ${variant.stock}, Tələb: ${item.qty}` 
-          },
-          { status: 400 }
-        )
-      }
-    }
-    
-    // ==========================================
-    // Sifariş nömrəsi generasiya et
-    // ==========================================
-    const year = new Date().getFullYear()
-    const timestamp = Date.now().toString().slice(-6)
-    const random = Math.random().toString(36).substring(2, 5).toUpperCase()
-    const orderNumber = `POS-${year}-${timestamp}-${random}`
-    
-    // ==========================================
-    // Transaction: Satışı yarat, stoku yenilə, log yaz
-    // ==========================================
-    const result = await db.transaction(async (tx) => {
-      
-      // 1. Sifarişi yarat
-      const [newOrder] = await tx
-        .insert(orders)
-        .values({
-          orderNumber,
-          userId: userId, // string (UUID)
-          customerName: validatedData.customerName,
-          customerPhone: validatedData.customerPhone,
-          deliveryAddressText: "POS - Mağaza daxili satış",
-          
-          // Maliyyə
-          subtotal: subtotal.toFixed(2),
-          discountAmount: "0",
-          deliveryFee: "0",
-          total: subtotal.toFixed(2),
-          
-          // Ödəniş
-          paymentMethod: validatedData.paymentMethod === "cash" 
-            ? "CASH_ON_DELIVERY" 
-            : validatedData.paymentMethod === "card" 
-              ? "CARD" 
-              : "BANK_TRANSFER",
-          paymentStatus: "PAID",
-          
-          // Status - POS satışlar dərhal çatdırılır
-          status: "DELIVERED",
-          confirmedAt: new Date(),
-          deliveredAt: new Date(),
-          
-          // Qeydlər
-          customerNotes: validatedData.note || null,
-          adminNotes: `POS satış. Nağd: ${actualCash} AZN, Kart: ${actualCard} AZN`,
-        })
-        .returning()
-      
-      // 2. Sifariş bəndlərini yarat
-      await tx.insert(orderItems).values(
-        validatedData.items.map(item => ({
-          orderId: newOrder.id,
-          productId: item.productId,
-          variantId: item.variantId,
-          productName: item.productName,
-          variantName: item.variantName,
-          qty: item.qty,
-          unit: item.unit,
-          priceAtOrder: item.unitPrice.toFixed(2),
-          costAtOrder: item.costPrice ? item.costPrice.toFixed(2) : null,
-          subtotal: item.lineTotal.toFixed(2),
-        }))
-      )
-      
-      // 3. Stoku yenilə və inventar loqlarını yaz
-      for (const item of validatedData.items) {
-        const variant = variantsData.find(v => v.id === item.variantId)!
-        const newStock = variant.stock - item.qty
-        
-        // Stok yeniləmə
-        await tx
-          .update(productVariants)
-          .set({ 
-            stock: newStock,
-            updatedAt: new Date()
-          })
-          .where(eq(productVariants.id, variant.id))
-        
-        // İnventar log
-        await tx.insert(inventoryLogs).values({
-          productId: item.productId,
-          variantId: item.variantId,
-          type: "SALE",
-          qtyChange: -item.qty,
-          qtyBefore: variant.stock,
-          qtyAfter: newStock,
-          unit: item.unit,
-          refType: "ORDER",
-          refId: newOrder.id,
-          costPerUnit: item.costPrice ? item.costPrice.toFixed(2) : null,
-          totalCost: item.costPrice ? (item.costPrice * item.qty).toFixed(2) : null,
-          notes: `POS satış #${orderNumber}`,
-          createdBy: userId,
-        })
-      }
-      
-      // 4. Admin log
-      await tx.insert(adminLogs).values({
-        userId: userId,
-        action: "POS_SALE",
-        entityType: "ORDER",
-        entityId: newOrder.id,
-        details: {
-          orderNumber: newOrder.orderNumber,
-          subtotal: subtotal.toFixed(2),
-          total: subtotal.toFixed(2),
-          itemCount: validatedData.items.length,
-          paymentMethod: validatedData.paymentMethod,
-          cashAmount: actualCash,
-          cardAmount: actualCard,
-          items: validatedData.items.map(item => ({
-            productId: item.productId,
-            variantId: item.variantId,
-            productName: item.productName,
-            variantName: item.variantName,
-            qty: item.qty,
-            unitPrice: item.unitPrice,
-            lineTotal: item.lineTotal,
-          })),
-        },
-      })
-      
-      return newOrder
-    })
-    
-    // ==========================================
-    // Cavab hazırla
-    // ==========================================
-    const change = Math.max(0, totalPaid - subtotal)
-    
-    // Satış detallarını əlavə et
-    const completeOrder = await db.query.orders.findFirst({
-      where: eq(orders.id, result.id),
-      with: {
-        items: {
-          with: {
-            product: true,
-            variant: true,
+    const { user } = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'SELLER']);
+    await requireCsrf(request);
+    const input = schema.parse(await request.json().catch(() => null));
+    const quantities = posQuantities(input.items);
+    const now = new Date();
+    const saleId = input.saleId ?? randomUUID();
+    const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex');
+    const amount = (cents: number) => (cents / 100).toFixed(2);
+    const result = await db.transaction(async tx => {
+      if (input.saleId) {
+        await tx.execute(sql`select pg_advisory_xact_lock(3, hashtext(${saleId}))`);
+        const existing = await tx.query.orders.findFirst({ where: eq(orders.id, saleId), with: { items: true } });
+        if (existing) {
+          const [log] = await tx.select({ details: adminLogs.details }).from(adminLogs)
+            .where(and(eq(adminLogs.entityId, saleId), eq(adminLogs.userId, user.id), eq(adminLogs.action, 'POS_SALE'))).limit(1);
+          const saved = log?.details as { fingerprint?: string; receipt?: unknown; payment?: unknown } | undefined;
+          if (saved?.fingerprint !== fingerprint || !saved.receipt || !saved.payment) {
+            throw new CommerceError('Satış sorğusu artıq istifadə olunub', 409);
           }
+          return { order: existing, payment: saved.payment, receipt: saved.receipt };
         }
       }
-    })
-    
-    return NextResponse.json({
-      success: true,
-      message: "Satış uğurla tamamlandı",
-      order: completeOrder,
-      payment: {
-        subtotal: subtotal.toFixed(2),
-        total: subtotal.toFixed(2),
-        paid: totalPaid.toFixed(2),
-        change: change.toFixed(2),
-        method: validatedData.paymentMethod,
-        cash: actualCash.toFixed(2),
-        card: actualCard.toFixed(2),
-      },
-      receipt: {
-        orderNumber: result.orderNumber,
-        date: new Date().toISOString(),
-        items: validatedData.items.map(item => ({
-          productName: item.productName,
-          variantName: item.variantName,
-          qty: item.qty,
-          unitPrice: item.unitPrice.toFixed(2),
-          lineTotal: item.lineTotal.toFixed(2),
-        })),
-        subtotal: subtotal.toFixed(2),
-        total: subtotal.toFixed(2),
-        paid: totalPaid.toFixed(2),
-        change: change.toFixed(2),
-        paymentMethod: validatedData.paymentMethod,
+      // Lock variants in a stable order so concurrent POS and admin writes cannot oversell.
+      const variants = await tx.select().from(productVariants).where(inArray(productVariants.id, [...quantities.keys()])).orderBy(asc(productVariants.id)).for('update');
+      if (variants.length !== quantities.size) throw new CommerceError('Variant tapılmadı');
+      const catalog = await tx.select().from(products).where(inArray(products.id, [...new Set(variants.map(variant => variant.productId))]));
+      const productMap = new Map(catalog.map(product => [product.id, product]));
+      const lines = variants.map(variant => {
+        const requested = quantities.get(variant.id)!;
+        const product = productMap.get(variant.productId);
+        if (!product || product.archived || requested.productId !== product.id) throw new CommerceError('Məhsul və variant uyğun deyil və ya arxivdədir');
+        if (requested.qty > variant.stock) throw new CommerceError(`${product.name}: stok kifayət deyil`);
+        const discountActive = (!product.discountStart || product.discountStart <= now) && (!product.discountEnd || product.discountEnd >= now);
+        const price = finalPrice(Number(variant.basePrice), discountActive ? product.discountType : null, Number(product.discountValue ?? 0));
+        return { productId: product.id, variantId: variant.id, productName: product.name, variantName: variant.name,
+          qty: requested.qty, unit: variant.unit ?? product.unit, price, cost: Number(variant.costPrice ?? product.costPrice ?? 0),
+          cents: lineTotal(price, requested.qty), previousStock: variant.stock };
+      });
+      const totalCents = lines.reduce((sum, line) => sum + line.cents, 0);
+      if (input.expectedTotalCents !== undefined && totalCents !== input.expectedTotalCents) {
+        throw new CommerceError('Məhsul qiyməti dəyişdi. Yeni məbləği yoxlayın.', 409);
       }
-    }, { status: 201 })
-    
+      const payment = posPayment(totalCents, input.paymentMethod, input.cashAmount, input.cardAmount);
+      const accounts = await tx.select().from(financeAccounts).where(inArray(financeAccounts.type, ['cash', 'pos'])).orderBy(asc(financeAccounts.id));
+      const cashAccount = accounts.find(account => account.type === 'cash');
+      const cardAccount = accounts.find(account => account.type === 'pos');
+      if ((payment.cashCents > 0 && !cashAccount) || (payment.cardCents > 0 && !cardAccount)) throw new CommerceError('Ödəniş üçün nağd/POS hesabı qurulmayıb', 409);
+      const orderNumber = `POS-${saleId}`;
+      const [order] = await tx.insert(orders).values({
+        id: saleId, orderNumber, userId: null, customerName: input.customerName, customerPhone: input.customerPhone,
+        customerEmail: null, deliveryAddressText: 'POS — mağaza daxili satış', subtotal: (totalCents / 100).toFixed(2),
+        total: (totalCents / 100).toFixed(2), discountAmount: '0', deliveryFee: '0', couponDiscount: '0',
+        paymentMethod: input.paymentMethod === 'cash' ? 'CASH_ON_DELIVERY' : input.paymentMethod === 'card' ? 'CARD' : 'BANK_TRANSFER',
+        paymentStatus: 'PAID', status: 'DELIVERED', confirmedAt: now, deliveredAt: now,
+        customerNotes: input.note ?? null, adminNotes: `POS: nağd ${(payment.cashCents / 100).toFixed(2)}, kart ${(payment.cardCents / 100).toFixed(2)}; operator ${user.id}`,
+      }).returning();
+      if (!order) throw new Error('Order insert returned no row');
+      const items = await tx.insert(orderItems).values(lines.map(line => ({
+        orderId: order.id, productId: line.productId, variantId: line.variantId, productName: line.productName,
+        variantName: line.variantName, qty: line.qty, unit: line.unit, priceAtOrder: line.price.toFixed(2),
+        costAtOrder: line.cost.toFixed(2), subtotal: (line.cents / 100).toFixed(2),
+      }))).returning();
+      for (const line of lines) {
+        await tx.update(productVariants).set({ stock: line.previousStock - line.qty, updatedAt: now }).where(eq(productVariants.id, line.variantId));
+      }
+      await tx.insert(inventoryLogs).values(lines.map(line => ({
+        productId: line.productId, variantId: line.variantId, type: 'SALE' as const, qtyChange: -line.qty,
+        qtyBefore: line.previousStock, qtyAfter: line.previousStock - line.qty, unit: line.unit,
+        refType: 'ORDER', refId: order.id, costPerUnit: line.cost.toFixed(2), totalCost: (line.cost * line.qty).toFixed(2),
+        notes: `POS #${orderNumber}`, createdBy: user.id,
+      })));
+      const ledger = [
+        ...(payment.cashCents > 0 && cashAccount ? [{ accountId: cashAccount.id, amount: (payment.cashCents / 100).toFixed(2) }] : []),
+        ...(payment.cardCents > 0 && cardAccount ? [{ accountId: cardAccount.id, amount: (payment.cardCents / 100).toFixed(2) }] : []),
+      ];
+      if (ledger.length) await tx.insert(financeLedger).values(ledger.map(entry => ({ ...entry, date: now, type: 'in', refKind: 'order', refId: order.id, memo: `POS #${orderNumber}` })));
+      const paymentSummary = {
+        subtotal: amount(totalCents), total: amount(totalCents), paid: amount(payment.tenderedCents),
+        change: amount(payment.changeCents), method: input.paymentMethod, cash: amount(payment.cashCents), card: amount(payment.cardCents),
+      };
+      const receipt = {
+        orderNumber, date: now.toISOString(),
+        items: lines.map(line => ({ productName: line.productName, variantName: line.variantName, qty: line.qty, unitPrice: line.price.toFixed(2), lineTotal: amount(line.cents) })),
+        subtotal: paymentSummary.subtotal, total: paymentSummary.total, paid: paymentSummary.paid, change: paymentSummary.change, paymentMethod: input.paymentMethod,
+      };
+      await tx.insert(adminLogs).values({
+        userId: user.id, action: 'POS_SALE', entityType: 'ORDER', entityId: order.id,
+        details: { orderNumber, total: order.total, paymentMethod: input.paymentMethod, fingerprint, receipt, payment: paymentSummary },
+      });
+      return { order: { ...order, items }, payment: paymentSummary, receipt };
+    });
+    return NextResponse.json({ success: true, message: 'Satış tamamlandı', ...result }, { status: 201, headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
-    // Zod validasiya xətası
-    if (error instanceof z.ZodError) {
-      return NextResponse.json(
-        { 
-          error: "Validasiya xətası", 
-          details: error.issues.map(e => ({
-            field: e.path.join('.'),
-            message: e.message,
-          }))
-        },
-        { status: 400 }
-      )
-    }
-    
-    console.error("POS satış xətası:", error)
-    return NextResponse.json(
-      { error: "Satış tamamlanmadı. Zəhmət olmasa yenidən cəhd edin." },
-      { status: 500 }
-    )
+    if (error instanceof AuthError || error instanceof CommerceError) return NextResponse.json({ error: error.message }, { status: error.status });
+    if (error instanceof z.ZodError) return NextResponse.json({ error: 'Validasiya xətası', details: error.issues }, { status: 400 });
+    logger.error('[sales] POS failed', { error });
+    return NextResponse.json({ error: 'Satış tamamlanmadı. Yenidən cəhd edin.' }, { status: 500 });
   }
 }

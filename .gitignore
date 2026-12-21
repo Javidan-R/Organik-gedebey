@@ -30,9 +30,14 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
-.env*
-
+# env files (NEVER commit real secrets)
+.env
+.env.local
+.env.local.bak
+.env.local.example
+.env.production
+.env.production.local
+.vscode/
 # vercel
 .vercel
 
@@ -43,4 +48,7 @@ next-env.d.ts
 /src/generated/prisma
 # Drizzle
 /drizzle/*
-!/drizzle/schema.ts # Əgər schema oradadırsa
+!/drizzle/manual/
+# Local dependency/cache recovery backups
+/node_modules.*/
+/.next-*/

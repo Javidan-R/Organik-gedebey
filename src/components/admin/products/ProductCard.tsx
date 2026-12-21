@@ -1,7 +1,8 @@
 'use client';
 
 import Image from 'next/image';
-import { memo, useMemo, useState, useCallback } from 'react';
+import toast from 'react-hot-toast';
+import { memo, useMemo, useState, useCallback, type CSSProperties } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   XCircle,
@@ -39,8 +40,7 @@ import {
 import { Button } from '@/components/atoms/button';
 import { ProductCardProps, ProductImage } from '@/types/products';
 import { safeImageUrl, currency } from '@/helpers';
-import { DeleteConfirmToast } from '../molecules/Deleteconfirmtoast';
-
+import {DeleteConfirmToast} from "@/components/admin/molecules/DeleteConfirmToast"
 // ─── COLOUR PALETTE ──────────────────────────────────────────────
 const PROFIT_COLORS = {
   positive: { bg: 'bg-emerald-50 border-emerald-200', text: 'text-emerald-700', line: 'bg-emerald-500' },
@@ -129,7 +129,7 @@ const MobileActionMenu = memo<MobileMenuProps>(({
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.9, y: -8 }}
           transition={{ type: 'spring', stiffness: 320, damping: 24 }}
-          className="absolute right-2 top-12 z-50 min-w-[180px] rounded-2xl bg-white shadow-[0_8px_40px_rgba(0,0,0,0.18)] ring-1 ring-slate-900/8 overflow-hidden"
+          className="absolute right-2 top-12 z-50 min-w-[180px] rounded-ui bg-ui-surface shadow-[0_8px_40px_rgba(0,0,0,0.18)] ring-1 ring-slate-900/8 overflow-hidden"
         >
           {hasSlug && (
             <a
@@ -182,6 +182,7 @@ const EnhancedProductCardBase = ({
   unarchiveProduct,
   deleteProduct,
   viewMode = 'grid',
+  index = 0,
 }: ProductCardProps) => {
 
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -198,10 +199,11 @@ const EnhancedProductCardBase = ({
   const isArchived   = p.archived ?? false;
   const hasSlug      = !!p.slug;
 
+  const [referenceTime] = useState(Date.now);
   const productAgeDays = useMemo(() => {
-    const days = Math.floor((Date.now() - new Date(p.createdAt).getTime()) / 86_400_000);
+    const days = Math.floor((referenceTime - new Date(p.createdAt).getTime()) / 86_400_000);
     return Math.max(0, days);
-  }, [p.createdAt]);
+  }, [p.createdAt, referenceTime]);
 
   const financialMetrics = useMemo(() => {
     let totalCost = 0, potentialRevenue = 0, totalStockQty = 0;
@@ -229,12 +231,16 @@ const EnhancedProductCardBase = ({
   // ── Delete handlers ──────────────────────────────────────────
   const requestDelete = useCallback(() => setShowDeleteConfirm(true), []);
 
-  const confirmDelete = useCallback(() => {
-    setShowDeleteConfirm(false);
+  const confirmDelete = useCallback(async () => {
+    if (justDeleted) return;
     setJustDeleted(true);
-    // Small delay so the exit animation plays
-    setTimeout(() => deleteProduct?.(p.id), 350);
-  }, [deleteProduct, p.id]);
+    try {
+      await deleteProduct?.(p.id);
+      setShowDeleteConfirm(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Məhsul silinmədi');
+    } finally { setJustDeleted(false); }
+  }, [deleteProduct, p.id, justDeleted]);
 
   const cancelDelete = useCallback(() => setShowDeleteConfirm(false), []);
 
@@ -366,12 +372,13 @@ const EnhancedProductCardBase = ({
 
         <motion.article
           layout
+          style={{ '--admin-i': index % 8 } as CSSProperties}
           initial={{ opacity: 0, y: 10 }}
           animate={justDeleted ? { opacity: 0, x: -40, scale: 0.95 } : { opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -10 }}
           whileHover={{ boxShadow: '0 10px 30px rgba(0,0,0,0.09)' }}
           transition={{ type: 'spring', stiffness: 300, damping: 25 }}
-          className={`group relative overflow-hidden rounded-2xl border bg-white shadow-sm transition-all duration-300 ${
+          className={`admin-product-card admin-card-enter group relative overflow-hidden rounded-2xl border bg-white shadow-sm transition-all duration-300 ${
             isArchived ? 'border-slate-300 opacity-60' : 'border-slate-200 hover:border-emerald-300'
           }`}
         >
@@ -381,7 +388,7 @@ const EnhancedProductCardBase = ({
           <div className="sm:hidden">
             <div className="flex items-start gap-3 p-3">
               {/* Thumbnail */}
-              <div className="relative h-20 w-20 flex-shrink-0 overflow-hidden rounded-xl bg-slate-50">
+              <div className="relative h-20 w-20 flex-shrink-0 overflow-hidden rounded-ui-sm bg-ui-tint">
                 <Image
                   src={imageUrl} alt={p.name ?? 'Məhsul'} fill quality={70}
                   sizes="80px" className="object-cover"
@@ -507,7 +514,7 @@ const EnhancedProductCardBase = ({
               )}
               <button
                 onClick={() => setEditingProduct(p)}
-                className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-800 transition shadow-sm"
+                className="flex h-9 w-9 items-center justify-center rounded-ui-sm border border-ui-line bg-ui-surface text-ui-muted hover:bg-slate-100 hover:text-slate-800 transition shadow-ui"
                 title="Redaktə et"
               >
                 <Edit3 className="h-4 w-4" />
@@ -554,12 +561,13 @@ const EnhancedProductCardBase = ({
 
       <motion.article
         layout
+        style={{ '--admin-i': index % 8 } as CSSProperties}
         initial={{ opacity: 0, scale: 0.9, y: 15 }}
         animate={justDeleted ? { opacity: 0, scale: 0.85, y: -20 } : { opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.9, y: 15 }}
         whileHover={{ y: -6, boxShadow: '0 22px 50px rgba(0,0,0,0.13)' }}
         transition={{ type: 'spring', stiffness: 280, damping: 20 }}
-        className={`group relative flex flex-col overflow-hidden rounded-2xl border bg-white shadow-lg transition-all duration-300 ${
+        className={`admin-product-card admin-card-enter group relative flex flex-col overflow-hidden rounded-2xl border bg-white shadow-lg transition-all duration-300 ${
           isArchived ? 'border-slate-300 opacity-60' : 'border-slate-200 hover:border-emerald-300'
         }`}
       >

@@ -13,7 +13,7 @@ type BenefitsTabProps = {
 
 function BenefitsTab({ product, setProduct }: BenefitsTabProps) {
   return (
-    <div className="space-y-4 rounded-2xl bg-white p-4 shadow-inner">
+    <div className="space-y-4 rounded-ui bg-ui-surface p-4 shadow-inner">
       <div className="mb-2 flex items-center gap-2 border-b pb-2">
         <Info className="h-4 w-4 text-emerald-600" />
         <h3 className="text-sm font-bold text-gray-800">

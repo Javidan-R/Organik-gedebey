@@ -1,6 +1,6 @@
 "use client";
 
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence } from "@/lib/motion";
 import { Search, X } from "lucide-react";
 import Link from "next/link";
 import { POPULAR_SEARCHES } from "@/const/navigation";
@@ -26,7 +26,7 @@ export function SearchOverlay({ open, onClose }: SearchOverlayProps) {
             animate={{ y: 0, opacity: 1, scale: 1 }}
             exit={{ y: -20, opacity: 0, scale: 0.96 }}
             transition={{ type: "spring", stiffness: 300, damping: 25 }}
-            className="w-full max-w-md bg-white rounded-2xl shadow-2xl p-4"
+            className="w-full max-w-md bg-ui-surface rounded-ui shadow-2xl p-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center gap-3 mb-4">

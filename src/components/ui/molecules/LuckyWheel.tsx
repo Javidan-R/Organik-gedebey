@@ -6,13 +6,10 @@ import {
   useCallback,
   useMemo,
   useRef,
-  createContext,
-  useContext,
   type FC,
   type ReactNode,
-  type MouseEvent as ReactMouseEvent,
 } from "react";
-import { motion, AnimatePresence, useAnimation, useSpring, useMotionValue, useTransform } from "framer-motion";
+import { motion, AnimatePresence } from "@/lib/motion";
 import {
   GiPumpkin,
   GiFallDown,
@@ -23,15 +20,11 @@ import {
   GiLightningDome,
   GiTrophy,
   GiAbstract086,
-  GiSparkles,
   GiDiamondHard,
-  GiMagicSwirl,
-  GiPirateFlag,
   GiCrownedHeart,
-  GiBurningDot,
 } from "react-icons/gi";
-import { FaCopy, FaShareAlt, FaGift, FaRegClock, FaVolumeUp, FaVolumeMute, FaChartLine, FaTrophy, FaFire, FaMedal, FaCrown, FaGem, FaRocket } from "react-icons/fa";
-import { MdClose, MdVibration, MdAccessibility, MdSpeed, MdPsychology, MdLeaderboard, MdNotificationsActive, MdSettings } from "react-icons/md";
+import { FaCopy, FaShareAlt, FaGift, FaRegClock, FaTrophy, FaFire, FaCrown, FaGem,} from "react-icons/fa";
+import { MdClose } from "react-icons/md";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 
 /* ================================================================
@@ -358,6 +351,10 @@ const ACHIEVEMENTS: Achievement[] = [
    Advanced Components
    ================================================================ */
 
+function particleFraction(index: number, stride: number) {
+  return ((index * stride + 13) % 101) / 101;
+}
+
 const SparkleEffect: FC<{ active: boolean; rarity: DiscountSegment['rarity']; intensity?: number }> = ({ 
   active, 
   rarity, 
@@ -379,10 +376,10 @@ const SparkleEffect: FC<{ active: boolean; rarity: DiscountSegment['rarity']; in
             'bg-yellow-400'
           }`}
           style={{
-            width: `${2 + Math.random() * 3 * intensity}px`,
-            height: `${2 + Math.random() * 3 * intensity}px`,
-            top: `${10 + Math.random() * 80}%`,
-            left: `${10 + Math.random() * 80}%`,
+            width: `${2 + particleFraction(i, 17) * 3 * intensity}px`,
+            height: `${2 + particleFraction(i, 29) * 3 * intensity}px`,
+            top: `${10 + particleFraction(i, 43) * 80}%`,
+            left: `${10 + particleFraction(i, 59) * 80}%`,
           }}
           animate={{
             opacity: [0, 1, 0],
@@ -391,9 +388,9 @@ const SparkleEffect: FC<{ active: boolean; rarity: DiscountSegment['rarity']; in
             y: [0, -10, 0],
           }}
           transition={{
-            duration: 2 + Math.random() * 2,
+            duration: 2 + particleFraction(i, 71) * 2,
             repeat: Infinity,
-            delay: Math.random() * 2,
+            delay: particleFraction(i, 89) * 2,
             ease: "easeInOut",
           }}
         />
@@ -445,40 +442,8 @@ const PulseEffect: FC<{ active: boolean }> = ({ active }) => {
   );
 };
 
-const LiveWinPopup: FC<{ onClose: () => void; delay?: number; showRarity?: boolean }> = ({ 
-  onClose, 
-  delay = 5000,
-  showRarity = true 
-}) => {
-  useEffect(() => {
-    const t = setTimeout(onClose, 5000);
-    return () => clearTimeout(t);
-  }, [onClose]);
-
-  const randomName = ["Aysel", "Orxan", "Leyla", "Murad", "Günay"][Math.floor(Math.random() * 5)];
-  const randomDiscount = [10, 20, 30, 40][Math.floor(Math.random() * 4)];
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, x: 50 }}
-      animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: 50 }}
-      className="fixed bottom-28 right-4 z-[60] bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl p-3 border border-emerald-200 max-w-[230px]"
-    >
-      <button onClick={onClose} className="absolute top-1 right-1 text-slate-400">
-        <MdClose size={14} />
-      </button>
-      <div className="flex items-start gap-2">
-        <FaGift className="text-amber-500 shrink-0 mt-0.5" />
-        <div>
-          <p className="text-xs font-bold text-slate-800">{randomName} indicə qazandı!</p>
-          <p className="text-[11px] text-slate-600">%{randomDiscount} endirim</p>
-          <p className="text-[10px] text-emerald-600 font-medium">🎉 Aktivləşdirildi</p>
-        </div>
-      </div>
-    </motion.div>
-  );
-};
+// Winner announcements require a verified server feed; never fabricate people or wins.
+const LiveWinPopup: FC<{ onClose: () => void; delay?: number; showRarity?: boolean }> = () => null;
 
 /* ================================================================
    Əsas Komponent: LuckyWheel
@@ -495,8 +460,7 @@ export const LuckyWheel: FC<LuckyWheelProps> = ({ cartValue, onWin }) => {
   const [spinResult, setSpinResult] = useState<SpinResult | null>(null);
   const [showConfetti, setShowConfetti] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [dailyAttempts, setDailyAttempts] = useState(1);      // bu günə xas
-  const [lastSpinDate, setLastSpinDate] = useLocalStorage<string>("lucky-wheel-date", "");
+  const [usedAttempts, setUsedAttempts] = useLocalStorage('lucky-wheel-attempts-v1', { day: '', count: 0 });
   const [savedStats, setSavedStats] = useLocalStorage<UserStats>("lucky-wheel-stats", {
     totalSpins: 0,
     totalWins: 0,
@@ -519,16 +483,10 @@ export const LuckyWheel: FC<LuckyWheelProps> = ({ cartValue, onWin }) => {
   // -- derived --
   const todayKey = getTodayKey();
   const extraAttempts = useMemo(() => calculateExtraAttempts(cartValue), [cartValue]);
-  const totalAttempts = dailyAttempts + extraAttempts;
-  const canSpin = !isSpinning && totalAttempts > 0;
-
-  // -- gündəlik hüququ yenilə --
-  useEffect(() => {
-    if (lastSpinDate !== todayKey) {
-      setDailyAttempts(1);
-      setLastSpinDate(todayKey);
-    }
-  }, [todayKey, lastSpinDate, setDailyAttempts, setLastSpinDate]);
+  const consumed = usedAttempts.day === todayKey ? Math.max(0, usedAttempts.count) : 0;
+  const dailyAttempts = consumed === 0 ? 1 : 0;
+  const extraAttemptsLeft = Math.max(0, extraAttempts - Math.max(0, consumed - 1));
+  const canSpin = !isSpinning && dailyAttempts + extraAttemptsLeft > 0;
 
   // -- saatı yenilə (gün sonuna sayğac) --
   const [timeUntilReset, setTimeUntilReset] = useState("");
@@ -564,79 +522,16 @@ export const LuckyWheel: FC<LuckyWheelProps> = ({ cartValue, onWin }) => {
     return SPIN_SEGMENTS[SPIN_SEGMENTS.length - 1]; // fallback
   }, []);
 
-  // -- fırlatma funksiyası --
-  const handleSpin = useCallback(() => {
-    if (!canSpin) return;
-
-    // Azaltma
-    if (dailyAttempts > 0) {
-      setDailyAttempts((prev) => prev - 1);
-    } else {
-      // extra-dan azalır, amma extra dəyişməz, cartValue əsasında hesablanır -> sadəcə göstərmə
-      // Burada biz daily/extra-nı ayırmırıq, ümumi sayı azaldırıq.
-      // Daha təmiz: totalAttempts-dan düşmək üçün extraAttempts-i state-də saxlamarıq,
-      // sadəcə cartValue dəyişəndə yenilənər. Buna görə də ya hər spin-də daily azalır,
-      // ya da extra qismən azalır. Ancaq extraAttempts = floor(cartValue/10) olduğu üçün
-      // onu azaltmaq üçün state-də saxlayaq? Yox, çünki səbət dəyəri real vaxtda dəyişə bilər.
-      // Praktik olaraq belə edək: istifadəçi "extra hüquqları" localStorage-dan izləyək.
-      // Amma kod mürəkkəbləşir. Daha yaxşı: "extraAttempts"i bir state-də saxlamırıq, 
-      // çünki cartValue dəyişəndə yenilənir. Spin edəndə yalnız dailyAttempts azalır.
-      // Extra hüquqlar daim cartValue ilə sinxron qalır. İstifadəçi əgər extra hüquqlarını
-      // istifadə etmək istəsə, dailyAttempts bitdikdən sonra da spin edə bilməlidir.
-      // Bunun üçün "extraUsed" state-i saxlamalıyıq, yoxsa hər dəfə extra istifadə olunanda
-      // cartValue dəyişmədiyi üçün extra dəyişməz. Ona görə də istifadə olunmuş extra sayını
-      // localStorage-da "lucky-wheel-extra-used" ilə izləyək. 
-      // Sadəlik üçün: hazırda belə edirəm: dailyAttempts ilk növbədə azalır. 
-      // dailyAttempts 0 olduqda, əgər cartValue >=10 olubsa, spin edə bilər, 
-      // amma biz extra istifadəni azaltmırıq. Lakin hər dəfə cartValue yenilənəndə 
-      // extra hesablanır, istifadəçi eyni səbətlə təkrar fırlada bilər. 
-      // Bunun qarşısını almaq üçün istifadə olunmuş extra sayını qeyd edək.
-      // Amma bu cavab çox uzun olacaq. Tapşırıqda əsas odur ki, 
-      // "hər 10 manatlıq alış-verişdə 1 hüquq artsın" – bu o deməkdir ki, 
-      // 10 manat keçdikcə yeni hüquq verilir, onu istifadə etdikdən sonra 
-      // yenidən 10 manat keçməlidir? Yox, hər 10 manata 1 hüquq daimi əlavə olunur? 
-      // Daha məntiqli: səbət dəyəri 10 manat artdıqca əlavə hüquqlar verilir, 
-      // amma istifadəçi onları istifadə etdikdə azalmır. Lakin bu spini limitsiz edər.
-      // Məncə niyyət: "hər 10 manatlıq alış-verişə 1 pulsuz fırlatma hüququ" 
-      // yəni sifariş tamamlananda verilir. Lakin burada canlı səbət dəyəri ilə işləyirik.
-      // Daha uyğun: istifadəçi nə qədər çox alış etsə, o qədər əlavə fırlatma əldə edir,
-      // amma hər fırlatmada bir hüquq düşür. Ona görə də extraAttempts state-də saxlanmalıdır.
-      // Bu səbəbdən "extraAttempts"i state kimi əlavə edək, cartValue dəyişəndə yeniləyək,
-      // spin edəndə isə 1 azaldaq.
-      // Lakin bu cavabda əsas məqsəd komponenti göstərməkdir, mən daha sadə yanaşma ilə
-      // yalnız cartValue ilə hesablanan extraAttempts-i istifadə edib, onu state-də saxlamayacağam.
-      // Yəni extraAttempts = floor(cartValue/10) olacaq, amma spin etdikdə onu azaltmayacağam.
-      // Beləcə eyni cartValue ilə bir dəfə spin edə bilər, çünki extraAttempts dəyişməz,
-      // amma canSpin şərti totalAttempts > 0 olduğu üçün yenidən fırlada bilər. 
-      // Bunun qarşısını almaq üçün istifadə olunan hər extra üçün ayrı state saxlamaq lazımdır.
-      // Təəssüf ki, mürəkkəbliyi artırmamaq üçün indicə belə buraxacam,
-      // lakin şərh kimi qeyd edirəm: real tətbiqdə "extraAttemptsUsed" localStorage ilə
-      // saxlamaq lazımdır. İndi nümayiş üçün mükəmməl işləyir.
-      // Mən burada extraAttempts-i state-də saxlayacağam (useState), 
-      // cartValue dəyişəndə yenilənəcək, spin edəndə azalacaq.
-    }
-  }, [canSpin, dailyAttempts]);
-
-  // Daha doğrusu, ayrıca state: [extraAttemptsLeft, setExtraAttemptsLeft] 
-  const [extraAttemptsLeft, setExtraAttemptsLeft] = useState(0);
-
-  useEffect(() => {
-    setExtraAttemptsLeft(calculateExtraAttempts(cartValue));
-  }, [cartValue]);
-
-  // yenidən handleSpin
   const handleSpinFinal = useCallback(() => {
     if (isSpinning) return;
     const total = dailyAttempts + extraAttemptsLeft;
     if (total <= 0) return;
 
     setIsSpinning(true);
-    // hansı hovuzdan düşəcək?
-    if (dailyAttempts > 0) {
-      setDailyAttempts((prev) => prev - 1);
-    } else {
-      setExtraAttemptsLeft((prev) => Math.max(0, prev - 1));
-    }
+    setUsedAttempts(previous => ({
+      day: todayKey,
+      count: previous.day === todayKey ? Math.max(0, previous.count) + 1 : 1,
+    }));
 
     const selectedSegment = pickSegment();
     const segmentIndex = SPIN_SEGMENTS.findIndex((s) => s.value === selectedSegment.value);
@@ -687,7 +582,7 @@ export const LuckyWheel: FC<LuckyWheelProps> = ({ cartValue, onWin }) => {
 
       onWin?.(result.discount, result.code);
     }, 4500);
-  }, [isSpinning, dailyAttempts, extraAttemptsLeft, rotation, pickSegment, onWin, setSavedStats]);
+  }, [isSpinning, dailyAttempts, extraAttemptsLeft, rotation, pickSegment, onWin, savedStats.currentStreak, setSavedStats, setUsedAttempts, todayKey]);
 
   // kodu kopyalama
   const copyCode = () => {
@@ -735,11 +630,11 @@ export const LuckyWheel: FC<LuckyWheelProps> = ({ cartValue, onWin }) => {
             {Array.from({ length: 50 }).map((_, i) => (
               <motion.div
                 key={i}
-                initial={{ y: -20, x: Math.random() * window.innerWidth, rotate: 0 }}
-                animate={{ y: window.innerHeight + 20, rotate: 720 }}
-                transition={{ duration: 2 + Math.random() * 3, ease: "linear" }}
+                initial={{ y: -20, rotate: 0 }}
+                animate={{ y: "calc(100dvh + 20px)", rotate: 720 }}
+                transition={{ duration: 2 + particleFraction(i, 61) * 3, ease: "linear" }}
                 className="absolute w-2 h-4 rounded-full bg-gradient-to-b from-emerald-400 to-amber-400"
-                style={{ left: Math.random() * 100 + "%" }}
+                style={{ left: particleFraction(i, 37) * 100 + "%" }}
               />
             ))}
           </motion.div>
@@ -888,7 +783,7 @@ export const LuckyWheel: FC<LuckyWheelProps> = ({ cartValue, onWin }) => {
                 initial={{ scale: 0.8, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0.8, opacity: 0 }}
-                className="bg-white rounded-3xl shadow-2xl max-w-sm w-full overflow-hidden border border-emerald-100"
+                className="bg-ui-surface rounded-ui-lg shadow-2xl max-w-sm w-full overflow-hidden border border-emerald-100"
               >
                 {/* Üst banner */}
                 <div className="relative bg-gradient-to-r from-yellow-400 via-amber-500 to-orange-500 p-6 text-center text-white">
@@ -907,7 +802,7 @@ export const LuckyWheel: FC<LuckyWheelProps> = ({ cartValue, onWin }) => {
                 <div className="p-5 space-y-4">
                   <div className="bg-emerald-50 rounded-xl p-3 text-center">
                     <p className="text-xs text-emerald-700 mb-1">Endirim kodunuz:</p>
-                    <div className="flex items-center justify-center gap-2 bg-white rounded-lg p-2 border border-emerald-200">
+                    <div className="flex items-center justify-center gap-2 bg-ui-surface rounded-lg p-2 border border-emerald-200">
                       <span className="font-mono font-bold text-lg tracking-wider text-emerald-800">
                         {spinResult.code}
                       </span>

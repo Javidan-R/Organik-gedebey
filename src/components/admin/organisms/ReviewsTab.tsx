@@ -20,7 +20,7 @@ function ReviewsTab({
     product.reviews?.filter((r) => r.approved) ?? [];
 
   return (
-    <div className="space-y-6 rounded-2xl bg-white p-4 shadow-inner">
+    <div className="space-y-6 rounded-ui bg-ui-surface p-4 shadow-inner">
       <div className="flex items-center justify-between border-b pb-2">
         <div className="flex items-center gap-2 text-sm font-bold text-gray-800">
           <Star className="h-4 w-4 text-amber-500" />
@@ -38,7 +38,7 @@ function ReviewsTab({
             {pending.map((r) => (
               <div
                 key={r.id}
-                className="flex gap-2 rounded-xl bg-white p-2 shadow-sm"
+                className="flex gap-2 rounded-ui-sm bg-ui-surface p-2 shadow-ui"
               >
                 <div className="flex-1">
                   <div className="flex items-center gap-2">
@@ -85,7 +85,7 @@ function ReviewsTab({
       )}
 
       {approved.length > 0 && (
-        <div className="space-y-2 rounded-2xl border border-gray-200 bg-gray-50 p-3">
+        <div className="space-y-2 rounded-2xl border border-ui-line bg-gray-50 p-3">
           <p className="text-xs font-semibold text-gray-700">
             Təsdiqlənmiş rəylər ({approved.length})
           </p>
@@ -93,7 +93,7 @@ function ReviewsTab({
             {approved.map((r) => (
               <div
                 key={r.id}
-                className="flex items-start justify-between rounded-xl bg-white px-2 py-1 shadow-sm"
+                className="flex items-start justify-between rounded-ui-sm bg-ui-surface px-2 py-1 shadow-ui"
               >
                 <div className="mr-2">
                   <p className="flex items-center gap-2 font-semibold text-gray-800">

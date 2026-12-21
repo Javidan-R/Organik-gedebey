@@ -1,59 +1,55 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 
-export function useLocalStorage<T>(key: string, initialValue: T): [T, (value: T | ((prev: T) => T)) => void] {
-  const [storedValue, setStoredValue] = useState<T>(initialValue);
-  const [isClient, setIsClient] = useState(false);
+const changeEvent = 'yaylaq:local-storage';
+const fallbackStorage = new Map<string, string | null>();
+const serverSnapshot = () => null;
 
-  useEffect(() => {
-    setIsClient(true);
-    try {
-      const item = window.localStorage.getItem(key);
-      if (item && item !== 'undefined') {
-        setStoredValue(JSON.parse(item));
-      }
-    } catch (error) {
-      console.error('LocalStorage read error:', error);
-    }
-  }, [key]);
+function getRawValue(key: string) {
+  if (fallbackStorage.has(key)) return fallbackStorage.get(key) ?? null;
+  try { return window.localStorage.getItem(key); } catch { return null; }
+}
 
-  const setValue = useCallback(
-    (value: T | ((prev: T) => T)) => {
-      try {
-        setStoredValue((prev) => {
-          const next = value instanceof Function ? value(prev) : value;
-          if (typeof window !== 'undefined') {
-            window.localStorage.setItem(key, JSON.stringify(next));
-            window.dispatchEvent(new Event('local-storage'));
-          }
-          return next;
-        });
-      } catch (error) {
-        console.error('LocalStorage write error:', error);
-      }
-    },
-    [key]
-  );
+function decode<T>(raw: string | null, initialValue: T): T {
+  if (raw === null) return initialValue;
+  try { return JSON.parse(raw) as T; } catch { return initialValue; }
+}
 
-  useEffect(() => {
-    const handleStorageChange = () => {
-      const item = window.localStorage.getItem(key);
-      if (item && item !== 'undefined') {
-        try {
-          setStoredValue(JSON.parse(item));
-        } catch (error) {
-          console.error('LocalStorage sync error:', error);
-        }
-      }
+export function useLocalStorage<T>(key: string, initialValue: T): [T, (value: T | ((previous: T) => T)) => void] {
+  const [initial, setInitial] = useState(() => ({ key, value: initialValue }));
+  if (initial.key !== key) setInitial({ key, value: initialValue });
+  const fallback = initial.key === key ? initial.value : initialValue;
+  const subscribe = useCallback((onChange: () => void) => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== key) return;
+      fallbackStorage.delete(key);
+      onChange();
     };
-    window.addEventListener('storage', handleStorageChange);
-    window.addEventListener('local-storage', handleStorageChange);
+    const onLocalWrite = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === key) onChange();
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener(changeEvent, onLocalWrite);
     return () => {
-      window.removeEventListener('storage', handleStorageChange);
-      window.removeEventListener('local-storage', handleStorageChange);
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(changeEvent, onLocalWrite);
     };
   }, [key]);
-
-  return [isClient ? storedValue : initialValue, setValue];
+  const snapshot = useCallback(() => getRawValue(key), [key]);
+  const raw = useSyncExternalStore(subscribe, snapshot, serverSnapshot);
+  const value = useMemo(() => decode(raw, fallback), [raw, fallback]);
+  const update = useCallback((next: T | ((previous: T) => T)) => {
+    const resolved = typeof next === 'function' ? (next as (previous: T) => T)(decode(getRawValue(key), fallback)) : next;
+    const serialized = JSON.stringify(resolved) ?? null;
+    try {
+      if (serialized === null) window.localStorage.removeItem(key);
+      else window.localStorage.setItem(key, serialized);
+      fallbackStorage.delete(key);
+    } catch {
+      fallbackStorage.set(key, serialized);
+    }
+    window.dispatchEvent(new CustomEvent(changeEvent, { detail: key }));
+  }, [key, fallback]);
+  return [value, update];
 }

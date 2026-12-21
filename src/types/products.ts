@@ -1,17 +1,17 @@
+// src/types/products.ts
 // ============================================================
-// src/types/products.ts  –  TEK HƏQIQƏT MƏNBƏYİ
-// Bütün product-a aid tiplər buradadır.
-// @/lib/types.ts-dəki UnitType/Variant dublikatları SİLİNMƏLİDİR.
+// BÜTÜN PRODUCT-A AİD TİPLƏR TEK HƏQIQƏT MƏNBƏYİ
 // ============================================================
 
 import type React from 'react';
+import type { Category } from './category';
+export type { Category } from './category';
 
 // ─── Primitiv köməkçi tiplər ────────────────────────────────
 export type ID = string;
 export type ProductCardViewMode = 'grid' | 'list';
 
 // ─── UnitType (vahid növü) ───────────────────────────────────
-// ÖNƏMLİ: @/lib/types.ts-dəki eyni tipini silib bunu re-export edin
 export type UnitType =
   | 'ədəd'
   | 'kq'
@@ -24,7 +24,7 @@ export type UnitType =
   | 'meşov';
 
 // ─── Endirim növü ────────────────────────────────────────────
-export type DiscountType = 'percentage' | 'fixed';
+export type DiscountType = 'percentage' | 'fixed' | 'PERCENTAGE' | 'FIXED' | null; 
 
 // ─── Məhsulun keyfiyyət dərəcəsi ─────────────────────────────
 export type ProductGrade = 'A' | 'B' | 'C' | 'Unsorted';
@@ -41,12 +41,15 @@ export type ProductStatus =
   | 'ecoFriendly'
   | 'locallySourced'
   | 'upcoming'
-  | 'bestSeller';
+  | 'bestSeller'
+  | 'flashDeal'
+  | 'fresh';
 
 // ─── Şəkil ───────────────────────────────────────────────────
 export type ProductImage = {
   id?: string;
   url: string;
+  src?: string;
   alt?: string;
   displayOrder?: number;
   source?: 'upload' | 'url';
@@ -63,46 +66,34 @@ export type NutritionalFact = {
     | 'sugar'
     | 'salt'
     | string;
-  value: string;   // Məs: '100 kcal', '5g'
-  unit?: string;   // Məs: 'g', 'kcal'
+  value: string;
+  unit?: string;
 };
 
-// ─── Variant (ÖNƏMLİ: dublikat silinib) ─────────────────────
+// ─── Variant ─────────────────────────────────────────────────
 export type Variant = {
   id: ID;
   productId?: ID;
   label?: string;
   name: string;
   sku?: string;
-  /** Satış qiyməti */
   price: number;
-  /** Maya dəyəri */
-  costPrice: number;
-  /** Daşıma daxil ümumi maya dəyəri */
+  costPrice?: number;
   arrivalCost?: number;
-  /** Stok miqdarı */
   stock: number;
-  /** Minimum stok həddi */
   minStock?: number;
-  /** Məhsulun çəkisi (kq) */
   weight?: number;
-  /** Uzunluq (sm) */
   length?: number;
-  /** Bu variantın standart/default olub-olmadığı */
   isDefault?: boolean;
-  /** Keyfiyyət dərəcəsi */
   grade: ProductGrade;
-  /** Partiya/lot tarixi (FIFO üçün) */
-  batchDate: string;
-  /** Yararlılıq müddəti (gün) */
+  batchDate: string; // ISO string
+  batchNumber?: string;
+  expiryDate?: string;
+  dimensions?: string;
   shelfLifeDays?: number;
-  /** Allergenlər */
   allergens?: string[];
-  /** Rəng kodu */
   colorHex?: string;
-  /** Qidalanma faktları */
   nutritionalFacts?: NutritionalFact[];
-  /** Vahid növü */
   unit?: UnitType;
   createdAt: string;
   updatedAt?: string;
@@ -131,25 +122,13 @@ export type RecipeItem = {
   servings: number;
 };
 
-// ─── Kateqoriya ──────────────────────────────────────────────
-export type Category = {
-  id: ID;
-  name: string;
-  slug: string;
-  description?: string;
-  image?: string;
-  parentId?: ID | null;
-  createdAt?: string;
-};
-
 // ─── Əsas Product tipi ───────────────────────────────────────
-// DÜZƏLİŞLƏR:
-//  - basePrice: undefined → number (undefined default dəyər aradan qaldırıldı)
-//  - isNewArrival/isFeatured: boolean | undefined → boolean
-//  - shortDescription: any → string | null
-//  - isNew: string → boolean
-//  - category: string → Category | null (DB ilişkisini əks etdirir)
 export type Product = {
+  protectedVariantIds?: ID[];
+  supplier?: string | null;
+  metaKeywords?: string[];
+  isVegan?: boolean;
+  isGlutenFree?: boolean;
   // ── İdentifikasiya ──────────────────────────────────────
   id: ID;
   name: string;
@@ -167,33 +146,29 @@ export type Product = {
   category?: Category | null;
 
   // ── Qiymət ──────────────────────────────────────────────
-  /** DB-dən gələn əsas qiymət (string deyil, number) */
-  basePrice: number;                  // ← DÜZƏLİŞ: undefined → number
+  basePrice: number;
   costPrice?: number;
-  price?: number;                     // hesablanmış/göstəriş qiyməti
+  price?: number;
   unit?: UnitType;
 
   // ── Endirim ─────────────────────────────────────────────
-  discountType?: DiscountType;
+  discountType?: 'percentage' | 'fixed' | 'PERCENTAGE' | 'FIXED' | null;
   discountValue?: number;
   discountStart?: string | null;
   discountEnd?: string | null;
-  /** @deprecated discountPercent əvəzinə discountValue istifadə edin */
-  discountPercent?: number;
-  /** @deprecated discountStartDate əvəzinə discountStart istifadə edin */
-  discountStartDate?: string;
-  /** @deprecated discountEndDate əvəzinə discountEnd istifadə edin */
-  discountEndDate?: string;
+  discountPercent?: number; // @deprecated
+  discountStartDate?: string; // @deprecated
+  discountEndDate?: string; // @deprecated
 
   // ── Stok ────────────────────────────────────────────────
   stock: number;
   minStock?: number;
-  quantityStep: number;               // min satış addımı (məs: 0.5kq)
+  quantityStep: number;
   shelfLifeDays?: number;
 
   // ── Media ────────────────────────────────────────────────
   images: ProductImage[];
-  image?: string;                     // əsas şəkil URL (computed)
+  image?: string;
   video?: string;
 
   // ── Teqlər ──────────────────────────────────────────────
@@ -201,19 +176,24 @@ export type Product = {
 
   // ── Status ──────────────────────────────────────────────
   archived: boolean;
-  isOrganic: boolean;                 // ← DÜZƏLİŞ: organic? → isOrganic
-  isFeatured: boolean;                // ← DÜZƏLİŞ: boolean|undefined → boolean
-  isNewArrival: boolean;              // ← DÜZƏLİŞ: boolean|undefined → boolean
-  isSeasonal: boolean;                // ← DÜZƏLİŞ: seasonal? → isSeasonal
-  /** @deprecated isOrganic istifadə edin */
-  organic?: boolean;
-  /** @deprecated isSeasonal istifadə edin */
-  seasonal?: boolean;
-  /** @deprecated isFeatured istifadə edin */
-  featured?: boolean;
-  /** @deprecated isNewArrival istifadə edin */
-  isNew?: boolean;
-
+  isOrganic: boolean;
+  isFeatured: boolean;
+  isNewArrival: boolean;
+  isSeasonal: boolean; // ✅ ƏLAVƏ EDİLDİ
+  organic?: boolean; // @deprecated
+  seasonal?: boolean; // @deprecated
+  featured?: boolean; // @deprecated
+  isNew?: boolean; // @deprecated
+  isUpcoming?: boolean;
+  isFresh?: boolean;
+  flashDeal?: boolean;
+  flashDealStart?: string;
+  flashDealEnd?: string;
+  // "Bu gün gələnlər" marketinq sahələri (DB-də products cədvəlində)
+  arrivedAt?: string | null;
+  freshLabel?: string | null;
+  isHot?: boolean;
+  upcomingTime?: string | null;
   statusTags?: ProductStatus[];
 
   // ── Keyfiyyət ────────────────────────────────────────────
@@ -226,11 +206,11 @@ export type Product = {
   nutritionalFacts?: NutritionalFact[];
   benefits?: string[];
   usageTips?: string[];
-  storageConditions?: string[];       // ← DÜZƏLİŞ: storageNotes → storageConditions
-  storageNotes?: string[];            // @deprecated
+  storageConditions?: string[];
+  storageNotes?: string[]; // @deprecated
   allergens?: string[];
   certificates?: string[];
-  attributes?: { key: string; value: string }[];
+  attributes?: Record<string, unknown>; // və ya daha dəqiq tip
 
   // ── Variantlar, rəylər, reseptlər ───────────────────────
   variants: Variant[];
@@ -238,13 +218,13 @@ export type Product = {
   recipes?: RecipeItem[];
 
   // ── Satış statistikası ───────────────────────────────────
-  soldCount: number;
+  soldCount: number; // ✅ ƏLAVƏ EDİLDİ
 
   // ── Tarixlər ────────────────────────────────────────────
   createdAt: string;
   updatedAt?: string;
 
-  // ── SEO (köhnə sahələri geri-uyğun saxlayırıq) ──────────
+  // ── SEO ──────────────────────────────────────────────────
   seoTitle?: string;
   seoDescription?: string;
 };
@@ -265,6 +245,7 @@ export type ProductCardProps = {
   unarchiveProduct: (id: ID) => void;
   deleteProduct: (id: ID) => void;
   viewMode?: ProductCardViewMode;
+  index?: number;
 };
 
 // ─── ProductEditModal props ──────────────────────────────────
@@ -317,7 +298,8 @@ export type SingleProductApiResponse = {
   product: Product;
 };
 
-export type ProductCreatePayload = Omit<Product,
+export type ProductCreatePayload = Omit<
+  Product,
   'id' | 'createdAt' | 'updatedAt' | 'category' | 'reviews' | 'soldCount'
 >;
 
@@ -325,9 +307,9 @@ export type ProductUpdatePayload = Partial<ProductCreatePayload>;
 
 // ─── Zustand store action tipləri ───────────────────────────
 export type ProductActions = {
-  addProduct:       (p: Product) => void;
-  updateProduct:    (id: ID, updates: Partial<Product>) => void;
-  deleteProduct:    (id: ID) => Promise<void>;
-  archiveProduct:   (id: ID) => Promise<void>;
+  addProduct: (p: Product) => void;
+  updateProduct: (id: ID, updates: Partial<Product>) => void;
+  deleteProduct: (id: ID) => Promise<void>;
+  archiveProduct: (id: ID) => Promise<void>;
   unarchiveProduct: (id: ID) => Promise<void>;
 };

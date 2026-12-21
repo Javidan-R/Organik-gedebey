@@ -3,7 +3,7 @@
 
 import { Product } from "@/types/products";
 import { AlertTriangle, Settings, Info } from "lucide-react";
-import { INPUT_BASE } from "../products/ProductEditModal";
+import { INPUT_BASE } from "../products/productEditorFields";
 import CheckboxChip from "../../shared/CheckboxChip";
 import FormGroup from "../../shared/FormGroup";
 
@@ -14,7 +14,7 @@ type SettingsTabProps = {
 
 function SettingsTab({ product, setProduct }: SettingsTabProps) {
   return (
-    <div className="space-y-6 rounded-2xl bg-white p-4 shadow-inner">
+    <div className="space-y-6 rounded-ui bg-ui-surface p-4 shadow-inner">
       <div className="space-y-4 border-b pb-4">
         <FormGroup
           label="Minimum stok həddi"

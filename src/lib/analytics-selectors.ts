@@ -1,87 +1,57 @@
-// src/lib/analytics-selectors.ts
-import { format, parseISO, startOfDay, isValid } from 'date-fns'
-import { productDisplayPrice } from '@/lib/calc'
-import type { Product } from '@/lib/types' // ...changed code...
+import { productDisplayPrice } from '@/lib/calc';
+import { bakuToday } from '@/lib/operations/contracts';
+import type { Product } from '@/lib/types';
 
-/** Minimum lazım olan tiplər (sənin real tiplərin daha geniş ola bilər) */
-type OrderItem = { productId: string; qty: number; priceAtOrder: number }
-type Order = { createdAt?: string; items: OrderItem[] }
-// ...existing code...
-// removed local Product type; using imported Product instead
-// ...existing code...
+type OrderItem = { productId: string; qty: number | string; priceAtOrder: number | string };
+type ReportOrder = { createdAt?: string | Date | null; status?: string; total?: string | number | null; items: OrderItem[] };
 
-/** Tarixi təhlükəsiz şəkildə gün açarına çevirir (yyyy-MM-dd) */
-const safeDayKey = (isoMaybe?: string) => {
-  // isoMaybe yoxdursa və ya parseISO uğursuzdursa, bugünkü günü götür
-  const parsed = isoMaybe ? parseISO(isoMaybe) : new Date()
-  const day = isValid(parsed) ? startOfDay(parsed) : startOfDay(new Date())
-  return format(day, 'yyyy-MM-dd')
-}
+const isCompleted = (order: ReportOrder) => order.status?.toUpperCase() === 'DELIVERED';
+const cents = (value: unknown) => {
+  const number = Number(value ?? 0);
+  return Number.isFinite(number) ? Math.round(number * 100) : 0;
+};
+const lineCents = (item: OrderItem) => {
+  const quantity = Number(item.qty);
+  return Number.isFinite(quantity) && quantity > 0 ? Math.round(cents(item.priceAtOrder) * quantity) : 0;
+};
 
-/** Günlər üzrə satış və sifariş sayı seriyası */
-export const buildTimeSeries = (orders: Order[]): { date: string; revenue: number; count: number }[] => {
-  const m = new Map<string, { date: string; revenue: number; count: number }>()
-  for (const o of orders) {
-    const d = safeDayKey(o.createdAt)
-    const rev = o.items.reduce(
-      (s, it) => s + Number(it.priceAtOrder || 0) * Number(it.qty || 0),
-      0
-    )
-    if (!m.has(d)) m.set(d, { date: d, revenue: 0, count: 0 })
-    const row = m.get(d)!
-    row.revenue += rev
-    row.count += 1
+export function buildTimeSeries(orders: readonly ReportOrder[]) {
+  const totals = new Map<string, { cents: number; count: number }>();
+  for (const order of orders) {
+    if (!isCompleted(order) || !order.createdAt) continue;
+    const timestamp = new Date(order.createdAt);
+    if (Number.isNaN(timestamp.getTime())) continue;
+    const day = bakuToday(timestamp);
+    const row = totals.get(day) ?? { cents: 0, count: 0 };
+    row.cents += order.total == null ? order.items.reduce((sum, item) => sum + lineCents(item), 0) : cents(order.total);
+    row.count++;
+    totals.set(day, row);
   }
-  return Array.from(m.values()).sort((a, b) => a.date.localeCompare(b.date))
+  return [...totals].sort(([left], [right]) => left.localeCompare(right))
+    .map(([date, row]) => ({ date, revenue: row.cents / 100, count: row.count }));
 }
 
-/** Gəlirə görə Top N məhsul */
-export const buildTopProducts = (
-  orders: Order[],
-  products: Product[],
-  top = 10
-): { name: string; value: number }[] => {
-  const map = new Map<string, number>()
-  for (const o of orders)
-    for (const it of o.items) {
-      const key = it.productId
-      map.set(key, (map.get(key) || 0) + it.priceAtOrder * it.qty)
-    }
-
-  return Array.from(map.entries())
-    .map(([pid, v]) => ({
-      name: products.find((p) => p.id === pid)?.name || '—',
-      value: +v.toFixed(2),
-    }))
-    .sort((a, b) => b.value - a.value)
-    .slice(0, top)
-}
-
-/** Vitrində göstərilən qiymət interval paylanması */
-export const buildPriceBands = (
-  products: Product[]
-): { name: string; value: number }[] => {
-  const bands = [0, 5, 10, 15, 25, 50, 100]
-  const bucket = (v: number) => {
-    for (let i = 0; i < bands.length - 1; i++)
-      if (v >= bands[i] && v < bands[i + 1]) return `${bands[i]}-${bands[i + 1]}`
-    return `>${bands[bands.length - 1]}`
+export function buildTopProducts(orders: readonly ReportOrder[], products: readonly Pick<Product, 'id' | 'name'>[], top = 10) {
+  const names = new Map(products.map(product => [product.id, product.name]));
+  const totals = new Map<string, number>();
+  for (const order of orders) {
+    if (!isCompleted(order)) continue;
+    for (const item of order.items) totals.set(item.productId, (totals.get(item.productId) ?? 0) + lineCents(item));
   }
-
-  const m = new Map<string, number>()
-  for (const p of products) {
-    const price = Number(productDisplayPrice(p) || 0)
-    const key = bucket(price)
-    m.set(key, (m.get(key) || 0) + 1)
-  }
-
-  return Array.from(m, ([name, value]) => ({ name, value })).sort((a, b) => {
-    const getMin = (s: string) => {
-      if (s.startsWith('>')) return Number(s.slice(1))
-      return Number(s.split('-')[0])
-    }
-    return getMin(a.name) - getMin(b.name)
-  })
+  return [...totals].sort(([leftId, left], [rightId, right]) => right - left || leftId.localeCompare(rightId))
+    .slice(0, Math.max(0, top)).map(([id, value]) => ({ name: names.get(id) ?? '—', value: value / 100 }));
 }
 
-// ...other analytics selectors...
+export function buildPriceBands(products: readonly Product[]) {
+  const bands = [0, 5, 10, 15, 25, 50, 100];
+  const counts = bands.map(() => 0);
+  for (const product of products) {
+    const price = productDisplayPrice(product);
+    if (!Number.isFinite(price) || price < 0) continue;
+    const upper = bands.findIndex(boundary => boundary > price);
+    counts[upper < 0 ? bands.length - 1 : upper - 1]++;
+  }
+  return bands.flatMap((lower, index) => counts[index]
+    ? [{ name: index + 1 < bands.length ? `${lower}-${bands[index + 1]}` : `>${lower}`, value: counts[index] }]
+    : []);
+}

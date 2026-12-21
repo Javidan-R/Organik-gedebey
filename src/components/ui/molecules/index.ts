@@ -1,17 +1,32 @@
-export  { WhatsAppCTA } from './WhatsAppCTA';
-export  {CategoryStrip} from './CategoryStrip';
-export  {FloatingFruit} from './FloatingFruit';
-export  {RecentViewedStrip} from './RecentViewedStrip';
-export  {ReferralStrip} from './ReferralStrip';
-export  {SectionBlock} from './SectionBlock';
-export  {StoryStrip} from './StoryStrip';
-export  {TopBarnBanner} from './TopBarnBanner';
-export  {TrustAndUSPStrip} from './TrustAndUSPStrip';
-export  {HowItWorksStrip} from './HowItWorksStrip';
-export {MobileBottomBar} from './MobileBottomBar';
-export {OrganicBackgroundDecor } from './OrganicBackgroundDecor';
-export {NutritionAndTipsStrip }   from "./NutritionAndTipsStrip"
-export { OrganicSeparator } from './OrganicSeparator'
-export {ProductCarousel } from './ProductCarousel'
-export {StatsStrip } from './StatsStrip'
+export { WhatsAppCTA } from './WhatsAppCTA';
+export { CategoryStrip } from './CategoryStrip';
+export { FloatingFruit } from './FloatingFruit';
+export { RecentViewedStrip } from './RecentViewedStrip';
+export { SectionBlock } from './SectionBlock';
+export { StoryStrip } from './StoryStrip';
+export { TopBarnBanner } from './TopBarnBanner';
+export { TrustAndUSPStrip } from './TrustAndUSPStrip';
+export { HowItWorksStrip } from './HowItWorksStrip';
+export { HowItWorksModal } from './HowItWorksModal';
+export { MobileBottomBar } from './MobileBottomBar';
+export { OrganicBackgroundDecor } from './OrganicBackgroundDecor';
+export { NutritionAndTipsStrip } from './NutritionAndTipsStrip';
+export { OrganicSeparator } from './OrganicSeparator';
+export { ProductCarousel } from './ProductCarousel';
+export { StatsStrip } from './StatsStrip';
+export { AnimatedCounter } from './AnimatedCounter';
+export { CategoryCard } from './CategoryCard';
+export { DockNav } from './DockNav';
+export { EnhancedRightSide } from './EnhancedRightSide';
+export { FlashDealCard } from './FlashDealCard';
+export { FloatingQuickActions } from './FloatingQuickActions';
+export { FreshTodayStoryBar, type FreshStoryItem } from './FreshTodayStoryBar';
+export { FreshTodayStoryModal } from './FreshTodayStoryModal';
+export { LuckyWheel } from './LuckyWheel';
+export { MobileHeaderActions } from './MobileHeaderActions';
+export { MobileSearchDrawer } from './MobileSearchDrawer';
+export { SearchOverlay } from './SearchOverlay';
+export { SeasonBanner } from './SeasonBanner';
+export { WeatherSuggestionStrip } from './WeatherSuggestionStrip';
+export { StockBadge } from './StockBadge';
 

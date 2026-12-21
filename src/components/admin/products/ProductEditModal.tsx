@@ -3,16 +3,38 @@
 
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import {
-  X, Save, Package, Tag, Layers, AlertTriangle, Image as ImageIcon,
-  Star, Zap, Settings, Info, BookOpen, DollarSign, ClipboardList,
-  Percent, Lightbulb, Plus, Trash2
+  X,
+  Save,
+  Package,
+  Tag,
+  Layers,
+  AlertTriangle,
+  Image as ImageIcon,
+  Star,
+  Zap,
+  Settings,
+  Info,
+  BookOpen,
+  DollarSign,
+  ClipboardList,
+  Percent,
+  Lightbulb,
+  Plus,
+  Trash2,
 } from 'lucide-react';
 
+import { useQueryClient } from '@tanstack/react-query';
+import { useProduct } from '@/hooks/useProducts';
+import { invalidateCommerce } from '@/lib/commerce/query-invalidation';
 import { useApp } from '@/lib/store';
 import type { Variant, ID } from '@/lib/types';
+import { productUpdateError } from '@/lib/commerce/product-validation';
 import { productTotalStock, variantFinalPrice } from '@/lib/calc';
 import {
-  TabKey, Product, ProductGrade, ProductImage, ProductCardViewMode, UnitType
+  TabKey,
+  Product,
+  ProductGrade,
+  UnitType,
 } from '@/types/products';
 import BasicTab from '@/components/admin/molecules/BasicTab';
 import SettingsTab from '@/components/admin/molecules/SettingsTab';
@@ -25,27 +47,17 @@ import StockTab from '@/components/admin/organisms/StockTab';
 import LoadingButton from '@/components/shared/LoadingButton';
 import LabelsTab from '@/components/admin/molecules/LabelsTab';
 import { Button } from '@/components/atoms/button';
+import { adminFetch, HttpError } from '@/lib/fetch-admin';
+import { slugify } from '@/lib/utils/slug';
+import { ensureValidUuid, INPUT_BASE } from './productEditorFields';
 
-// Util
-export const cryptoId = () =>
-  typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID()
-    : Math.random().toString(36).slice(2);
+// Server sxemi ilə tam uyğun slug — heç vaxt validasiya xətası verməməlidir
+const buildProductSlug = (name: string): string => {
+  const s = slugify(name);
+  return s.length >= 2 ? s : `mehsul-${Date.now().toString(36)}`;
+};
 
-export const INPUT_BASE =
-  'w-full px-3 py-2 border rounded-xl text-sm transition shadow-sm focus:outline-none focus:ring-4 focus:ring-emerald-100 focus:border-emerald-500 disabled:bg-gray-100 disabled:cursor-not-allowed';
-
-export const TEXTAREA_BASE =
-  'w-full px-3 py-2 border rounded-xl text-sm transition shadow-sm min-h-[140px] focus:outline-none focus:ring-4 focus:ring-emerald-100 focus:border-emerald-500';
-
-export const getInputClass = (valid: boolean) =>
-  `${INPUT_BASE} ${
-    valid
-      ? 'border-gray-300'
-      : 'border-red-400 focus:border-red-500 focus:ring-red-100'
-  }`;
-
-// Tab definitions
+// ─── Tab Strukturları ───────────────────────────────────────────────────
 export const TAB_DEFS: { key: TabKey; label: string; icon: React.ReactNode }[] = [
   { key: 'basic', label: 'Əsas', icon: <Package className="h-4 w-4" /> },
   { key: 'stock', label: 'Stok / Variant', icon: <Layers className="h-4 w-4" /> },
@@ -66,18 +78,19 @@ export const buildInitialProduct = (initial?: Product | null): Product => {
 
   if (initial) {
     const fallbackVariant: Variant = {
-      id: cryptoId(),
+      id: ensureValidUuid(),
       name: 'Standart',
-      price: initial.price ?? 0,
-      stock: 0,
-      costPrice: 0,
+      isDefault: true,
+      price: Number(initial.price) || 0,
+      stock: Number(initial.stock) || 0,
+      costPrice: Number(initial.costPrice) || 0,
       arrivalCost: 0,
       minStock: initial.minStock ?? defaultMinStock,
       grade: initial.grade ?? defaultGrade,
       unit: initial.unit ?? defaultUnit,
       batchDate: new Date().toISOString().split('T')[0],
       createdAt: now,
-      label: 'Standart'
+      label: 'Standart',
     };
 
     return {
@@ -96,22 +109,25 @@ export const buildInitialProduct = (initial?: Product | null): Product => {
       minStock: initial.minStock ?? defaultMinStock,
       variants:
         initial.variants && initial.variants.length > 0
-          ? initial.variants.map(v => ({
+          ? initial.variants.map((v, index) => ({
               ...v,
+              id: ensureValidUuid(v.id),
+              isDefault: initial.variants.some(v => v.isDefault) ? v.id === initial.variants.find(v => v.isDefault)?.id : index === 0,
               grade: v.grade ?? initial.grade ?? defaultGrade,
               minStock: v.minStock ?? initial.minStock ?? defaultMinStock,
               unit: v.unit ?? initial.unit ?? defaultUnit,
               batchDate: v.batchDate ?? new Date().toISOString().split('T')[0],
-              costPrice: v.costPrice ?? 0,
-              stock: v.stock ?? 0,
-              arrivalCost: v.arrivalCost ?? 0,
+              costPrice: Number(v.costPrice) || 0,
+              stock: Number(v.stock) || 0,
+              price: Number(v.price) || 0,
+              arrivalCost: Number(v.arrivalCost) || 0,
             }))
           : [fallbackVariant],
     };
   }
 
   return {
-    id: cryptoId(),
+    id: ensureValidUuid(),
     name: '',
     slug: '',
     description: '',
@@ -120,9 +136,11 @@ export const buildInitialProduct = (initial?: Product | null): Product => {
     images: [],
     video: undefined,
     origin: 'Azərbaycanda istehsal olunub',
-    originRegion: 'Gədəbəy',
+    originRegion: '',
     isOrganic: true,
     seasonal: false,
+    isSeasonal: false,
+    soldCount: 0,
     featured: false,
     discountType: undefined,
     discountValue: undefined,
@@ -139,8 +157,9 @@ export const buildInitialProduct = (initial?: Product | null): Product => {
     reviews: [],
     variants: [
       {
-        id: cryptoId(),
+        id: ensureValidUuid(),
         name: 'Standart',
+        isDefault: true,
         price: 0,
         stock: 0,
         costPrice: 0,
@@ -150,7 +169,7 @@ export const buildInitialProduct = (initial?: Product | null): Product => {
         unit: defaultUnit,
         batchDate: now.split('T')[0],
         createdAt: now,
-        label: 'Standart'
+        label: 'Standart',
       },
     ],
     benefits: [],
@@ -158,10 +177,10 @@ export const buildInitialProduct = (initial?: Product | null): Product => {
     certificates: [],
     allergens: [],
     storageNotes: [],
-    quantityStep: 0,
+    quantityStep: 1,
     shortDescription: undefined,
-    isNewArrival: undefined,
-    isFeatured: undefined,
+    isNewArrival: true,
+    isFeatured: false,
     basePrice: 0,
     stock: 0,
     metaTitle: '',
@@ -169,7 +188,7 @@ export const buildInitialProduct = (initial?: Product | null): Product => {
     seoDescription: '',
     metaDescription: '',
     keywords: [],
-    attributes: [],
+    attributes: {},
     nutritionalFacts: [],
     updatedAt: now,
     weight: undefined,
@@ -181,12 +200,14 @@ interface ProductEditModalProps {
   open: boolean;
   onClose: () => void;
   initial?: Product | null;
+  mode?: 'create' | 'edit';
 }
 
 export default function ProductEditModal({
   open,
   onClose,
   initial = null,
+  mode = initial ? 'edit' : 'create',
 }: ProductEditModalProps) {
   const {
     categories,
@@ -194,39 +215,40 @@ export default function ProductEditModal({
     updateProduct,
     approveReview,
     deleteReview,
-    products,
   } = useApp();
 
+  const queryClient = useQueryClient();
   const [tab, setTab] = useState<TabKey>('basic');
   const [saving, setSaving] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [product, setProduct] = useState<Product>(() =>
-    buildInitialProduct(initial),
+    buildInitialProduct(initial)
   );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    setProduct(buildInitialProduct(initial));
-    setTab('basic');
-    setSubmitted(false);
-    setErrorMsg(null);
-  }, [initial, open]);
+  const [formSource, setFormSource] = useState({ initial, open });
+  if (formSource.initial !== initial || formSource.open !== open) {
+    setFormSource({ initial, open });
+    if (open) {
+      setProduct(buildInitialProduct(initial));
+      setTab('basic');
+      setSubmitted(false);
+      setErrorMsg(null);
+    }
+  }
 
-  const isNew = !products.some((p) => p.id === product.id);
+  const isNew = mode === 'create';
+  const productDetails = useProduct(open && !isNew ? product.id : '');
+  const protectedIds = productDetails.data?.protectedVariantIds ?? initial?.protectedVariantIds;
+  const canRemoveVariants = isNew || protectedIds !== undefined;
 
   // Slug generator
   const generateSlug = useCallback(() => {
     if (!product.name.trim()) return;
-    const slug = product.name
-      .toLowerCase()
-      .replace(/[^\wşəğüçıö\s-]/gi, ' ')
-      .trim()
-      .replace(/\s+/g, '-');
-    setProduct((s) => ({ ...s, slug }));
+    setProduct((s) => ({ ...s, slug: buildProductSlug(s.name) }));
   }, [product.name]);
 
-  // Discount validation
+  // Endirim validasiyası
   const discountError = useMemo(() => {
     if (product.discountValue && !product.discountType) {
       return 'Endirim növü seçilməlidir (faiz və ya sabit məbləğ).';
@@ -253,7 +275,7 @@ export default function ProductEditModal({
     product.discountEnd,
   ]);
 
-  const primaryVariant = product.variants[0];
+  const primaryVariant = product.variants.find(v => v.isDefault) ?? product.variants[0];
   const primaryPrice = primaryVariant?.price ?? product.price ?? 0;
 
   const finalPricePreview = useMemo(() => {
@@ -261,8 +283,8 @@ export default function ProductEditModal({
     return variantFinalPrice(product, primaryVariant);
   }, [primaryPrice, primaryVariant, product]);
 
-  const nameValid = product.name.trim().length > 0;
-  const categoryValid = !!product.categoryId;
+  const nameValid = Boolean(product.name?.trim());
+  const categoryValid = Boolean(product.categoryId);
   const baseValid = nameValid && categoryValid;
 
   const handleClose = () => {
@@ -270,33 +292,31 @@ export default function ProductEditModal({
     onClose();
   };
 
-  // PREMIUM universal update
+  // Variant yeniləmə
   const updateVariant = (
     index: number,
     key: keyof Variant,
     rawValue: string
   ) => {
-    setProduct(prev => {
+    setProduct((prev) => {
       const variants = [...prev.variants];
       let finalValue: unknown = rawValue;
 
-      // Number sahələri üçün universal parse
-      if (["price", "stock", "costPrice", "arrivalCost", "minStock"].includes(key)) {
-        if (rawValue === "" || rawValue === null) {
-          finalValue = "";
+      if (['price', 'stock', 'costPrice', 'arrivalCost', 'minStock'].includes(key)) {
+        if (rawValue === '' || rawValue === null) {
+          finalValue = 0;
         } else {
-          const num = Number(rawValue.replace(",", "."));
+          const num = Number(String(rawValue).replace(',', '.'));
           finalValue = isNaN(num) ? 0 : num;
         }
       }
 
       variants[index] = {
         ...variants[index],
-        [key]: finalValue
+        [key]: finalValue,
       };
 
-      // Əsas variant dəyişibsə — product.price sync et
-      if (index === 0 && key === "price") {
+      if (variants[index].isDefault && key === 'price') {
         return { ...prev, variants, price: Number(finalValue) };
       }
 
@@ -307,20 +327,22 @@ export default function ProductEditModal({
   const addVariant = useCallback(() => {
     setProduct((prev) => {
       if (!prev) return prev;
-      const primaryVariant = prev.variants[0];
+      if (prev.variants.length >= 20) return prev;
+      const primaryV = prev.variants.find(v => v.isDefault) ?? prev.variants[0];
       const now = new Date().toISOString();
-      const inheritedUnit = primaryVariant?.unit ?? prev.unit ?? 'ədəd';
-      const inheritedGrade = primaryVariant?.grade ?? prev.grade ?? 'A';
-      const inheritedMinStock = primaryVariant?.minStock ?? prev.minStock ?? 10;
+      const inheritedUnit = primaryV?.unit ?? prev.unit ?? 'ədəd';
+      const inheritedGrade = primaryV?.grade ?? prev.grade ?? 'A';
+      const inheritedMinStock = primaryV?.minStock ?? prev.minStock ?? 10;
 
       const newVariant: Variant = {
-        id: cryptoId(),
+        id: ensureValidUuid(),
+        isDefault: false,
         name: `Çeşid ${prev.variants.length + 1}`,
         label: `Çeşid ${prev.variants.length + 1}`,
-        price: primaryVariant?.price ?? 0,
+        price: primaryV?.price ?? 0,
         stock: 0,
-        costPrice: primaryVariant?.costPrice ?? 0,
-        arrivalCost: primaryVariant?.arrivalCost ?? 0,
+        costPrice: primaryV?.costPrice ?? 0,
+        arrivalCost: primaryV?.arrivalCost ?? 0,
         createdAt: now,
         grade: inheritedGrade,
         unit: inheritedUnit,
@@ -335,80 +357,204 @@ export default function ProductEditModal({
     });
   }, []);
 
-  const removeVariant = (id: ID) => {
-    setProduct((prev) => {
-      if (prev.variants.length <= 1) return prev;
-      return {
-        ...prev,
-        variants: prev.variants.filter((v) => v.id !== id),
-      };
-    });
-  };
+  const setDefaultVariant = (id: ID) => setProduct(previous => ({ ...previous,
+    price: previous.variants.find(v => v.id === id)?.price ?? previous.price,
+    variants: previous.variants.map(v => ({ ...v, isDefault: v.id === id })),
+  }));
+  const duplicateVariant = (id: ID) => setProduct(previous => {
+    const source = previous.variants.find(v => v.id === id);
+    if (!source || previous.variants.length >= 20) return previous;
+    return { ...previous, variants: [...previous.variants, { ...source, id: ensureValidUuid(), name: `${source.name} — nüsxə`, sku: '', stock: 0, isDefault: false, updatedAt: undefined }] };
+  });
+  const removeVariant = (id: ID) => setProduct(previous => {
+    if (!canRemoveVariants || protectedIds?.includes(id) || previous.variants.length <= 1) return previous;
+    const variants = previous.variants.filter(v => v.id !== id);
+    if (!variants.some(v => v.isDefault)) variants[0] = { ...variants[0], isDefault: true };
+    return { ...previous, variants, price: variants.find(v => v.isDefault)!.price };
+  });
 
-  // ✅ FIX: Server sync – API çağır, cavab gözlə, sonra store-u yenilə
+  // ─── PREMIUM HANDLESAVE ──────────────────────────────────────────────
   const handleSave = async () => {
     if (saving) return;
     setSubmitted(true);
     setErrorMsg(null);
-    if (!baseValid || discountError) return;
+
+    if (!nameValid) {
+      setErrorMsg('Məhsulun adı mütləq qeyd olunmalıdır.');
+      setTab('basic');
+      return;
+    }
+
+    if (!categoryValid) {
+      setErrorMsg('Kateqoriya mütləq seçilməlidir.');
+      setTab('basic');
+      return;
+    }
+
+    if (discountError) {
+      setErrorMsg(discountError);
+      setTab('discount');
+      return;
+    }
+
+    const variantError = productUpdateError(product as unknown as Record<string, unknown>);
+    if (variantError) { setErrorMsg(variantError); setTab('stock'); return; }
 
     setSaving(true);
+
     try {
-      // Məhsul məlumatlarını normallaşdır
-      const payload = {
-        ...product,
-        slug:
-          product.slug ||
-          product.name
-            .toLowerCase()
-            .replace(/[^\wşəğüçıö\s-]/gi, ' ')
-            .trim()
-            .replace(/\s+/g, '-'),
-        tags: (product.tags || []).map((t) => t.toLowerCase().trim()),
-        reviews: product.reviews ?? [],
-        // Qiymət sahələrini number-ə çevir (string göndərmə)
-        basePrice: product.basePrice ?? product.price ?? 0,
-        price: primaryVariant?.price ?? product.price ?? 0,
-        costPrice: primaryVariant?.costPrice ?? product.costPrice ?? 0,
-        stock: primaryVariant?.stock ?? 0,
-        variants: product.variants.map(v => ({
-          ...v,
-          price: Number(v.price),
-          stock: Number(v.stock),
-          costPrice: Number(v.costPrice),
-          arrivalCost: Number(v.arrivalCost || 0),
-          minStock: Number(v.minStock),
-        })),
-      };
+      // 1. Variantların təmizlənməsi
+      const cleanVariants = (product.variants || []).map((v, index) => {
+        const cleanPrice = Math.max(0, Number(String(v.price).replace(',', '.')) || 0);
+        const cleanCost = Math.max(0, Number(String(v.costPrice).replace(',', '.')) || 0);
+        const cleanArrival = Math.max(0, Number(String(v.arrivalCost).replace(',', '.')) || 0);
+        const cleanStock = Number(v.stock ?? 0);
+        const cleanMinStock = Number(v.minStock ?? 10);
 
-      const url = isNew ? '/api/products' : `/api/products/${product.id}`;
-      const method = isNew ? 'POST' : 'PATCH';
-
-      const res = await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        return {
+          id: ensureValidUuid(v.id),
+          name: (v.name || `Çeşid ${index + 1}`).trim(),
+          price: cleanPrice,
+          costPrice: cleanCost,
+          arrivalCost: cleanArrival,
+          stock: cleanStock,
+          minStock: cleanMinStock,
+          unit: v.unit || product.unit || 'ədəd',
+          grade: v.grade || product.grade || 'A',
+          batchDate: v.batchDate || new Date().toISOString().split('T')[0],
+          isDefault: Boolean(v.isDefault),
+          sku: v.sku, updatedAt: v.updatedAt, batchNumber: v.batchNumber,
+          expiryDate: v.expiryDate, weight: v.weight, dimensions: v.dimensions,
+        };
       });
 
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || `HTTP ${res.status}`);
+      const primary = cleanVariants.find(v => v.isDefault) || cleanVariants[0] || {
+        id: ensureValidUuid(),
+        name: 'Standart',
+        price: Number(product.price) || 0,
+        costPrice: Number(product.costPrice) || 0,
+        arrivalCost: 0,
+        stock: 0,
+        minStock: 5,
+        unit: product.unit || 'ədəd',
+        grade: product.grade || 'A',
+        batchDate: new Date().toISOString().split('T')[0],
+        isDefault: true,
+      };
+
+      if (cleanVariants.length === 0) {
+        cleanVariants.push(primary);
       }
 
-      const data = await res.json();
-      const savedProduct = isNew ? data : data.product;
+      const totalCalculatedStock = cleanVariants.reduce((sum, v) => sum + v.stock, 0);
 
-      // Store-u yenilə (serverdən qaytarılan məlumatla)
+      // 2. Şəkillərin normallaşdırılması
+      const cleanImages = (product.images || [])
+        .map((img: NonNullable<Product['images']>[number] | string, idx) => {
+          const url = typeof img === 'string' ? img.trim() : (img?.url || '').trim();
+          if (!url) return null;
+          return {
+            id: ensureValidUuid(typeof img === 'string' ? undefined : img?.id),
+            url,
+            alt: (typeof img === 'object' && img?.alt ? img.alt : product.name).trim(),
+            displayOrder: idx,
+            isPrimary: idx === 0,
+          };
+        })
+        .filter((img): img is NonNullable<typeof img> => img !== null);
+
+      // Server sxemi limitləri ilə eyni client-side qoruma — 400 dönməzdən əvvəl xəbərdar et
+      if (cleanImages.length > 10) {
+        setErrorMsg('Ən çox 10 şəkil əlavə oluna bilər. Əlavə şəkilləri silin.');
+        setTab('media');
+        setSaving(false);
+        return;
+      }
+      const tagList = Array.isArray(product.tags) ? product.tags.map((t) => String(t).trim().toLowerCase()).filter(Boolean) : [];
+      if (tagList.length > 20) {
+        setErrorMsg('Ən çox 20 etiket əlavə oluna bilər.');
+        setTab('labels');
+        setSaving(false);
+        return;
+      }
+
+      // 3. Xalis server payload-u
+      const payload = {
+        updatedAt: isNew ? undefined : product.updatedAt,
+        name: product.name.trim(),
+        slug: product.slug?.trim() || buildProductSlug(product.name),
+        description: product.description?.trim() || '',
+        shortDescription: product.shortDescription?.trim() || null,
+        categoryId: product.categoryId,
+        basePrice: primary.price,
+        costPrice: primary.costPrice,
+        minStock: Number(product.minStock) || primary.minStock || 5,
+        unit: product.unit || primary.unit || 'ədəd',
+        grade: product.grade || primary.grade || 'A',
+        originRegion: (product.originRegion || '').trim(),
+        isOrganic: Boolean(product.isOrganic),
+        isFeatured: Boolean(product.isFeatured || product.featured),
+        isNewArrival: Boolean(product.isNewArrival),
+        seasonal: Boolean(product.seasonal),
+        archived: Boolean(product.archived),
+        discountType: product.discountType || null,
+        discountValue: product.discountValue ? Number(product.discountValue) : null,
+        discountStart: product.discountStart ? new Date(product.discountStart).toISOString() : null,
+        discountEnd: product.discountEnd ? new Date(product.discountEnd).toISOString() : null,
+        tags: tagList,
+        variants: cleanVariants,
+        images: cleanImages,
+      };
+
+      const url = isNew ? '/api/admin/products' : `/api/admin/products/${product.id}`;
+      const method = isNew ? 'POST' : 'PATCH';
+
+      const responseData = await adminFetch<Product & { product?: Product }>(url, {
+        method,
+        body: payload,
+      });
+
+      const savedProduct = responseData.product || responseData;
+
+      // Store-un sinxronizasiyası
       if (isNew) {
-        addProduct(savedProduct);
+        addProduct({
+          ...product,
+          ...savedProduct,
+          variants: savedProduct.variants ?? cleanVariants,
+          images: savedProduct.images ?? cleanImages,
+          price: savedProduct.price ?? primary.price,
+          stock: savedProduct.stock ?? totalCalculatedStock,
+        });
       } else {
-        updateProduct(savedProduct);
+        updateProduct({
+          ...product,
+          ...savedProduct,
+          variants: savedProduct.variants ?? cleanVariants,
+          images: savedProduct.images ?? cleanImages,
+          price: savedProduct.price ?? primary.price,
+          stock: savedProduct.stock ?? totalCalculatedStock,
+        });
       }
 
+      await invalidateCommerce(queryClient);
       handleClose();
-    } catch (err: any) {
-      console.error('Save error:', err);
-      setErrorMsg(err.message || 'Xəta baş verdi. Yenidən cəhd edin.');
+    } catch (error) {
+      // Server validasiya detalları (məs. {path, message}[]) varsa sahə adı ilə göstər
+      let msg = error instanceof Error ? error.message : 'Məhsul saxlanmadı. Yenidən cəhd edin.';
+      const details = error instanceof HttpError ? error.details : undefined;
+      if (Array.isArray(details) && details.length > 0) {
+        const parts = details
+          .slice(0, 4)
+          .map((d) => {
+            const path = typeof d?.path === 'string' && d.path ? `${d.path}: ` : '';
+            const m = typeof d?.message === 'string' ? d.message : '';
+            return `${path}${m}`.trim();
+          })
+          .filter(Boolean);
+        if (parts.length > 0) msg = `${msg} — ${parts.join('; ')}`;
+      }
+      setErrorMsg(msg);
     } finally {
       setSaving(false);
     }
@@ -419,32 +565,32 @@ export default function ProductEditModal({
 
   const totalStock = productTotalStock(product);
   const estimatedCost = product.variants.reduce(
-    (sum, v) => sum + (v.costPrice || 0) * (v.stock || 0),
-    0,
+    (sum, v) => sum + (Number(v.costPrice) || 0) * (Number(v.stock) || 0),
+    0
   );
   const potentialRevenue = product.variants.reduce(
-    (sum, v) => sum + (v.price || 0) * (v.stock || 0),
-    0,
+    (sum, v) => sum + (Number(v.price) || 0) * (Number(v.stock) || 0),
+    0
   );
   const potentialProfit = potentialRevenue - estimatedCost;
 
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-999 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-      <div className="flex h-[95vh] w-full max-w-6xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl">
+    <div className="fixed inset-0 z-[100] flex items-stretch justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-200 sm:items-center sm:p-4">
+      <div className="admin-modal-sheet flex h-[100dvh] w-full max-w-none flex-col overflow-hidden bg-ui-surface shadow-2xl pt-[env(safe-area-inset-top)] sm:h-[95dvh] sm:max-w-6xl sm:rounded-ui-lg sm:border sm:border-ui-line sm:pt-0">
         {/* Header */}
-        <div className="flex items-center justify-between border-b px-6 py-4">
-          <div>
-            <div className="flex items-center gap-2 text-xs uppercase tracking-wide text-emerald-600">
-              <ClipboardList className="h-4 w-4" />
-              {isNew ? 'Yeni məhsul' : 'Məhsul redaktəsi'}
+        <div className="flex items-center justify-between gap-3 border-b px-4 py-3 sm:px-6 sm:py-4 bg-ui-surface">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-emerald-600">
+              <ClipboardList className="h-4 w-4 shrink-0" />
+              <span className="truncate">{isNew ? 'Yeni Məhsul Yarat' : 'Məhsul Redaktəsi'}</span>
             </div>
-            <h2 className="mt-1 flex items-center gap-2 text-2xl font-extrabold text-gray-900">
-              <Package className="h-6 w-6 text-emerald-600" />
-              {product.name || 'Yeni məhsul'}
+            <h2 className="mt-1 flex items-center gap-2 text-lg sm:text-2xl font-extrabold text-gray-900">
+              <Package className="h-5 w-5 sm:h-6 sm:w-6 shrink-0 text-emerald-600" />
+              <span className="truncate">{product.name || 'Yeni məhsul'}</span>
             </h2>
-            <p className="mt-0.5 text-xs text-gray-500">
+            <p className="mt-0.5 text-[10px] sm:text-xs text-gray-500">
               ID:{' '}
               <span className="font-mono">
                 {product.id ? product.id.slice(0, 8) : '—'}
@@ -452,25 +598,26 @@ export default function ProductEditModal({
             </p>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-4">
             {pendingReviewsCount > 0 && (
-              <div className="flex items-center gap-2 rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700 shadow-inner">
-                <Star className="h-4 w-4 fill-amber-400 text-amber-500" />
-                {pendingReviewsCount} rəy təsdiq gözləyir
+              <div className="flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-700 shadow-inner sm:gap-2 sm:px-3 sm:text-xs">
+                <Star className="h-4 w-4 shrink-0 fill-amber-400 text-amber-500" />
+                <span className="hidden sm:inline">{pendingReviewsCount} rəy təsdiq gözləyir</span>
+                <span className="sm:hidden">{pendingReviewsCount} rəy</span>
               </div>
             )}
             <button
               type="button"
               onClick={handleClose}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 shadow-sm hover:bg-gray-100"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-ui-line bg-ui-surface text-gray-500 shadow-ui hover:bg-gray-100 transition-colors"
             >
               <X className="h-5 w-5" />
             </button>
           </div>
         </div>
 
-        {/* Summary */}
-        <div className="grid gap-3 border-b bg-gray-50 px-6 py-3 text-xs md:grid-cols-4">
+        {/* Xülasə Kartları */}
+        <div className="grid grid-cols-2 gap-2 border-b bg-gray-50/80 px-4 py-3 text-[11px] sm:px-6 sm:text-xs md:grid-cols-4">
           <SummaryCard
             label="Ümumi stok"
             value={totalStock}
@@ -495,20 +642,20 @@ export default function ProductEditModal({
           />
         </div>
 
-        {/* Tabs */}
-        <div className="flex items-center gap-2 overflow-x-auto px-4 py-3 text-xs">
+        {/* Tab Menyu */}
+        <div className="flex items-center gap-2 overflow-x-auto px-4 py-3 text-xs border-b border-ui-line bg-ui-surface sm:px-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {TAB_DEFS.map((t) => (
             <button
               key={t.key}
               type="button"
               onClick={() => setTab(t.key)}
-              className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 font-medium transition ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-medium transition ${
                 tab === t.key
-                  ? 'bg-emerald-600 text-white shadow-md'
+                  ? 'bg-emerald-600 text-white shadow-md shadow-emerald-500/20'
                   : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
               }`}
             >
-              <span className="h-4 w-4 text-xs">{t.icon}</span>
+              <span>{t.icon}</span>
               <span>{t.label}</span>
               {t.key === 'reviews' && pendingReviewsCount > 0 && (
                 <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
@@ -519,14 +666,18 @@ export default function ProductEditModal({
           ))}
         </div>
 
-        {/* Content */}
-        <div className="flex-1 overflow-y-auto px-4 pb-4 pt-1">
+        {/* Əsas Kontent */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
           {errorMsg && (
-            <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-              <AlertTriangle className="inline-block h-4 w-4 mr-1" />
-              {errorMsg}
+            <div className="mb-5 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 flex items-start gap-2 shadow-sm animate-in slide-in-from-top-2">
+              <AlertTriangle className="h-5 w-5 text-red-500 flex-shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold">Məlumatlar yadda saxlanıla bilmədi</p>
+                <p className="text-xs text-red-600 mt-0.5">{errorMsg}</p>
+              </div>
             </div>
           )}
+
           {tab === 'basic' && (
             <BasicTab
               product={product}
@@ -536,20 +687,29 @@ export default function ProductEditModal({
               generateSlug={generateSlug}
             />
           )}
+
           {tab === 'stock' && (
             <StockTab
               product={product}
               updateVariant={updateVariant}
               addVariant={addVariant}
               removeVariant={removeVariant}
+              protectedIds={protectedIds}
+              canRemoveVariants={canRemoveVariants}
+              setDefaultVariant={setDefaultVariant}
+              duplicateVariant={duplicateVariant}
+              disabled={saving}
             />
           )}
+
           {tab === 'media' && (
             <MediaTab product={product} setProduct={setProduct} />
           )}
+
           {tab === 'labels' && (
             <LabelsTab product={product} setProduct={setProduct} />
           )}
+
           {tab === 'discount' && (
             <DiscountTab
               product={product}
@@ -559,15 +719,17 @@ export default function ProductEditModal({
               primaryPrice={primaryPrice}
             />
           )}
+
           {tab === 'benefits' && (
             <BenefitsTab product={product} setProduct={setProduct} />
           )}
+
           {tab === 'tips' && (
             <div className="space-y-6">
-              {/* Usage Tips */}
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+              {/* İstifadə Məsləhətləri */}
+              <div className="rounded-2xl border border-ui-line p-5 bg-gray-50/50">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                     <Lightbulb className="h-5 w-5 text-amber-500" />
                     İstifadə Məsləhətləri
                   </h3>
@@ -575,13 +737,13 @@ export default function ProductEditModal({
                     type="button"
                     variant="secondary"
                     onClick={() =>
-                      setProduct(prev => ({
+                      setProduct((prev) => ({
                         ...prev,
                         usageTips: [...(prev.usageTips || []), ''],
                       }))
                     }
                   >
-                    <Plus className="h-4 w-4" /> Əlavə et
+                    <Plus className="h-4 w-4 mr-1" /> Əlavə et
                   </Button>
                 </div>
                 <div className="space-y-2">
@@ -590,45 +752,49 @@ export default function ProductEditModal({
                       <input
                         className={INPUT_BASE}
                         value={tip}
-                        onChange={e => {
+                        onChange={(e) => {
                           const newTips = [...(product.usageTips || [])];
                           newTips[idx] = e.target.value;
-                          setProduct(prev => ({ ...prev, usageTips: newTips }));
+                          setProduct((prev) => ({ ...prev, usageTips: newTips }));
                         }}
-                        placeholder="Məs: Səhər ac qarına 1 qaşıq..."
+                        placeholder="Məs: Səhər yeməyindən əvvəl 1 çay qaşığı qəbul edin..."
                       />
                       <button
+                        type="button"
                         onClick={() => {
                           const newTips = (product.usageTips || []).filter((_, i) => i !== idx);
-                          setProduct(prev => ({ ...prev, usageTips: newTips }));
+                          setProduct((prev) => ({ ...prev, usageTips: newTips }));
                         }}
-                        className="p-2 text-red-500 hover:bg-red-50 rounded-xl"
+                        className="p-2 text-red-500 hover:bg-red-50 rounded-xl transition-colors"
                       >
-                        <X className="h-4 w-4" />
+                        <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
                   ))}
+                  {(!product.usageTips || product.usageTips.length === 0) && (
+                    <p className="text-xs text-gray-400 italic">Məsləhət əlavə edilməyib.</p>
+                  )}
                 </div>
               </div>
 
-              {/* Allergens */}
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+              {/* Allergenlər */}
+              <div className="rounded-2xl border border-ui-line p-5 bg-gray-50/50">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                     <AlertTriangle className="h-5 w-5 text-rose-500" />
-                    Allergenlər
+                    Allergen Məlumatları
                   </h3>
                   <Button
                     type="button"
                     variant="secondary"
                     onClick={() =>
-                      setProduct(prev => ({
+                      setProduct((prev) => ({
                         ...prev,
                         allergens: [...(prev.allergens || []), ''],
                       }))
                     }
                   >
-                    <Plus className="h-4 w-4" /> Əlavə et
+                    <Plus className="h-4 w-4 mr-1" /> Əlavə et
                   </Button>
                 </div>
                 <div className="space-y-2">
@@ -637,28 +803,33 @@ export default function ProductEditModal({
                       <input
                         className={INPUT_BASE}
                         value={allergen}
-                        onChange={e => {
+                        onChange={(e) => {
                           const newAllergens = [...(product.allergens || [])];
                           newAllergens[idx] = e.target.value;
-                          setProduct(prev => ({ ...prev, allergens: newAllergens }));
+                          setProduct((prev) => ({ ...prev, allergens: newAllergens }));
                         }}
-                        placeholder="Məs: Süd, Fındıq..."
+                        placeholder="Məs: Laktoza, süd məhsulları, bal tozu..."
                       />
                       <button
+                        type="button"
                         onClick={() => {
                           const newAllergens = (product.allergens || []).filter((_, i) => i !== idx);
-                          setProduct(prev => ({ ...prev, allergens: newAllergens }));
+                          setProduct((prev) => ({ ...prev, allergens: newAllergens }));
                         }}
-                        className="p-2 text-red-500 hover:bg-red-50 rounded-xl"
+                        className="p-2 text-red-500 hover:bg-red-50 rounded-xl transition-colors"
                       >
-                        <X className="h-4 w-4" />
+                        <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
                   ))}
+                  {(!product.allergens || product.allergens.length === 0) && (
+                    <p className="text-xs text-gray-400 italic">Allergen qeyd edilməyib.</p>
+                  )}
                 </div>
               </div>
             </div>
           )}
+
           {tab === 'reviews' && (
             <ReviewsTab
               product={product}
@@ -666,34 +837,36 @@ export default function ProductEditModal({
               deleteReview={deleteReview}
             />
           )}
+
           {tab === 'settings' && (
             <SettingsTab product={product} setProduct={setProduct} />
           )}
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t bg-gray-50 px-6 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t bg-gray-50 px-4 py-3 sm:px-6 sm:py-4">
           <div className="flex flex-col gap-1 text-xs">
             {!baseValid && submitted && (
-              <div className="flex items-center gap-1 text-red-600">
+              <div className="flex items-center gap-1.5 text-red-600 font-medium">
                 <AlertTriangle className="h-4 w-4" />
                 <span>Ad və kateqoriya mütləq doldurulmalıdır.</span>
               </div>
             )}
             {discountError && (
-              <div className="flex items-center gap-1 text-red-600">
+              <div className="flex items-center gap-1.5 text-red-600 font-medium">
                 <AlertTriangle className="h-4 w-4" />
                 <span>{discountError}</span>
               </div>
             )}
           </div>
 
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row sm:items-center sm:gap-3">
             <LoadingButton
               variant="secondary"
               onClick={handleClose}
               isLoading={false}
               disabled={saving}
+              className="w-full sm:w-auto"
             >
               Ləğv et
             </LoadingButton>
@@ -701,8 +874,9 @@ export default function ProductEditModal({
               variant="primary"
               onClick={handleSave}
               isLoading={saving}
+              className="w-full sm:w-auto"
             >
-              <Save className="h-4 w-4" />
+              <Save className="h-4 w-4 mr-1.5" />
               {isNew ? 'Məhsulu yarat' : 'Dəyişiklikləri yadda saxla'}
             </LoadingButton>
           </div>

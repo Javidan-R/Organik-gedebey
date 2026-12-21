@@ -1,30 +1,37 @@
+import type { MetadataRoute } from 'next';
+import { connection } from 'next/server';
+import { and, eq } from 'drizzle-orm';
+import { storefrontInformation } from '@/data/storefront-information';
+import { APP_CONFIG } from '@/lib/config';
 import { db } from '@/lib/db';
 import { products, categories } from '@/lib/db/schema';
 
-export default async function sitemap() {
-  const baseUrl = 'https://organikgedebey.az';
+const storefrontPaths = ['/', '/products', '/categories', '/baskets', '/baskets/build', '/fresh-today', '/about-us'] as const;
 
-  const productsList = await db.select({ slug: products.slug, updatedAt: products.updatedAt }).from(products);
-  const categoriesList = await db.select({ slug: categories.slug }).from(categories);
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  await connection();
+  const absoluteUrl = (path: string) => new URL(path, APP_CONFIG.url).href;
+  const storefrontPages = [...storefrontPaths, ...Object.keys(storefrontInformation).map(slug => `/${slug}`)]
+    .map(path => ({ url: absoluteUrl(path) }));
 
-  const productUrls = productsList.map(p => ({
-    url: `${baseUrl}/product/${p.slug}`,
-    lastModified: p.updatedAt || new Date(),
-    changeFrequency: 'weekly' as const,
-    priority: 0.8,
-  }));
+  try {
+    const [productRows, categoryRows] = await Promise.all([
+      db.select({ slug: products.slug, updatedAt: products.updatedAt })
+        .from(products).where(eq(products.archived, false)),
+      db.select({ slug: categories.slug, updatedAt: categories.updatedAt })
+        .from(categories).where(and(eq(categories.archived, false), eq(categories.isActive, true))),
+    ]);
 
-  const categoryUrls = categoriesList.map(c => ({
-    url: `${baseUrl}/category/${c.slug}`,
-    lastModified: new Date(),
-    changeFrequency: 'monthly' as const,
-    priority: 0.6,
-  }));
-
-  return [
-    { url: baseUrl, lastModified: new Date(), changeFrequency: 'daily', priority: 1 },
-    { url: `${baseUrl}/products`, lastModified: new Date(), changeFrequency: 'daily', priority: 0.9 },
-    ...productUrls,
-    ...categoryUrls,
-  ];
+    return [
+      ...storefrontPages,
+      ...productRows.map(({ slug, updatedAt }) => ({
+        url: absoluteUrl(`/products/${encodeURIComponent(slug)}`), lastModified: updatedAt,
+      })),
+      ...categoryRows.map(({ slug, updatedAt }) => ({
+        url: absoluteUrl(`/categories/${encodeURIComponent(slug)}`), lastModified: updatedAt,
+      })),
+    ];
+  } catch {
+    return storefrontPages;
+  }
 }

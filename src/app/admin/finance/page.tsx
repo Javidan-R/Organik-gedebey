@@ -1,22 +1,11 @@
 'use client';
-
-import { useState, useMemo, useCallback } from 'react';
+ 
+import { useAdminAuth } from '@/hooks/useAdminAuth';
+import { calendarDay } from '@/lib/commerce/pickup';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { nanoid } from 'nanoid';
-import { motion } from 'framer-motion';
-import jsPDF from 'jspdf';
-import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-  ResponsiveContainer,
-  Legend,
-  PieChart as RePieChart,
-  Pie,
-  Cell,
-} from 'recharts';
+
+import dynamic from 'next/dynamic';
 import {
   TrendingUp,
   Wallet,
@@ -25,7 +14,6 @@ import {
   CalendarDays,
   CalendarClock,
   CalendarRange,
-  Leaf,
   NotebookPen,
   Banknote,
   CreditCard,
@@ -35,67 +23,47 @@ import {
   LineChart as LineChartIcon,
   AlertCircle,
   Target,
-  Droplets,
   Gauge,
   BarChart3,
   DollarSign,
 } from 'lucide-react';
-import { useApp } from '@/lib/store';
+import { useFinance } from '@/lib/finance';
+import { useFinanceExpenseSummary, type ExpenseSummaryRow } from '@/hooks/useFinanceExpenses';
+import { ExpenseWorkspace } from '@/components/admin/finance/ExpenseWorkspace';
+import type { Product } from '@/types/products';
+import { useProducts } from '@/hooks/useProducts';
+import { useAdminCategories } from '@/hooks/useCategories';
+import { useAllOrders } from '@/hooks/useAllOrders';
 import ScenarioSimulator from '@/components/admin/finance/ScenarioSimulator';
 import FinanceSelect from '@/components/atoms/finance/FinanceSelect';
 import { FinanceChannelCard } from '@/components/atoms/finance/FinanceChannelCard';
-import { KpiCard } from '@/components/atoms/finance/KpiCard';
+import { KpiCard } from '@/components/admin/finance/atoms/KpiCard';
 import { FinanceRangeCard } from '@/components/atoms/finance/FinanceRangeCard';
 import { Input } from '@/components/atoms/input';
 import AiInsightPanel from '@/components/admin/molecules/AiInsightPanel';
 import InventorySummary from '@/components/admin/molecules/InventorySummary';
+import { currency as formatCurrency } from '@/utils/formatting';
 
 // ============================================================
 // YARDIMÇI TARİX FUNKSİYALARI (təhlükəsiz)
 // ============================================================
 const toDateKey = (date: string | Date): string => {
-  const d = typeof date === 'string' ? new Date(date) : date;
-  return d?.toISOString().slice(0, 10);
+  if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
+  const value = new Date(date);
+  return Number.isFinite(value.getTime()) ? calendarDay(value) : '';
 };
-const toMonthKey = (date: string | Date): string => {
-  const d = typeof date === 'string' ? new Date(date) : date;
-  return `${d?.getFullYear()}-${String(d?.getMonth() + 1).padStart(2, '0')}`;
-};
-
+const toMonthKey = (date: string | Date) => toDateKey(date).slice(0, 7);
 const DAY_MS = 24 * 60 * 60 * 1000;
-const inLastDays = (iso: string, days: number) =>
-  Date.now() - new Date(iso).getTime() <= days * DAY_MS;
+const inLastDays = (iso: string, days: number) => {
+  const today = toDateKey(new Date());
+  const date = toDateKey(iso);
+  const start = new Date(Date.parse(today) - (days - 1) * DAY_MS).toISOString().slice(0, 10);
+  return Boolean(date && date >= start && date <= today);
+};
 
 // ============================================================
 // TİPLƏR
 // ============================================================
-export type ExpenseCategory =
-  | 'mal alışı'
-  | 'nəqliyyat'
-  | 'işçi haqqı'
-  | 'marketinq'
-  | 'kirayə'
-  | 'kommunal'
-  | 'POS komissiyası'
-  | 'bank komissiyası'
-  | 'yanacaq'
-  | 'əlavə xərc'
-  | 'avadanlıq təmiri'
-  | 'paketləmə'
-  | 'IT xərcləri'
-  | 'təmizlik'
-  | 'ofis ləvazimatı'
-  | 'zay məhsul'
-  | 'digər';
-
-export type Expense = {
-  id: string;
-  amount: number;
-  date: string;
-  category: ExpenseCategory;
-  description?: string;
-};
-
 type DailyLog = {
   id: string;
   date: string;
@@ -171,29 +139,58 @@ export type AiInsight = {
   suggestions: string[];
 };
 
-const EXPENSE_CATEGORIES: ExpenseCategory[] = [
-  'mal alışı',
-  'nəqliyyat',
-  'işçi haqqı',
-  'marketinq',
-  'kirayə',
-  'kommunal',
-  'POS komissiyası',
-  'bank komissiyası',
-  'yanacaq',
-  'əlavə xərc',
-  'avadanlıq təmiri',
-  'paketləmə',
-  'IT xərcləri',
-  'təmizlik',
-  'ofis ləvazimatı',
-  'zay məhsul',
-  'digər',
-];
+export type AccountType = 'cash' | 'bank' | 'pos' | 'wallet';
 
-const PIE_COLORS = ['#22c55e', '#0ea5e9', '#eab308', '#ef4444', '#6366f1', '#14b8a6', '#f97316', '#a855f7'];
+type BudgetVsActualProps = {
+  budgetData?: {
+    incomeDiff: number;
+    incomePct: number;
+    expenseDiff: number;
+    expensePct: number;
+    profitDiff: number;
+    profitPct: number;
+  };
+  onEditBudget: () => void;
+};
 
-const formatCurrency = (value: number) => `${value.toFixed(2)} ₼`;
+type CashFlowForecastProps = {
+  data: CashFlowProjection[];
+  formatCurrency: (value: number) => string;
+};
+
+type FinancialHealthScoreProps = {
+  score: number;
+  metrics: {
+    netMargin: number;
+    inventoryTurnover: number;
+    liquidity: number;
+  };
+};
+
+type ROISimulatorProps = {
+  discount: number;
+  setDiscount: (value: number) => void;
+  salesIncrease: number;
+  setSalesIncrease: (value: number) => void;
+  result: CampaignROI;
+  formatCurrency: (value: number) => string;
+};
+
+type InventoryFinancialImpactProps = {
+  totalCost: number;
+  potentialRevenue: number;
+  avgMargin: number;
+  formatCurrency: (value: number) => string;
+};
+
+type WarningPanelProps = {
+  warnings: string[];
+};
+
+const EMPTY_PRODUCTS: Product[] = [];
+const EMPTY_EXPENSE_SUMMARY: ExpenseSummaryRow[] = [];
+
+// formatCurrency — '@/utils/formatting'::currency (yuxarıda import)
 
 // ============================================================
 // AI GENERATOR
@@ -232,10 +229,10 @@ function generateAiInsight(opts: {
 // ============================================================
 // KÖMƏKÇİ KOMPONENTLƏR (minimal işlək)
 // ============================================================
-const BudgetVsActual = ({ budgetData, onEditBudget }: any) => {
-  if (!budgetData) return <div className="p-5 rounded-2xl bg-white shadow-sm border border-slate-200 text-center text-slate-500">Bu ay üçün büdcə təyin edilməyib.</div>;
+const BudgetVsActual = ({ budgetData, onEditBudget }: BudgetVsActualProps) => {
+  if (!budgetData) return <div className="p-5 rounded-ui bg-ui-surface shadow-ui border border-ui-line text-center text-slate-500">Bu ay üçün büdcə təyin edilməyib.</div>;
   return (
-    <div className="p-5 rounded-2xl bg-white shadow-sm border border-slate-200">
+    <div className="p-5 rounded-ui bg-ui-surface shadow-ui border border-ui-line">
       <div className="flex justify-between items-center mb-3"><h3 className="text-md font-bold text-slate-800 flex items-center gap-2"><Target className="w-4 h-4 text-emerald-600"/> Bütçe vs Gerçək (cari ay)</h3><button onClick={onEditBudget} className="text-xs font-semibold text-emerald-600">Redaktə et</button></div>
       <div className="space-y-2 text-sm">
         <div className="flex justify-between"><span>Gəlir</span><span className={budgetData.incomeDiff >=0 ? 'text-emerald-600' : 'text-rose-600'}>{formatCurrency(budgetData.incomeDiff)} ({budgetData.incomePct>0?`+${budgetData.incomePct.toFixed(1)}%`: `${budgetData.incomePct.toFixed(1)}%`})</span></div>
@@ -246,23 +243,28 @@ const BudgetVsActual = ({ budgetData, onEditBudget }: any) => {
   );
 };
 
-const CashFlowForecast = ({ data, formatCurrency }: any) => (
-  <div className="p-5 rounded-2xl bg-white shadow-sm border border-slate-200">
-    <h3 className="text-md font-bold text-slate-800 mb-3 flex items-center gap-2"><DollarSign className="w-4 h-4 text-emerald-600"/> Nakit axını proqnozu (30 gün)</h3>
-    <div className="h-48"><ResponsiveContainer width="100%" height="100%"><LineChart data={data.slice(0,30)}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="date" tick={{ fontSize: 10 }} /><YAxis tick={{ fontSize: 10 }} /><Tooltip formatter={(v: any) => formatCurrency(v)} /><Legend /><Line type="monotone" dataKey="cumulativeCash" name="Kumulyativ nakit" stroke="#22c55e" strokeWidth={2} /></LineChart></ResponsiveContainer></div>
+const FinanceTrendChart = dynamic(
+  () => import('@/components/admin/finance/FinanceTrendChart').then(module => module.FinanceTrendChart),
+  { ssr: false, loading: () => <p role="status" className="text-sm text-ui-muted">Qrafik yüklənir…</p> },
+);
+
+const CashFlowForecast = ({ data }: CashFlowForecastProps) => (
+  <div className="p-5 rounded-ui bg-ui-surface shadow-ui border border-ui-line">
+    <h3 className="text-md font-bold text-slate-800 mb-3 flex items-center gap-2"><DollarSign className="w-4 h-4 text-emerald-600"/> Pul axını proqnozu (30 gün)</h3>
+    <div className="h-48 min-w-0"><FinanceTrendChart data={data} mode="cashflow" /></div>
   </div>
 );
 
-const FinancialHealthScore = ({ score, metrics }: any) => (
-  <div className="p-5 rounded-2xl bg-white shadow-sm border border-slate-200">
+const FinancialHealthScore = ({ score, metrics }: FinancialHealthScoreProps) => (
+  <div className="p-5 rounded-ui bg-ui-surface shadow-ui border border-ui-line">
     <h3 className="text-md font-bold text-slate-800 mb-2 flex items-center gap-2"><Gauge className="w-4 h-4 text-emerald-600"/> Maliyyə Sağlamlıq İndeksi</h3>
     <div className="flex items-center gap-4"><div className="text-4xl font-black text-emerald-700">{score}</div><div className="h-2 flex-1 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-emerald-500 rounded-full" style={{ width: `${score}%` }} /></div></div>
     <div className="grid grid-cols-3 gap-2 mt-3 text-xs text-center"><div>Marja: {metrics.netMargin.toFixed(1)}%</div><div>Stok döv: {metrics.inventoryTurnover.toFixed(1)}x</div><div>Likvidlik: {(metrics.liquidity*100).toFixed(0)}%</div></div>
   </div>
 );
 
-const ROISimulator = ({ discount, setDiscount, salesIncrease, setSalesIncrease, result, formatCurrency }: any) => (
-  <div className="p-5 border border-purple-200 rounded-2xl bg-white shadow-sm">
+const ROISimulator = ({ discount, setDiscount, salesIncrease, setSalesIncrease, result, formatCurrency }: ROISimulatorProps) => (
+  <div className="p-5 border border-purple-200 rounded-ui bg-ui-surface shadow-ui">
     <h3 className="text-md font-bold text-slate-800 flex items-center gap-2"><BarChart3 className="w-4 h-4 text-purple-600"/> Kampaniya ROI Simulyatoru</h3>
     <div className="grid grid-cols-2 gap-3 mt-3">
       <div><label className="text-xs">Endirim %</label><input type="number" value={discount} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setDiscount(Number(e.target.value))} className="w-full border rounded-lg p-1 text-sm" /></div>
@@ -272,14 +274,14 @@ const ROISimulator = ({ discount, setDiscount, salesIncrease, setSalesIncrease, 
   </div>
 );
 
-const InventoryFinancialImpact = ({ totalCost, potentialRevenue, avgMargin, formatCurrency }: any) => (
-  <div className="p-5 rounded-2xl bg-white shadow-sm border border-slate-200">
+const InventoryFinancialImpact = ({ totalCost, potentialRevenue, avgMargin, formatCurrency }: InventoryFinancialImpactProps) => (
+  <div className="p-5 rounded-ui bg-ui-surface shadow-ui border border-ui-line">
     <h3 className="text-md font-bold text-slate-800 flex items-center gap-2"><PackageSearch className="w-4 h-4 text-emerald-600"/> Stokun maliyyə təsiri</h3>
     <div className="space-y-1 text-sm"><div>Stok dəyəri: {formatCurrency(totalCost)}</div><div>Potensial gəlir: {formatCurrency(potentialRevenue)}</div><div>Gözlənilən mənfəət: {formatCurrency(potentialRevenue - totalCost)}</div><div>Ort. marja: {avgMargin.toFixed(1)}%</div></div>
   </div>
 );
 
-const WarningPanel = ({ warnings }: any) => (
+const WarningPanel = ({ warnings }: WarningPanelProps) => (
   <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-sm flex gap-2 items-start"><AlertCircle className="w-5 h-5 shrink-0 mt-0.5" /><div><strong>Xəbərdarlıqlar:</strong><ul className="list-disc list-inside text-xs mt-1">{warnings.map((w: string, i: number) => <li key={i}>{w}</li>)}</ul></div></div>
 );
 
@@ -287,21 +289,31 @@ const WarningPanel = ({ warnings }: any) => (
 // MAIN COMPONENT
 // ============================================================
 export default function FinancePage() {
-  const { orders, products, categories } = useApp();
-  const safeProducts = products || [];
-  const safeCategories = categories || [];
+  const productsQuery = useProducts();
+  const categoriesQuery = useAdminCategories();
+  const ordersQuery = useAllOrders();
+  const finance = useFinance();
+  const expenseQuery = useFinanceExpenseSummary();
+  const expenseSummary = expenseQuery.data ?? EMPTY_EXPENSE_SUMMARY;
+  const { user } = useAdminAuth();
+  const canManageFinance = user?.role === "ADMIN" || user?.role === "SUPERADMIN";
+  const safeProducts = productsQuery.data ?? EMPTY_PRODUCTS;
+  const safeCategories = categoriesQuery.data;
+  // Ləğv və geri qaytarılmış sifarişlər gəlirə daxil edilmir.
+  const orders = useMemo(
+    () => (ordersQuery.data ?? []).filter(o => o.paymentStatus === 'PAID' && o.status !== 'CANCELLED' && o.status !== 'REFUNDED'),
+    [ordersQuery.data],
+  );
+
+  const fetchFinance = useFinance(state => state.fetchOverview);
+  useEffect(() => {
+    void fetchFinance();
+  }, [fetchFinance]);
 
   // State
-  const [expenses, setExpenses] = useState<Expense[]>([]);
   const [logs, setLogs] = useState<DailyLog[]>([]);
-  const [form, setForm] = useState<Omit<Expense, 'id'>>({
-    amount: 0,
-    date: new Date().toISOString().slice(0, 10),
-    category: 'digər',
-    description: '',
-  });
   const [dailyForm, setDailyForm] = useState({
-    date: new Date().toISOString().slice(0, 10),
+    date: toDateKey(new Date()),
     cashIn: 0,
     cardIn: 0,
     bankIn: 0,
@@ -314,11 +326,56 @@ export default function FinancePage() {
   ]);
   const [roiDiscount, setRoiDiscount] = useState(10);
   const [roiSalesIncrease, setRoiSalesIncrease] = useState(20);
+  const [initialTimestamp] = useState(() => Date.now());
+
+  // Supplier form state
+  const [supplierForm, setSupplierForm] = useState({
+    name: '',
+    phone: '',
+    email: '',
+    address: '',
+    note: '',
+    paymentTermDays: 7,
+  });
+  const [editingSupplier, setEditingSupplier] = useState<string>();
+  const [showSupplierModal, setShowSupplierModal] = useState(false);
+
+  // Account form state
+  const [accountForm, setAccountForm] = useState({
+    name: '',
+    type: 'cash' as 'cash' | 'bank' | 'pos' | 'wallet',
+    currency: 'AZN' as const,
+  });
+  const [showAccountModal, setShowAccountModal] = useState(false);
+
+  // Purchase form state
+  const [purchaseForm, setPurchaseForm] = useState({
+    date: toDateKey(new Date()),
+    supplierId: '',
+    productId: '',
+    variantId: '',
+    qty: 0,
+    unitCost: 0,
+    accountId: '',
+    paid: 0,
+    note: '',
+  });
+  const [showPurchaseModal, setShowPurchaseModal] = useState(false);
+
+  // Payment form state
+  const [paymentForm, setPaymentForm] = useState({
+    date: toDateKey(new Date()),
+    supplierId: '',
+    accountId: '',
+    amount: 0,
+    note: '',
+  });
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
 
   // ========== ƏSAS HESABLAMALAR ==========
-  const revenue = useMemo(() => orders.reduce((sum, o) => sum + o.items.reduce((s, it) => s + (it.priceAtOrder ?? 0) * (it.qty || 0), 0), 0), [orders]);
-  const totalExpenses = useMemo(() => expenses.reduce((s, e) => s + e.amount, 0), [expenses]);
-  const totalCogs = useMemo(() => orders.reduce((sum, o) => sum + o.items.reduce((s, it) => s + (it.costAtOrder ?? 0) * (it.qty || 0), 0), 0), [orders]);
+  const revenue = useMemo(() => orders.reduce((sum, o) => sum + Number(o.total || 0), 0), [orders]);
+  const totalExpenses = useMemo(() => expenseSummary.reduce((sum, row) => sum + row.amount, 0), [expenseSummary]);
+  const totalCogs = orders.reduce((sum, order) => sum + order.items.reduce((cost, item) => cost + Number(item.costAtOrder || 0) * item.qty, 0), 0);
   const grossProfit = revenue - totalCogs;
   const netProfit = grossProfit - totalExpenses;
   const netMargin = revenue > 0 ? (netProfit / revenue) * 100 : 0;
@@ -329,12 +386,12 @@ export default function FinancePage() {
   // Range stats
   const computeRange = useCallback((days: number): RangeStats => {
     const rOrders = orders.filter(o => inLastDays(o.createdAt, days));
-    const income = rOrders.reduce((s, o) => s + o.items.reduce((x, it) => x + (it.priceAtOrder ?? 0) * (it.qty || 0), 0), 0);
-    const exp = expenses.filter(e => inLastDays(e.date, days)).reduce((s, e) => s + e.amount, 0);
+    const income = rOrders.reduce((s, o) => s + Number(o.total || 0), 0);
+    const exp = expenseSummary.filter(e => inLastDays(e.date, days)).reduce((s, e) => s + e.amount, 0);
     const profit = income - exp;
     const margin = income > 0 ? (profit / income) * 100 : 0;
     return { income, exp, profit, margin };
-  }, [orders, expenses]);
+  }, [orders, expenseSummary]);
   const todayStats = useMemo(() => computeRange(1), [computeRange]);
   const weekStats = useMemo(() => computeRange(7), [computeRange]);
   const monthStats = useMemo(() => computeRange(30), [computeRange]);
@@ -345,9 +402,9 @@ export default function FinancePage() {
   const currentMonthLabel = now.toLocaleDateString('az-AZ', { month: 'long', year: 'numeric' });
 
   const monthOrders = useMemo(() => orders.filter(o => toMonthKey(o.createdAt) === monthKey), [orders, monthKey]);
-  const monthExpenses = useMemo(() => expenses.filter(e => e.date.startsWith(monthKey)), [expenses, monthKey]);
+  const monthExpenses = useMemo(() => expenseSummary.filter(e => toMonthKey(e.date) === monthKey), [expenseSummary, monthKey]);
   const monthlyStats: RangeStats = useMemo(() => {
-    const income = monthOrders.reduce((s, o) => s + o.items.reduce((x, it) => x + (it.priceAtOrder ?? 0) * (it.qty || 0), 0), 0);
+    const income = monthOrders.reduce((s, o) => s + Number(o.total || 0), 0);
     const exp = monthExpenses.reduce((s, e) => s + e.amount, 0);
     const profit = income - exp;
     const margin = income > 0 ? (profit / income) * 100 : 0;
@@ -391,7 +448,7 @@ export default function FinancePage() {
     const dailySales = new Map<string, number>();
     for (const o of orders) {
       const date = toDateKey(o.createdAt);
-      const amount = o.items.reduce((s, it) => s + (it.priceAtOrder ?? 0) * (it.qty || 0), 0);
+      const amount = o.items.reduce((s, it) => s + Number(it.priceAtOrder ?? 0) * (it.qty || 0), 0);
       dailySales.set(date, (dailySales.get(date) || 0) + amount);
     }
     const last30Sales = Array.from(dailySales.values()).slice(-30);
@@ -400,7 +457,7 @@ export default function FinancePage() {
     const projection: CashFlowProjection[] = [];
     let cumulative = inventoryStats.totalCost;
     for (let i = 1; i <= 30; i++) {
-      const date = new Date(Date.now() + i * DAY_MS).toISOString().slice(0, 10);
+      const date = new Date(initialTimestamp + i * DAY_MS).toISOString().slice(0, 10);
       const projIncome = avgIncome * (1 + (i / 30) * 0.05);
       const projExpense = avgExpense * (1 + (i / 30) * 0.02);
       const net = projIncome - projExpense;
@@ -408,7 +465,7 @@ export default function FinancePage() {
       projection.push({ date, projectedIncome: projIncome, projectedExpenses: projExpense, netCashFlow: net, cumulativeCash: cumulative });
     }
     return projection;
-  }, [orders, totalExpenses, inventoryStats.totalCost]);
+  }, [orders, totalExpenses, inventoryStats.totalCost, initialTimestamp]);
 
   // Health score
   const healthScore = useMemo(() => {
@@ -442,8 +499,8 @@ export default function FinancePage() {
     const map = new Map<string, { soldQty: number; revenue: number; grossProfit: number }>();
     for (const o of orders) {
       for (const it of o.items) {
-        const price = it.priceAtOrder ?? 0;
-        const cost = it.costAtOrder ?? 0;
+        const price = Number(it.priceAtOrder ?? 0);
+        const cost = Number(it.costAtOrder ?? 0);
         const qty = it.qty ?? 0;
         const existing = map.get(it.productId);
         if (!existing) map.set(it.productId, { soldQty: qty, revenue: price * qty, grossProfit: (price - cost) * qty });
@@ -453,7 +510,7 @@ export default function FinancePage() {
     const result: TopProductRow[] = [];
     for (const [pid, data] of map.entries()) {
       const p = safeProducts.find(x => x.id === pid);
-      const catName = safeCategories.find(c => c.id === p?.categoryId)?.name || 'Naməlum';
+      const catName = safeCategories?.find(c => c.id === p?.categoryId)?.name || 'Naməlum';
       result.push({
         productId: pid,
         name: p?.name || 'Silinmiş məhsul',
@@ -472,42 +529,136 @@ export default function FinancePage() {
     const map = new Map<string, { date: string; sales: number; expenses: number; profit: number }>();
     for (const o of orders) {
       const key = toDateKey(o.createdAt);
-      const sales = o.items.reduce((x, it) => x + (it.priceAtOrder ?? 0) * (it.qty || 0), 0);
+      const sales = Number(o.total || 0);
       const existing = map.get(key);
       if (existing) existing.sales += sales;
       else map.set(key, { date: key, sales, expenses: 0, profit: 0 });
     }
-    for (const e of expenses) {
-      const key = e.date;
+    for (const e of expenseSummary) {
+      const key = toDateKey(e.date);
       const existing = map.get(key);
       if (existing) existing.expenses += e.amount;
       else map.set(key, { date: key, sales: 0, expenses: e.amount, profit: 0 });
     }
     for (const row of map.values()) row.profit = row.sales - row.expenses;
-    return Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date));
-  }, [orders, expenses]);
+    return Array.from(map.values()).filter(row => inLastDays(row.date, 90)).sort((a, b) => a.date.localeCompare(b.date));
+  }, [orders, expenseSummary]);
 
   const expensePie = useMemo(() => {
     const catMap = new Map<string, number>();
-    for (const e of expenses) catMap.set(e.category, (catMap.get(e.category) || 0) + e.amount);
+    for (const e of expenseSummary) catMap.set(e.category, (catMap.get(e.category) || 0) + e.amount);
     return Array.from(catMap.entries()).map(([name, value]) => ({ name, value }));
-  }, [expenses]);
+  }, [expenseSummary]);
 
-  const aiInsight = useMemo(() => generateAiInsight({ monthLabel: currentMonthLabel, monthlyStats, expensePie, channelTotals, logs: monthLogs }), [monthlyStats, expensePie, channelTotals, monthLogs]);
+  const aiInsight = useMemo(() => generateAiInsight({ monthLabel: currentMonthLabel, monthlyStats, expensePie, channelTotals, logs: monthLogs }), [currentMonthLabel, monthlyStats, expensePie, channelTotals, monthLogs]);
 
   // Actions
-  const addExpense = () => {
-    if (form.amount <= 0) return;
-    setExpenses(prev => [...prev, { id: nanoid(), ...form }]);
-    setForm({ amount: 0, date: new Date().toISOString().slice(0, 10), category: 'digər', description: '' });
+  const [financeAction, setFinanceAction] = useState('');
+  const [financeActionError, setFinanceActionError] = useState('');
+
+  async function saveFinance(action: string, run: () => Promise<void>) {
+    if (financeAction) return;
+    setFinanceAction(action);
+    setFinanceActionError('');
+    try {
+      await run();
+    } catch (error) {
+      setFinanceActionError(error instanceof Error ? error.message : 'Əməliyyat tamamlanmadı.');
+    } finally {
+      setFinanceAction('');
+    }
+  }
+
+  const addSupplier = async () => {
+    if (!supplierForm.name) return;
+    await saveFinance('Supplier', async () => {
+      if (editingSupplier) await finance.updateSupplier({ ...supplierForm, id: editingSupplier });
+      else await finance.addSupplier(supplierForm);
+      setSupplierForm({
+        name: '',
+        phone: '',
+        email: '',
+        address: '',
+        note: '',
+        paymentTermDays: 7,
+      });
+      setShowSupplierModal(false);
+    });
   };
+
+  const addAccount = async () => {
+    if (!accountForm.name) return;
+    await saveFinance('Account', async () => {
+      await finance.addAccount(accountForm);
+      setAccountForm({
+        name: '',
+        type: 'cash',
+        currency: 'AZN' as const,
+      });
+      setShowAccountModal(false);
+    });
+  };
+
+  const addPurchase = async () => {
+    if (!purchaseForm.supplierId || !purchaseForm.productId || !purchaseForm.variantId || purchaseForm.qty <= 0) {
+      setFinanceActionError('Tədarükçü, məhsul, variant və miqdarı seçin.');
+      return;
+    }
+    await saveFinance('Purchase', async () => {
+      await finance.addPurchase({
+        date: purchaseForm.date,
+        supplierId: purchaseForm.supplierId,
+        productId: purchaseForm.productId,
+        variantId: purchaseForm.variantId,
+        qty: purchaseForm.qty,
+        unitCost: purchaseForm.unitCost,
+        accountId: purchaseForm.accountId,
+        paid: purchaseForm.paid,
+        note: purchaseForm.note,
+      });
+      setPurchaseForm({
+        date: toDateKey(new Date()),
+        supplierId: '',
+        productId: '',
+        variantId: '',
+        qty: 0,
+        unitCost: 0,
+        accountId: '',
+        paid: 0,
+        note: '',
+      });
+      setShowPurchaseModal(false);
+    });
+  };
+
+  const addPayment = async () => {
+    if (!paymentForm.supplierId || !paymentForm.accountId || paymentForm.amount <= 0) return;
+    await saveFinance('Payment', async () => {
+      await finance.addPayment({
+        date: paymentForm.date,
+        supplierId: paymentForm.supplierId,
+        accountId: paymentForm.accountId,
+        amount: paymentForm.amount,
+        note: paymentForm.note,
+      });
+      setPaymentForm({
+        date: toDateKey(new Date()),
+        supplierId: '',
+        accountId: '',
+        amount: 0,
+        note: '',
+      });
+      setShowPaymentModal(false);
+    });
+  };
+
   const addDailyLog = () => {
     const totalIncome = dailyForm.cashIn + dailyForm.cardIn + dailyForm.bankIn + dailyForm.debtCollected;
-    const totalExpensesForDay = expenses.filter(e => e.date === dailyForm.date).reduce((s, e) => s + e.amount, 0);
+    const totalExpensesForDay = expenseSummary.filter(e => toDateKey(e.date) === dailyForm.date).reduce((s, e) => s + e.amount, 0);
     const netProfit = totalIncome - totalExpensesForDay;
     setLogs(prev => [{ id: nanoid(), ...dailyForm, totalIncome, totalExpenses: totalExpensesForDay, netProfit }, ...prev]);
     setDailyForm({
-      date: new Date().toISOString().slice(0, 10),
+      date: toDateKey(new Date()),
       cashIn: 0,
       cardIn: 0,
       bankIn: 0,
@@ -516,11 +667,12 @@ export default function FinancePage() {
       note: '',
     });
   };
-  const handleExportMonthlyPdf = () => {
+  const handleExportMonthlyPdf = async () => {
+    const { default: jsPDF } = await import('jspdf');
     const doc = new jsPDF();
     let y = 15;
     doc.setFontSize(16);
-    doc.text('Organik Gədəbəy · Aylıq Maliyyə Hesabatı', 10, y);
+    doc.text('Yaylaq · Aylıq Maliyyə Hesabatı', 10, y);
     y += 8;
     doc.setFontSize(11);
     doc.text(`Ay: ${currentMonthLabel}`, 10, y);
@@ -555,7 +707,7 @@ export default function FinancePage() {
     y += 6;
     doc.setFontSize(9);
     const summaryLines = doc.splitTextToSize(aiInsight.summary, 180);
-    summaryLines.forEach(line => {
+    summaryLines.forEach((line: string) => {
       if (y > 270) { doc.addPage(); y = 15; }
       doc.text(line, 12, y);
       y += 4;
@@ -566,7 +718,7 @@ export default function FinancePage() {
     if (aiInsight.risks.length) {
       aiInsight.risks.forEach(r => {
         const lines = doc.splitTextToSize(`- ${r}`, 180);
-        lines.forEach(line => {
+        lines.forEach((line: string) => {
           if (y > 270) { doc.addPage(); y = 15; }
           doc.text(line, 15, y);
           y += 4;
@@ -582,7 +734,7 @@ export default function FinancePage() {
     if (aiInsight.suggestions.length) {
       aiInsight.suggestions.forEach(s => {
         const lines = doc.splitTextToSize(`- ${s}`, 180);
-        lines.forEach(line => {
+        lines.forEach((line: string) => {
           if (y > 270) { doc.addPage(); y = 15; }
           doc.text(line, 15, y);
           y += 4;
@@ -601,16 +753,16 @@ export default function FinancePage() {
 
   // ========== RENDER ==========
   return (
-    <main className="min-h-screen bg-gradient-to-br from-emerald-50 via-lime-50 to-amber-50 p-4 md:p-8 space-y-10">
+    <main className="mx-auto min-w-0 max-w-screen-2xl space-y-7 bg-slate-50 p-4 md:p-8">
+      {(finance.error || ordersQuery.isError || productsQuery.isError || expenseQuery.isError) && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">Maliyyə məlumatının bir hissəsi yüklənmədi. <button type="button" className="underline" onClick={() => { void fetchFinance(); void expenseQuery.refetch(); void ordersQuery.refetch(); void productsQuery.refetch(); }}>Yenidən yoxla</button></div>}
       {/* HEADER */}
       <header className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
           <h1 className="flex items-center gap-2 text-3xl md:text-4xl font-extrabold text-emerald-900">
-            <Leaf className="h-8 w-8 text-emerald-600" />
-            Premium Maliyyə Paneli · Organik Gədəbəy
+            Maliyyə
           </h1>
           <p className="mt-1 text-sm text-slate-600 max-w-2xl">
-            Gündəlik, həftəlik və aylıq kəsikdə gəlir, COGS, xərclər, mənfəət, stok və satış kanalları üçün premium analitika.
+            Gəlir, xərclər, stok dəyəri və hesablaşmalar
           </p>
         </div>
         <div className="flex flex-col gap-2 items-stretch md:items-end">
@@ -628,17 +780,23 @@ export default function FinancePage() {
         </div>
       </header>
 
-      {/* KPI KARTLARI */}
-      <section className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+      <nav aria-label="Maliyyə bölmələri" className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+        {[['overview', 'Ümumi baxış'], ['expenses', 'Xərclər'], ['trends', 'Satış dinamikası'], ['settlements', 'Hesablaşmalar']].map(([id, label]) => (
+          <a key={id} href={`#${id}`} className="rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-emerald-100 focus-visible:outline-emerald-700">{label}</a>
+        ))}
+      </nav>
+      <section id="overview" className="grid scroll-mt-24 gap-5 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard icon={<TrendingUp className="w-5 h-5" />} label="Ümumi gəlir" value={formatCurrency(revenue)} description="Sifarişlərdən yığılan ümumi dövriyyə." color="from-emerald-100 via-emerald-50 to-white" />
         <KpiCard icon={<ShoppingBag className="w-5 h-5" />} label="COGS" value={formatCurrency(totalCogs)} description="Satılmış malların maya dəyəri." color="from-sky-100 via-sky-50 to-white" />
         <KpiCard icon={<Wallet className="w-5 h-5" />} label="Xalis mənfəət" value={formatCurrency(netProfit)} valueClassName={netProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'} description={`Marja: ${netMargin.toFixed(1)}%`} color="from-amber-100 via-amber-50 to-white" />
         <KpiCard icon={<Coins className="w-5 h-5" />} label="Sifariş & stok" value={`${totalOrders} sifariş`} description={`Orta sifariş: ${formatCurrency(avgOrderValue)} · Aşağı stoklu: ${lowStock}`} color="from-rose-100 via-rose-50 to-white" />
       </section>
 
+      <ExpenseWorkspace canWrite={canManageFinance || user?.role === 'MANAGER'} summary={expenseSummary} />
+
       {/* BUDGET & HEALTH & WARNINGS */}
       <section className="grid lg:grid-cols-2 gap-6">
-        <BudgetVsActual budgetData={budgetVsActual} onEditBudget={() => setBudget([...budget])} />
+        <BudgetVsActual budgetData={budgetVsActual ?? undefined} onEditBudget={() => setBudget([...budget])} />
         <FinancialHealthScore score={healthScore} metrics={{ netMargin, inventoryTurnover: inventoryStats.potentialRevenue / (inventoryStats.totalCost || 1), liquidity: (revenue - totalExpenses) / (totalExpenses || 1) }} />
       </section>
       {warnings.length > 0 && <WarningPanel warnings={warnings} />}
@@ -665,7 +823,7 @@ export default function FinancePage() {
       {/* DAILY LOG & CHANNEL & ROI */}
       <section className="grid lg:grid-cols-[2fr_1.4fr] gap-6">
         {/* Daily Log Form */}
-        <div className="p-5 border border-emerald-100 rounded-2xl bg-white shadow-sm space-y-4">
+        <div className="p-5 border border-emerald-100 rounded-ui bg-ui-surface shadow-ui space-y-4">
           <h2 className="font-semibold text-xl text-emerald-900 flex items-center gap-2"><NotebookPen className="w-5 h-5 text-emerald-600" />Gündəlik Mühasibat Qeydləri</h2>
           <div className="grid md:grid-cols-3 gap-4">
             <Input label="Tarix" type="date" value={dailyForm.date} onChange={(val: string) => setDailyForm({ ...dailyForm, date: val })} />
@@ -702,7 +860,7 @@ export default function FinancePage() {
 
         {/* Channel & ROI */}
         <div className="space-y-4">
-          <div className="p-5 border border-slate-200 rounded-2xl bg-white shadow-sm">
+          <div className="p-5 border border-ui-line rounded-ui bg-ui-surface shadow-ui">
             <h3 className="text-sm font-semibold text-slate-900 mb-1">Ödəniş Kanalları (Cari Ay)</h3>
             <div className="grid grid-cols-3 gap-3 text-xs">
               <FinanceChannelCard label="Nağd" value={channelTotals.cash} icon={<Banknote className="w-3.5 h-3.5" />} bg="bg-emerald-50" />
@@ -714,64 +872,22 @@ export default function FinancePage() {
         </div>
       </section>
 
-      {/* EXPENSE FORM */}
-      <section className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm space-y-3">
-        <div className="flex items-center justify-between"><h2 className="font-semibold text-lg text-slate-900">Xərc əlavə et</h2><span className="text-[11px] text-slate-500">Məs: mal alışı, yanacaq, maaş, marketinq, kirayə və s.</span></div>
-        <div className="grid md:grid-cols-4 gap-4">
-          <Input label="Məbləğ (₼)" type="number" value={form.amount} onChange={(val: string) => setForm({ ...form, amount: Number(val) || 0 })} />
-          <Input label="Tarix" type="date" value={form.date} onChange={(val: string) => setForm({ ...form, date: val })} />
-          <FinanceSelect label="Kateqoriya" value={form.category} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setForm({ ...form, category: e.target.value as ExpenseCategory })}>
-            {EXPENSE_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-          </FinanceSelect>
-          <div className="flex items-end"><button onClick={addExpense} className="w-full h-10 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 shadow">Xərc əlavə et</button></div>
-        </div>
-        <Input label="Açıqlama" value={form.description} onChange={(val: string) => setForm({ ...form, description: val })} placeholder="Məs: 'Tədarükçüyə ödəniş', 'Yanacaq - Gəncə yolu'" />
-      </section>
-
-      {/* EXPENSE TABLE & CHARTS */}
-      <section className="grid xl:grid-cols-[1.3fr_1.4fr] gap-6">
-        <div className="p-5 border border-slate-200 rounded-2xl bg-white shadow-sm">
-          <div className="flex justify-between items-center mb-3"><h2 className="text-lg font-semibold text-slate-900">Xərclər Cədvəli</h2><span className="text-xs bg-slate-50 px-3 py-1 rounded-full">{expenses.length} xərc · {formatCurrency(totalExpenses)}</span></div>
-          <div className="max-h-[320px] overflow-y-auto border border-slate-100 rounded-xl">
-            <table className="w-full text-xs md:text-sm">
-              <thead className="bg-slate-50 sticky top-0"><tr><th className="p-2">Tarix</th><th>Məbləğ</th><th>Kateqoriya</th><th>Açıqlama</th></tr></thead>
-              <tbody>
-                {expenses.map(e => (
-                  <tr key={e.id} className="border-b hover:bg-emerald-50/40">
-                    <td className="p-2">{new Date(e.date).toLocaleDateString('az-AZ')}</td>
-                    <td className="p-2 text-emerald-700 font-semibold">{formatCurrency(e.amount)}</td>
-                    <td className="p-2 text-slate-700">{e.category}</td>
-                    <td className="p-2 text-slate-500">{e.description || '—'}</td>
-                  </tr>
-                ))}
-                {expenses.length === 0 && <tr><td colSpan={4} className="px-3 py-4 text-center text-xs text-slate-500">Hələ xərc əlavə edilməyib.</td></tr>}
-              </tbody>
-            </table>
+      <section id="trends" aria-labelledby="trends-heading" className="min-w-0 scroll-mt-24 rounded-ui border border-ui-line bg-ui-surface p-5">
+        <h2 id="trends-heading" className="mb-4 flex items-center gap-2 text-lg font-semibold text-slate-900">
+          <LineChartIcon className="size-5 text-emerald-700" /> Son 90 gün · Satış, xərc və mənfəət
+        </h2>
+        {chartData.length ? (
+          <div className="h-64 min-w-0">
+            <FinanceTrendChart data={chartData} mode="performance" />
           </div>
-        </div>
-        <div className="space-y-5">
-          <div className="p-5 border border-emerald-100 rounded-2xl bg-white shadow">
-            <h2 className="text-sm font-semibold text-emerald-900 mb-2 flex items-center gap-2"><LineChartIcon className="w-4 h-4 text-emerald-700" />Gündəlik Satış · Xərc · Mənfəət</h2>
-            <div className="h-64"><ResponsiveContainer width="100%" height="100%"><LineChart data={chartData}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="date" tick={{ fontSize: 10 }} /><YAxis tick={{ fontSize: 10 }} /><Tooltip formatter={(v: any) => formatCurrency(v)} /><Legend /><Line type="monotone" dataKey="sales" name="Satış" stroke="#22c55e" strokeWidth={2.2} dot={false} /><Line type="monotone" dataKey="expenses" name="Xərc" stroke="#ef4444" strokeWidth={2} dot={false} /><Line type="monotone" dataKey="profit" name="Mənfəət" stroke="#0ea5e9" strokeWidth={2} dot={false} /></LineChart></ResponsiveContainer></div>
-          </div>
-          <div className="p-5 border border-slate-200 rounded-2xl bg-white shadow">
-            <h2 className="text-sm font-semibold text-slate-900 mb-2 flex items-center gap-2"><PackageSearch className="w-4 h-4 text-slate-700" />Xərclərin Kateqoriyalara Bölünməsi</h2>
-            <div className="h-64 flex items-center justify-center">
-              {expensePie.length ? (
-                <ResponsiveContainer><RePieChart><Pie data={expensePie} cx="50%" cy="50%" outerRadius={100} dataKey="value" label={({ name, percent }) => `${name} (${(percent * 100).toFixed(0)}%)`}>{expensePie.map((_, i) => <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />)}</Pie><Tooltip formatter={(v: any) => formatCurrency(v)} /></RePieChart></ResponsiveContainer>
-              ) : (
-                <p className="text-xs text-slate-500">Xərc məlumatı yoxdur.</p>
-              )}
-            </div>
-          </div>
-        </div>
+        ) : <p className="text-sm text-slate-600">Qrafik üçün satış və xərc məlumatı yoxdur.</p>}
       </section>
 
       {/* TOP PRODUCTS & AI INSIGHT */}
       <section className="grid lg:grid-cols-[1.4fr_1.2fr] gap-6">
-        <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm">
+        <div className="p-5 bg-ui-surface border border-ui-line rounded-ui shadow-ui">
           <div className="flex justify-between items-center mb-3"><h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2"><TrendingUp className="w-4 h-4 text-emerald-700" />Ən çox qazanc gətirən məhsullar</h2><span className="text-[11px] text-slate-500">İlk 8 · real satış və maya dəyəri əsasında</span></div>
-          <div className="max-h-[320px] overflow-y-auto border border-slate-100 rounded-xl">
+          <div className="max-h-[320px] overflow-y-auto border border-ui-line rounded-xl">
             <table className="w-full text-xs md:text-sm">
               <thead className="bg-slate-50"><tr><th className="p-2">Məhsul</th><th>Kateqoriya</th><th>Satılan</th><th>Gəlir</th><th>Mənfəət</th><th>Marja</th></tr></thead>
               <tbody>
@@ -792,6 +908,233 @@ export default function FinancePage() {
         </div>
         <AiInsightPanel aiInsight={aiInsight} />
       </section>
+
+      {/* SUPPLIERS & ACCOUNTS */}
+      <section id="settlements" className="scroll-mt-24 grid lg:grid-cols-2 gap-6">
+        <div className="p-5 border border-ui-line rounded-ui bg-ui-surface shadow-ui">
+          <div className="flex justify-between items-center mb-3">
+            <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2"><PackageSearch className="w-5 h-5 text-emerald-600" />Tədarükçülər</h2>
+            <button disabled={!canManageFinance} onClick={() => { setEditingSupplier(undefined); setSupplierForm({ name: "", phone: "", email: "", address: "", note: "", paymentTermDays: 7 }); setFinanceActionError(""); setShowSupplierModal(true); }} className="text-xs bg-emerald-50 text-emerald-700 px-3 py-1.5 rounded-lg hover:bg-emerald-100 font-semibold">+ Yeni tədarükçi</button>
+          </div>
+          <div className="max-h-[300px] overflow-y-auto border border-ui-line rounded-xl">
+            <table className="w-full text-xs md:text-sm">
+              <thead className="bg-slate-50 sticky top-0"><tr><th className="p-2">Ad</th><th>Telefon</th><th>Ödəniş müddəti</th><th>Borc</th>{canManageFinance && <th>İdarəetmə</th>}</tr></thead>
+              <tbody>
+                {finance.suppliers.map(s => {
+                  const ap = finance.apSnapshot().find(x => x.supplierId === s.id);
+                  return (
+                    <tr key={s.id} className="border-b hover:bg-emerald-50/40">
+                      <td className="p-2 font-semibold">{s.name}{s.isActive === false && <span className="ml-2 text-xs text-slate-500">Arxivdə</span>}</td>
+                      <td className="p-2">{s.phone || '—'}</td>
+                      <td className="p-2">{s.paymentTermDays ?? 7} gün</td>
+                      <td className={`p-2 font-semibold ${ap?.amount ? 'text-rose-600' : 'text-emerald-600'}`}>{formatCurrency(ap?.amount || 0)}</td>
+                      {canManageFinance && <td className="p-2"><div className="flex flex-wrap gap-2">
+                        <button type="button" className="underline" disabled={Boolean(financeAction)} onClick={() => {
+                          setEditingSupplier(s.id);
+                          setSupplierForm({ name: s.name, phone: s.phone ?? '', email: s.email ?? '', address: s.address ?? '', note: s.note ?? '', paymentTermDays: s.paymentTermDays ?? 7 });
+                          setFinanceActionError('');
+                          setShowSupplierModal(true);
+                        }}>Redaktə</button>
+                        <button type="button" className="underline" disabled={Boolean(financeAction)} onClick={() => void saveFinance('Supplier status', () => finance.updateSupplier({ ...s, isActive: s.isActive === false }))}>
+                          {s.isActive === false ? 'Aktivləşdir' : 'Arxivlə'}
+                        </button>
+                      </div></td>}
+                    </tr>
+                  );
+                })}
+                {finance.suppliers.length === 0 && <tr><td colSpan={4} className="px-3 py-4 text-center text-xs text-slate-500">Hələ tədarükçi əlavə edilməyib.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="p-5 border border-ui-line rounded-ui bg-ui-surface shadow-ui">
+          <div className="flex justify-between items-center mb-3">
+            <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2"><Wallet className="w-5 h-5 text-emerald-600" />Hesablar</h2>
+            <button disabled={!canManageFinance} onClick={() => setShowAccountModal(true)} className="text-xs bg-emerald-50 text-emerald-700 px-3 py-1.5 rounded-lg hover:bg-emerald-100 font-semibold">+ Yeni hesab</button>
+          </div>
+          <div className="max-h-[300px] overflow-y-auto border border-ui-line rounded-xl">
+            <table className="w-full text-xs md:text-sm">
+              <thead className="bg-slate-50 sticky top-0"><tr><th className="p-2">Ad</th><th>Növ</th><th>Balans</th></tr></thead>
+              <tbody>
+                {finance.cashBalances().map(a => (
+                  <tr key={a.id} className="border-b hover:bg-emerald-50/40">
+                    <td className="p-2 font-semibold">{a.name}</td>
+                    <td className="p-2 capitalize">{a.type}</td>
+                    <td className={`p-2 font-semibold ${a.balance >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>{a.currency && a.currency !== 'AZN' ? `${a.balance.toFixed(2)} ${a.currency}` : formatCurrency(a.balance)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      {/* PURCHASES & PAYMENTS */}
+      <section className="grid lg:grid-cols-2 gap-6">
+        <div className="p-5 border border-ui-line rounded-ui bg-ui-surface shadow-ui">
+          <div className="flex justify-between items-center mb-3">
+            <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2"><ShoppingBag className="w-5 h-5 text-emerald-600" />Alışlar</h2>
+            <button onClick={() => setShowPurchaseModal(true)} className="text-xs bg-emerald-50 text-emerald-700 px-3 py-1.5 rounded-lg hover:bg-emerald-100 font-semibold">+ Yeni alış</button>
+          </div>
+          <div className="max-h-[300px] overflow-y-auto border border-ui-line rounded-xl">
+            <table className="w-full text-xs md:text-sm">
+              <thead className="bg-slate-50 sticky top-0"><tr><th className="p-2">Tarix</th><th>Məhsul</th><th>Miqdar</th><th>Maya</th><th>Cəmi</th></tr></thead>
+              <tbody>
+                {finance.purchases.map(p => {
+                  const product = safeProducts.find(x => x.id === p.productId);
+                  return (
+                    <tr key={p.id} className="border-b hover:bg-emerald-50/40">
+                      <td className="p-2">{new Date(p.date).toLocaleDateString('az-AZ')}</td>
+                      <td className="p-2">{product?.name || 'Naməlum'}</td>
+                      <td className="p-2">{p.qty}</td>
+                      <td className="p-2">{formatCurrency(p.unitCost)}</td>
+                      <td className="p-2 text-emerald-700 font-semibold">{formatCurrency(p.qty * p.unitCost)}</td>
+                    </tr>
+                  );
+                })}
+                {finance.purchases.length === 0 && <tr><td colSpan={5} className="px-3 py-4 text-center text-xs text-slate-500">Hələ alış əlavə edilməyib.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="p-5 border border-ui-line rounded-ui bg-ui-surface shadow-ui">
+          <div className="flex justify-between items-center mb-3">
+            <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2"><CreditCard className="w-5 h-5 text-emerald-600" />Ödənişlər</h2>
+            <button onClick={() => setShowPaymentModal(true)} className="text-xs bg-emerald-50 text-emerald-700 px-3 py-1.5 rounded-lg hover:bg-emerald-100 font-semibold">+ Yeni ödəniş</button>
+          </div>
+          <div className="max-h-[300px] overflow-y-auto border border-ui-line rounded-xl">
+            <table className="w-full text-xs md:text-sm">
+              <thead className="bg-slate-50 sticky top-0"><tr><th className="p-2">Tarix</th><th>Tədarükçi</th><th>Hesab</th><th>Məbləğ</th></tr></thead>
+              <tbody>
+                {finance.payments.map(p => {
+                  const supplier = finance.suppliers.find(s => s.id === p.supplierId);
+                  const account = finance.accounts.find(a => a.id === p.accountId);
+                  return (
+                    <tr key={p.id} className="border-b hover:bg-emerald-50/40">
+                      <td className="p-2">{new Date(p.date).toLocaleDateString('az-AZ')}</td>
+                      <td className="p-2">{supplier?.name || 'Naməlum'}</td>
+                      <td className="p-2">{account?.name || 'Naməlum'}</td>
+                      <td className="p-2 text-emerald-700 font-semibold">{formatCurrency(p.amount)}</td>
+                    </tr>
+                  );
+                })}
+                {finance.payments.length === 0 && <tr><td colSpan={4} className="px-3 py-4 text-center text-xs text-slate-500">Hələ ödəniş əlavə edilməyib.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      {!showSupplierModal && !showAccountModal && !showPurchaseModal && !showPaymentModal && financeActionError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-900">{financeActionError}</p>}
+      {/* MODALS */}
+      {showSupplierModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-ui border border-ui-line bg-ui-surface p-6 shadow-2xl m-4">
+            <h2 className="text-xl font-bold text-slate-900 mb-4">{editingSupplier ? "Tədarükçünü redaktə et" : "Yeni tədarükçü"}</h2>
+            <div className="space-y-3">
+              <Input label="Ad" value={supplierForm.name} onChange={(val: string) => setSupplierForm({ ...supplierForm, name: val })} />
+              <Input label="Telefon" value={supplierForm.phone} onChange={(val: string) => setSupplierForm({ ...supplierForm, phone: val })} />
+              <Input label="Email" value={supplierForm.email} onChange={(val: string) => setSupplierForm({ ...supplierForm, email: val })} />
+              <Input label="Ünvan" value={supplierForm.address} onChange={(val: string) => setSupplierForm({ ...supplierForm, address: val })} />
+              <Input label="Ödəniş müddəti (gün)" type="number" value={supplierForm.paymentTermDays} onChange={(val: string) => setSupplierForm({ ...supplierForm, paymentTermDays: Number(val) })} />
+              <Input label="Qeyd" value={supplierForm.note} onChange={(val: string) => setSupplierForm({ ...supplierForm, note: val })} />
+            </div>
+            <div className="flex justify-end gap-3 mt-4">
+              {financeActionError && <p role="alert" className="text-sm text-rose-700">{financeActionError}</p>}
+              <button disabled={Boolean(financeAction)} onClick={() => { setFinanceActionError(""); setShowSupplierModal(false); }} className="px-4 py-2 rounded-xl border border-ui-line text-slate-700 hover:bg-slate-50">Ləğv et</button>
+              <button disabled={Boolean(financeAction)} onClick={() => void addSupplier()} className="px-4 py-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700">Yarat</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showAccountModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-ui border border-ui-line bg-ui-surface p-6 shadow-2xl m-4">
+            <h2 className="text-xl font-bold text-slate-900 mb-4">Yeni Hesab</h2>
+            <div className="space-y-3">
+              <Input label="Ad" value={accountForm.name} onChange={(val: string) => setAccountForm({ ...accountForm, name: val })} />
+              <FinanceSelect label="Növ" value={accountForm.type} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setAccountForm({ ...accountForm, type: e.target.value as AccountType })}>
+                <option value="cash">Nağd</option>
+                <option value="bank">Bank</option>
+                <option value="pos">POS</option>
+                <option value="wallet">Cüzdan</option>
+              </FinanceSelect>
+            </div>
+            <div className="flex justify-end gap-3 mt-4">
+              {financeActionError && <p role="alert" className="text-sm text-rose-700">{financeActionError}</p>}
+              <button disabled={Boolean(financeAction)} onClick={() => { setFinanceActionError(""); setShowAccountModal(false); }} className="px-4 py-2 rounded-xl border border-ui-line text-slate-700 hover:bg-slate-50">Ləğv et</button>
+              <button disabled={Boolean(financeAction)} onClick={() => void addAccount()} className="px-4 py-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700">Yarat</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showPurchaseModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-ui border border-ui-line bg-ui-surface p-6 shadow-2xl m-4 max-h-[90vh] overflow-y-auto">
+            <h2 className="text-xl font-bold text-slate-900 mb-4">Yeni Alış</h2>
+            <div className="space-y-3">
+              <Input label="Tarix" type="date" value={purchaseForm.date} onChange={(val: string) => setPurchaseForm({ ...purchaseForm, date: val })} />
+              <FinanceSelect label="Tədarükçi" value={purchaseForm.supplierId} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setPurchaseForm({ ...purchaseForm, supplierId: e.target.value })}>
+                <option value="">Seçin</option>
+                {finance.suppliers.filter(s => s.isActive !== false).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </FinanceSelect>
+              <FinanceSelect label="Məhsul" value={purchaseForm.productId} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setPurchaseForm({ ...purchaseForm, productId: e.target.value, variantId: "" })}>
+                <option value="">Seçin</option>
+                {safeProducts.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </FinanceSelect>
+              <FinanceSelect label="Variant" value={purchaseForm.variantId} onChange={e => setPurchaseForm({ ...purchaseForm, variantId: e.target.value })}>
+                <option value="">Seçin</option>
+                {safeProducts.find(product => product.id === purchaseForm.productId)?.variants?.map(variant => <option key={variant.id} value={variant.id}>{variant.name} · {variant.stock ?? 0} stok · {variant.sku || variant.unit}</option>)}
+              </FinanceSelect>
+              <div className="grid grid-cols-2 gap-3">
+                <Input label="Miqdar" type="number" value={purchaseForm.qty} onChange={(val: string) => setPurchaseForm({ ...purchaseForm, qty: Number(val) || 0 })} />
+                <Input label="Maya (₼)" type="number" value={purchaseForm.unitCost} onChange={(val: string) => setPurchaseForm({ ...purchaseForm, unitCost: Number(val) || 0 })} />
+              </div>
+              <FinanceSelect label="Hesab" value={purchaseForm.accountId} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setPurchaseForm({ ...purchaseForm, accountId: e.target.value })}>
+                <option value="">Seçin</option>
+                {finance.accounts.filter(account => account.currency === 'AZN').map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </FinanceSelect>
+              <Input label="Dərhal ödənilən (₼)" type="number" value={purchaseForm.paid} onChange={(val: string) => setPurchaseForm({ ...purchaseForm, paid: Number(val) || 0 })} />
+              <Input label="Qeyd" value={purchaseForm.note} onChange={(val: string) => setPurchaseForm({ ...purchaseForm, note: val })} />
+            </div>
+            <div className="flex justify-end gap-3 mt-4">
+              {financeActionError && <p role="alert" className="text-sm text-rose-700">{financeActionError}</p>}
+              <button disabled={Boolean(financeAction)} onClick={() => { setFinanceActionError(""); setShowPurchaseModal(false); }} className="px-4 py-2 rounded-xl border border-ui-line text-slate-700 hover:bg-slate-50">Ləğv et</button>
+              <button disabled={Boolean(financeAction)} onClick={() => void addPurchase()} className="px-4 py-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700">Yarat</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showPaymentModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-ui border border-ui-line bg-ui-surface p-6 shadow-2xl m-4">
+            <h2 className="text-xl font-bold text-slate-900 mb-4">Yeni Ödəniş</h2>
+            <div className="space-y-3">
+              <Input label="Tarix" type="date" value={paymentForm.date} onChange={(val: string) => setPaymentForm({ ...paymentForm, date: val })} />
+              <FinanceSelect label="Tədarükçi" value={paymentForm.supplierId} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setPaymentForm({ ...paymentForm, supplierId: e.target.value })}>
+                <option value="">Seçin</option>
+                {finance.suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </FinanceSelect>
+              <FinanceSelect label="Hesab" value={paymentForm.accountId} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setPaymentForm({ ...paymentForm, accountId: e.target.value })}>
+                <option value="">Seçin</option>
+                {finance.accounts.filter(account => account.currency === 'AZN').map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </FinanceSelect>
+              <Input label="Məbləğ (₼)" type="number" value={paymentForm.amount} onChange={(val: string) => setPaymentForm({ ...paymentForm, amount: Number(val) || 0 })} />
+              <Input label="Qeyd" value={paymentForm.note} onChange={(val: string) => setPaymentForm({ ...paymentForm, note: val })} />
+            </div>
+            <div className="flex justify-end gap-3 mt-4">
+              {financeActionError && <p role="alert" className="text-sm text-rose-700">{financeActionError}</p>}
+              <button disabled={Boolean(financeAction)} onClick={() => { setFinanceActionError(""); setShowPaymentModal(false); }} className="px-4 py-2 rounded-xl border border-ui-line text-slate-700 hover:bg-slate-50">Ləğv et</button>
+              <button disabled={Boolean(financeAction)} onClick={() => void addPayment()} className="px-4 py-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700">Yarat</button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

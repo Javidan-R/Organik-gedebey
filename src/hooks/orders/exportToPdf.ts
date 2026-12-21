@@ -1,11 +1,12 @@
 // src/utils/orders/exportToPdf.ts
 "use client";
+ 
 
-import jsPDF from "jspdf";
 import type { OrderWithTotal } from "@/types/orders";
 
-export function exportOrdersToPdf(orders: OrderWithTotal[]) {
+export async function exportOrdersToPdf(orders: OrderWithTotal[]) {
   if (!orders.length) return;
+  const { default: jsPDF } = await import("jspdf");
 
   const doc = new jsPDF({
     orientation: "p",
@@ -25,7 +26,6 @@ export function exportOrdersToPdf(orders: OrderWithTotal[]) {
   );
 
   let y = 30;
-  const lineHeight = 6;
 
   orders.forEach((o, idx) => {
     if (y > 280) {
@@ -33,12 +33,12 @@ export function exportOrdersToPdf(orders: OrderWithTotal[]) {
       y = 20;
     }
 
-    doc.setFont(undefined, "bold");
+    doc.setFont(doc.getFont().fontName, "bold");
     doc.text(`#${o.id.slice(0, 8).toUpperCase()}`, 10, y);
-    doc.setFont(undefined, "normal");
+    doc.setFont(doc.getFont().fontName, "normal");
     doc.text(`Müştəri: ${o.customerName ?? "Anonim"}`, 40, y);
     doc.text(
-      `Məbləğ: ${o.total.toFixed(2)} ₼  | Status: ${o.status}`,
+      `Məbləğ: ${Number(o.total).toFixed(2)} ₼  | Status: ${o.status}`,
       10,
       y + 5
     );

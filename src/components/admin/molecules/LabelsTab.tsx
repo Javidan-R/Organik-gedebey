@@ -13,7 +13,7 @@ type LabelsTabProps = {
 
 function LabelsTab({ product, setProduct }: LabelsTabProps) {
   return (
-    <div className="space-y-6 rounded-2xl bg-white p-4 shadow-inner">
+    <div className="space-y-6 rounded-ui bg-ui-surface p-4 shadow-inner">
       <FormGroup
         label="Etiketlər (tags)"
         icon={<Tag className="h-4 w-4" />}

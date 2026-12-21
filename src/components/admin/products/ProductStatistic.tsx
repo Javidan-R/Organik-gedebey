@@ -1,7 +1,7 @@
 'use client';
 import { AdvancedHighlights } from "@/components/admin/molecules/AdvancedHighlights";
 import { StatBox } from "@/components/admin/molecules/StatBox";
-import { currency, LOW_STOCK_THRESHOLD, simulateTrend } from "@/helpers";
+import { currency, LOW_STOCK_THRESHOLD } from "@/helpers";
 import { useApp } from "@/lib/store";
 import { 
   BarChart2, 
@@ -89,16 +89,10 @@ export function ProductStatistic ()  {
   }, [products]);
 
 
-  // Trend simulyasiyaları
-  const profitTrend = simulateTrend(globalStats.profit);
-  const revenueTrend = simulateTrend(globalStats.revenue);
-  const stockTrend = simulateTrend(globalStats.stock);
-  const lowStockTrend = simulateTrend(globalStats.lowStockCount); // Burda artım neqativ trenddir
-
   const profitColor = globalStats.profit >= 0 ? 'emerald' : 'red';
 
   return (
-        <section className="rounded-2xl border border-slate-100 bg-white p-6 shadow-2xl">
+        <section className="rounded-ui border border-ui-line bg-ui-surface p-6 shadow-2xl">
           <h2 className="mb-6 flex items-center gap-3 text-2xl font-extrabold text-slate-900 border-b border-slate-100 pb-3">
             <BarChart2 className="h-6 w-6 text-emerald-600" />
             Ultimate Analitika İdarəetmə Paneli
@@ -113,7 +107,6 @@ export function ProductStatistic ()  {
               icon={<BadgeDollarSign className="h-5 w-5" />}
               color={profitColor}
               isCurrency
-              trend={profitTrend}
               helperText={`Maya Dəyəri: ${typeof currency === 'function' ? currency(globalStats.cost) : `${globalStats.cost.toFixed(2)} ₼`}`}
             />
             <StatBox
@@ -122,7 +115,6 @@ export function ProductStatistic ()  {
               icon={<TrendingUp className="h-5 w-5" />}
               color="blue"
               isCurrency
-              trend={revenueTrend}
               helperText="Satış qiymətinə əsaslanan potensial gəlir."
             />
             <StatBox
@@ -131,7 +123,6 @@ export function ProductStatistic ()  {
               icon={<Wallet className="h-5 w-5" />}
               color="amber"
               isCurrency
-              trend={{ percentage: simulateTrend(globalStats.avgPrice).percentage, isPositive: true }}
               helperText={`Orta Alış Qiyməti: ${typeof currency === 'function' ? currency(globalStats.avgCost) : `${globalStats.avgCost.toFixed(2)} ₼`}`}
             />
              <StatBox
@@ -139,7 +130,6 @@ export function ProductStatistic ()  {
               value={`${globalStats.totalProducts} ədəd`}
               icon={<Package className="h-5 w-5" />}
               color="slate"
-              trend={{ percentage: 0, isPositive: true }}
               helperText={`Cəmi ${products.length} məhsul qeydiyyatdadır.`}
             />
           </div>
@@ -154,7 +144,6 @@ export function ProductStatistic ()  {
               value={`${globalStats.stock} vahid`}
               icon={<Layers className="h-5 w-5" />}
               color="emerald"
-              trend={stockTrend}
               helperText="Bütün variantlar üzrə cəmi stok sayı."
             />
             <StatBox
@@ -162,7 +151,6 @@ export function ProductStatistic ()  {
               value={`${globalStats.lowStockCount} variant`}
               icon={<MinusCircle className="h-5 w-5" />}
               color={globalStats.lowStockCount > 0 ? 'amber' : 'blue'}
-              trend={{ ...lowStockTrend, isPositive: !lowStockTrend.isPositive }} // Trend azalırsa, bu müsbətdir
               helperText={`Limit: ${LOW_STOCK_THRESHOLD} vahiddən az qalanlar.`}
             />
             <StatBox
@@ -170,7 +158,6 @@ export function ProductStatistic ()  {
               value={`${globalStats.zeroStockCount} variant`}
               icon={<XSquare className="h-5 w-5" />}
               color={globalStats.zeroStockCount > 0 ? 'red' : 'blue'}
-              trend={{ percentage: simulateTrend(globalStats.zeroStockCount).percentage, isPositive: globalStats.zeroStockCount === 0 }}
               helperText="Təcili sifariş tələb edən variantlar."
             />
             

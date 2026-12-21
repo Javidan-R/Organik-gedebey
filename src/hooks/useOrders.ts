@@ -1,69 +1,73 @@
-// hooks/useOrders.ts
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+// src/hooks/use-orders.ts
+'use client';
+
+import type { Order } from '@/types/orders';
+import type { OrderStatusRequest } from '@/lib/commerce/admin-order-action';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { adminFetch } from '@/lib/fetch-admin';
+import { invalidateCommerce } from '@/lib/commerce/query-invalidation';
+
+const ORDERS_QUERY_KEY = ['orders'];
 
 export function useOrders(filters?: {
-  page?: number
-  limit?: number
-  status?: string
-  search?: string
-  dateFrom?: string
-  dateTo?: string
+  page?: number;
+  limit?: number;
+  status?: string;
+  search?: string;
+  dateFrom?: string;
+  dateTo?: string;
 }) {
-  return useQuery({
-    queryKey: ['orders', filters],
-    queryFn: async () => {
-      const params = new URLSearchParams()
-      if (filters?.page) params.set('page', filters.page.toString())
-      if (filters?.limit) params.set('limit', filters.limit.toString())
-      if (filters?.status) params.set('status', filters.status)
-      if (filters?.search) params.set('search', filters.search)
-      if (filters?.dateFrom) params.set('dateFrom', filters.dateFrom)
-      if (filters?.dateTo) params.set('dateTo', filters.dateTo)
+  const queryClient = useQueryClient();
 
-      const res = await fetch(`/api/orders?${params}`)
-      if (!res.ok) throw new Error('Failed to fetch orders')
-      return res.json()
+  const query = useQuery({
+    queryKey: [...ORDERS_QUERY_KEY, filters],
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams();
+      if (filters?.page) params.set('page', filters.page.toString());
+      if (filters?.limit) params.set('limit', filters.limit.toString());
+      if (filters?.status) params.set('status', filters.status);
+      if (filters?.search) params.set('search', filters.search);
+      if (filters?.dateFrom) params.set('dateFrom', filters.dateFrom);
+      if (filters?.dateTo) params.set('dateTo', filters.dateTo);
+      const queryString = params.toString();
+      const url = `/api/orders${queryString ? `?${queryString}` : ''}`;
+      return adminFetch<{
+        orders: Order[];
+        pagination: {
+          page: number;
+          limit: number;
+          total: number;
+          totalPages: number;
+        };
+      }>(url, { signal });
     },
-  })
-}
+    staleTime: 1000 * 10,
+    refetchOnWindowFocus: true,
+    refetchInterval: 1000 * 30,
+    refetchIntervalInBackground: false,
+  });
 
-export function useCreateOrder() {
-  const queryClient = useQueryClient()
-  
-  return useMutation({
-    mutationFn: async (orderData: any) => {
-      const res = await fetch('/api/orders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(orderData)
-      })
-      if (!res.ok) {
-        const error = await res.json()
-        throw new Error(error.error || 'Failed to create order')
-      }
-      return res.json()
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['orders'] })
-    }
-  })
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
+  };
+
+  return { ...query, refresh };
 }
 
 export function useUpdateOrderStatus() {
-  const queryClient = useQueryClient()
-  
+  const queryClient = useQueryClient();
+
   return useMutation({
-    mutationFn: async ({ id, status, notes }: { id: string, status: string, notes?: string }) => {
-      const res = await fetch(`/api/orders/${id}/status`, {
+    mutationFn: ({ id, ...body }: OrderStatusRequest & { id: string }) =>
+      adminFetch(`/api/orders/${id}/status`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status, notes })
-      })
-      if (!res.ok) throw new Error('Failed to update order status')
-      return res.json()
-    },
+        body,
+      }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['orders'] })
-    }
-  })
+      return invalidateCommerce(queryClient);
+    },
+    onError: (error) => {
+      console.error('Failed to update order status:', error);
+    },
+  });
 }

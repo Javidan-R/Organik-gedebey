@@ -1,16 +1,16 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useRef } from "react";
-import { motion, AnimatePresence, useMotionValue, useSpring, useTransform, PanInfo } from "framer-motion";
-import Image from "next/image";
-import {
-  Leaf, Heart, Share2, Eye, X, ChevronLeft, ChevronRight,
-  ShoppingBag, Clock, Award, Sparkles, Droplets, Milk, Cherry,
-  Plus, Minus, Volume2, VolumeX, Flower2, TrendingUp, Calendar,
-  HeartHandshake, Truck, ShieldCheck, Star, MapPin, Users, Flame
+import { useHydrated } from '@/hooks/useHydrated';
+import { useLocalStorage } from '@/hooks/useLocalStorage';
+import { useStorefrontActivity } from '@/components/activity/StorefrontActivity';
+import { useState, useEffect, useCallback } from "react";
+import { motion, AnimatePresence, useMotionValue, useSpring, useTransform, PanInfo } from "@/lib/motion";
+import Image from "@/components/StorefrontImage";
+import {Heart, Share2, Eye, X, ShoppingBag, Sparkles,
+  Plus, Minus, Volume2, VolumeX, Flower2, TrendingUp, Calendar, Leaf,
 } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { getFirstImageUrl, getProductBasePrice, formatCurrency } from "@/utils/storefront_home";
+import { getFirstImageUrl, getProductBasePrice, formatCurrency } from "@/utils/product";
 import { finalPrice } from "@/lib/calc";
 import { Product } from "@/types/products";
 
@@ -20,7 +20,7 @@ const getDiscountPct = (p: Product): number => {
   const price = finalPrice(base, p.discountType, p.discountValue);
   if (base <= 0 || price >= base) return 0;
   return Math.round((1 - price / base) * 100);
-};
+}; 
 
 const getIconForProduct = (p: Product): string => {
   const name = p.name.toLowerCase();
@@ -44,7 +44,8 @@ class OrganicSound {
 
   async init() {
     if (this.ctx) return;
-    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+    const AudioContextClass = window.AudioContext
+      ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioContextClass) return;
     this.ctx = new AudioContextClass();
     await this.ctx.suspend();
@@ -96,27 +97,19 @@ class OrganicSound {
 const organicSound = new OrganicSound();
 
 // ========== WİSHLIST HOOK (lokal storage, SSR təhlükəsiz) ==========
-const useWishlist = () => {
-  const [wishlist, setWishlist] = useState<string[] | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const saved = localStorage.getItem("organic_wishlist");
-    setWishlist(saved ? JSON.parse(saved) : []);
-    setLoading(false);
-  }, []);
-
+function useWishlist() {
+  const [saved, setSaved] = useLocalStorage<string[]>('organic_wishlist', []);
+  const loading = !useHydrated();
+  const wishlist = Array.isArray(saved) ? saved : [];
   const toggle = useCallback((id: string) => {
-    setWishlist(prev => {
-      if (prev === null) return prev;
-      const next = prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id];
-      localStorage.setItem("organic_wishlist", JSON.stringify(next));
-      return next;
+    setSaved(previous => {
+      const items = Array.isArray(previous) ? previous : [];
+      return items.includes(id) ? items.filter(item => item !== id) : [...items, id];
     });
-  }, []);
+  }, [setSaved]);
 
-  return { wishlist: wishlist || [], loading, toggle };
-};
+  return { wishlist, loading, toggle };
+}
 
 // ========== TƏZƏLİK DƏİRƏVİ PROQRESS (düzəldilmiş) ==========
 const FreshnessRing = ({ percent }: { percent: number }) => {
@@ -158,7 +151,7 @@ const QuickViewModal = ({ product, onClose }: { product: Product | null; onClose
     >
       <motion.div
         initial={{ scale: 0.9, y: 30 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.9, y: 30 }}
-        className="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl"
+        className="bg-ui-surface rounded-ui-lg max-w-md w-full overflow-hidden shadow-2xl"
         onClick={e => e.stopPropagation()}
       >
         <div className="relative h-56 bg-slate-100">
@@ -192,7 +185,14 @@ const QuickViewModal = ({ product, onClose }: { product: Product | null; onClose
 };
 
 // ========== TƏKMİLLƏŞDİRİLMİŞ ORQANİK SÜFRƏ (3D tilt, 10+ məhsul) ==========
-const EnhancedOrganicTable = ({ products, onQuickView, wishlist, toggleWishlist }: any) => {
+type ProductDisplayProps = {
+  products: Product[];
+  onQuickView: (product: Product) => void;
+  wishlist: string[];
+  toggleWishlist: (id: string) => void;
+};
+
+const EnhancedOrganicTable = ({ products, onQuickView, wishlist }: ProductDisplayProps) => {
   const [activeId, setActiveId] = useState<string | null>(null);
   const mouseX = useMotionValue(0);
   const mouseY = useMotionValue(0);
@@ -206,6 +206,7 @@ const EnhancedOrganicTable = ({ products, onQuickView, wishlist, toggleWishlist 
   }
 
   const items = products.slice(0, 10).map((p: Product, i: number) => ({
+    product: p,
     id: p.id,
     name: p.name,
     icon: getIconForProduct(p),
@@ -226,7 +227,7 @@ const EnhancedOrganicTable = ({ products, onQuickView, wishlist, toggleWishlist 
     >
       <motion.div style={{ rotateX, rotateY, transformStyle: "preserve-3d" }} className="relative w-full h-full">
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,rgba(250,245,235,0.8),transparent)]" />
-        {items.map((item: any) => {
+        {items.map(item => {
           const isActive = activeId === item.id;
           return (
             <motion.div
@@ -238,9 +239,9 @@ const EnhancedOrganicTable = ({ products, onQuickView, wishlist, toggleWishlist 
               whileHover={{ scale: 1.3, z: 50 }}
               onMouseEnter={() => setActiveId(item.id)}
               onMouseLeave={() => setActiveId(null)}
-              onClick={() => onQuickView(products.find((p: Product) => p.id === item.id))}
+              onClick={() => onQuickView(item.product)}
             >
-              <div className="relative w-16 h-16 md:w-20 md:h-20 rounded-full bg-white shadow-lg border border-emerald-100 flex items-center justify-center">
+              <div className="relative w-16 h-16 md:w-20 md:h-20 rounded-full bg-ui-surface shadow-lg border border-emerald-100 flex items-center justify-center">
                 <span className="text-3xl md:text-4xl">{item.icon}</span>
                 {wishlist.includes(item.id) && <Heart className="absolute -top-1 -right-1 w-4 h-4 text-red-500 fill-red-500" />}
                 {isActive && <motion.div layoutId="glow" className="absolute inset-0 rounded-full bg-emerald-200/40 blur-md" />}
@@ -265,13 +266,13 @@ const EnhancedOrganicTable = ({ products, onQuickView, wishlist, toggleWishlist 
 };
 
 // ========== SÜRÜŞDÜRÜLƏN SLİDER (PREMIUM) ==========
-const EnhancedSwipeSlider = ({ products, onQuickView, wishlist, toggleWishlist }: any) => {
+const EnhancedSwipeSlider = ({ products, onQuickView, wishlist, toggleWishlist }: ProductDisplayProps) => {
   const [idx, setIdx] = useState(0);
   const addToCart = useApp(s => s.addToCart);
   if (products.length === 0) return null;
-  const cur = products[idx];
+  const cur = products[idx % products.length];
   const price = finalPrice(getProductBasePrice(cur), cur.discountType, cur.discountValue);
-  const handleDragEnd = (_: any, info: PanInfo) => {
+  const handleDragEnd = (_: unknown, info: PanInfo) => {
     if (info.offset.x < -50) setIdx((idx + 1) % products.length);
     else if (info.offset.x > 50) setIdx((idx - 1 + products.length) % products.length);
   };
@@ -282,7 +283,7 @@ const EnhancedSwipeSlider = ({ products, onQuickView, wishlist, toggleWishlist }
         <span className="text-[10px]">{idx+1}/{products.length}</span>
       </div>
       <motion.div drag="x" dragConstraints={{ left:0, right:0 }} onDragEnd={handleDragEnd}
-        className="bg-white rounded-3xl p-4 shadow-xl border border-emerald-50">
+        className="bg-ui-surface rounded-ui-lg p-4 shadow-xl border border-emerald-50">
         <div className="flex gap-4">
           <div className="relative w-24 h-24 rounded-2xl overflow-hidden bg-slate-100 shrink-0 cursor-pointer" onClick={() => onQuickView(cur)}>
             <Image src={getFirstImageUrl(cur)} alt={cur.name} fill className="object-cover" />
@@ -299,13 +300,13 @@ const EnhancedSwipeSlider = ({ products, onQuickView, wishlist, toggleWishlist }
               <button onClick={() => { addToCart(cur.id, cur.variants?.[0]?.id, 1); }} className="bg-slate-800 text-white text-xs font-bold py-1.5 px-3 rounded-full flex items-center gap-1">
                 <ShoppingBag className="w-3 h-3" /> Səbət
               </button>
-              <button onClick={() => onQuickView(cur)} className="border border-slate-200 text-xs font-bold py-1.5 px-3 rounded-full"><Eye className="w-3 h-3 inline" /> Bax</button>
+              <button onClick={() => onQuickView(cur)} className="border border-ui-line text-xs font-bold py-1.5 px-3 rounded-full"><Eye className="w-3 h-3 inline" /> Bax</button>
             </div>
           </div>
         </div>
       </motion.div>
       <div className="flex justify-center gap-1 mt-3">
-        {products.map((_: any, i: number) => (
+        {products.map((_, i) => (
           <button key={i} onClick={() => setIdx(i)} className={`h-1 rounded-full transition-all ${i===idx ? "w-5 bg-emerald-600" : "w-1 bg-slate-300"}`} />
         ))}
       </div>
@@ -314,7 +315,7 @@ const EnhancedSwipeSlider = ({ products, onQuickView, wishlist, toggleWishlist }
 };
 
 // ========== MOBİL ÜÇÜN ÜFÜQİ SÜRÜŞƏN (scrollbar gizlədilib) ==========
-const HorizontalScroll = ({ products, onQuickView, wishlist, toggleWishlist }: any) => {
+const HorizontalScroll = ({ products, onQuickView, wishlist, toggleWishlist }: ProductDisplayProps) => {
   if (products.length === 0) return null;
   return (
     <div className="md:hidden">
@@ -323,8 +324,8 @@ const HorizontalScroll = ({ products, onQuickView, wishlist, toggleWishlist }: a
         {products.map((p: Product) => {
           const price = finalPrice(getProductBasePrice(p), p.discountType, p.discountValue);
           return (
-            <div key={p.id} className="snap-start w-36 shrink-0 bg-white rounded-2xl p-2 shadow-sm border border-emerald-50">
-              <div className="relative h-24 rounded-xl overflow-hidden bg-slate-50 cursor-pointer" onClick={() => onQuickView(p)}>
+            <div key={p.id} className="snap-start w-36 shrink-0 bg-ui-surface rounded-ui p-2 shadow-ui border border-emerald-50">
+              <div className="relative h-24 rounded-ui-sm overflow-hidden bg-ui-tint cursor-pointer" onClick={() => onQuickView(p)}>
                 <Image src={getFirstImageUrl(p)} alt={p.name} fill className="object-cover" />
                 <button onClick={(e) => { e.stopPropagation(); toggleWishlist(p.id); }} className="absolute top-1 right-1 bg-white/70 rounded-full p-1">
                   <Heart className={`w-3 h-3 ${wishlist.includes(p.id) ? "fill-red-500 text-red-500" : ""}`} />
@@ -345,16 +346,15 @@ export const EnhancedRightSide = ({ products }: { products: Product[] }) => {
   const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
   const { wishlist, loading: wishlistLoading, toggle: toggleWishlist } = useWishlist();
   const [soundEnabled, setSoundEnabled] = useState(false);
-  const [dailyOrders] = useState(() => Math.floor(Math.random() * 80) + 45);
-  const [seasonEnd, setSeasonEnd] = useState("");
-
-  useEffect(() => {
+  const { data: activity } = useStorefrontActivity();
+  const dailyOrders = activity?.confirmedOrders24h;
+  const [seasonEnd] = useState(() => {
     const today = new Date();
     const end = new Date(today.getFullYear(), 9, 15);
     if (today > end) end.setFullYear(end.getFullYear() + 1);
     const diff = Math.ceil((end.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-    setSeasonEnd(`${diff} gün qaldı`);
-  }, []);
+    return `${diff} gün qaldı`;
+  });
 
   const topProducts = products.filter(p => !p.archived).sort((a,b) => getDiscountPct(b) - getDiscountPct(a)).slice(0, 10);
 
@@ -381,11 +381,11 @@ export const EnhancedRightSide = ({ products }: { products: Product[] }) => {
         <div className="flex items-center gap-2">
           <div className="bg-emerald-100 rounded-full p-2"><TrendingUp className="w-4 h-4 text-emerald-600" /></div>
           <div>
-            <p className="text-[10px] font-bold text-slate-400">Bu gün sifariş</p>
-            <motion.p key={dailyOrders} initial={{ scale: 1.2 }} animate={{ scale: 1 }} className="text-lg font-black text-slate-800">{dailyOrders}+</motion.p>
+            <p className="text-[10px] font-bold text-slate-400">Son 24 saatda təsdiqlənib</p>
+            <motion.p key={dailyOrders} initial={{ scale: 1.2 }} animate={{ scale: 1 }} className="text-lg font-black text-slate-800">{dailyOrders ?? '—'}</motion.p>
           </div>
         </div>
-        <FreshnessRing percent={98} />
+        <Leaf className="h-5 w-5 text-emerald-600" aria-label="Kənd məhsulları" />
         <button onClick={handleSoundToggle} className="p-2 rounded-full bg-slate-100">
           {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
         </button>
@@ -397,7 +397,7 @@ export const EnhancedRightSide = ({ products }: { products: Product[] }) => {
       {/* Mövsüm sayğacı + paylaş */}
       <div className="flex items-center justify-between bg-gradient-to-r from-amber-50 to-emerald-50 rounded-2xl p-3 border border-emerald-100">
         <div className="flex items-center gap-2"><Calendar className="w-4 h-4 text-amber-600" /><span className="text-xs font-bold text-slate-700">Mövsüm: {seasonEnd}</span></div>
-        <button className="flex items-center gap-1 text-xs bg-white rounded-full px-3 py-1.5 shadow-sm" onClick={() => { if (navigator.share) navigator.share({ title: "Gədəbəy Organik", text: "Təbii məhsullar burada!" }); }}>
+        <button className="flex items-center gap-1 text-xs bg-ui-surface rounded-full px-3 py-1.5 shadow-ui" onClick={() => { if (navigator.share) navigator.share({ title: "Gədəbəy Organik", text: "Təbii məhsullar burada!" }); }}>
           <Share2 className="w-3 h-3" /> Paylaş
         </button>
       </div>

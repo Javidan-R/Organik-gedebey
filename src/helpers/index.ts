@@ -18,7 +18,7 @@ export const currency = (
   maxDecimals: number = 2,
 ): string => {
   if (value === undefined || value === null) return '0.00 ₼';
-  
+
   const v = Number(value);
 
   // NaN yoxlaması
@@ -42,12 +42,12 @@ export function safeImageUrl(
   placeholder: string = '/placeholder.jpg',
 ): string {
   if (!img) return placeholder;
-  
+
   if (typeof img === 'string') {
     if (!img.trim() || img === 'null') return placeholder;
     return img;
   }
-  
+
   // ProductImage tipindədirsə
   if (typeof img === 'object' && img !== null) {
     if (!img.url || !img.url.trim()) return placeholder;
@@ -198,7 +198,7 @@ export function slugify(text: string): string {
 // ====================================================================
 
 // Varsayılan ƏDV dərəcəsi (Azərbaycanda 18%)
-const VAT_RATE = 0.18; 
+const VAT_RATE = 0.18;
 
 /**
  * YENİ: Verilmiş qiymətdən ƏDV məbləğini hesablayır.
@@ -247,7 +247,7 @@ export function isExpired(dateString: string | Date): boolean {
  */
 export function formatDate(dateString: string | Date, options?: Intl.DateTimeFormatOptions): string {
   const date = new Date(dateString);
-  
+
   const defaultOptions: Intl.DateTimeFormatOptions = {
     day: '2-digit',
     month: 'long',
@@ -305,12 +305,26 @@ export function copyToClipboard(text: string) {
 
 export const LOW_STOCK_THRESHOLD = 5; 
 
-export const simulateTrend = (value: number): { percentage: number; isPositive: boolean } => {
-    // Trendi 5% - 15% arasında simulyasiya edirik
-    const trendPct = Math.random() * 10 + 5; 
-    const isPositive = value > 0 ? (Math.random() > 0.5) : false; // Müsbət dəyərlər daha çox yüksəlir
-    return {
-        percentage: Number(trendPct.toFixed(1)),
-        isPositive: isPositive,
-    };
+/** @deprecated Supply an actual previous-period value. Missing baselines have no percentage. */
+export const simulateTrend = (value: number, previous?: number): { percentage: number | null; isPositive: boolean } => {
+  if (!Number.isFinite(value) || previous === undefined || !Number.isFinite(previous) || previous <= 0) return { percentage: null, isPositive: false };
+  const change = (value - previous) / previous * 100;
+  return { percentage: Math.round(Math.abs(change) * 10) / 10, isPositive: change >= 0 };
 };
+
+/**
+ * YENİ: Balans massivini təhlükəsiz şəkildə cəmləyir (null/undefined yoxlamaları ilə)
+ * Dəstəklənən formatlar: { amount: number }, { balance: number }, və ya sadə number
+ */
+export function sumBalances(balances: readonly unknown[] | undefined): number {
+    if (!balances || !Array.isArray(balances)) return 0;
+
+    return balances.reduce((sum: number, item) => {
+        if (typeof item === 'number') return sum + (item || 0);
+        if (typeof item === 'object' && item !== null) {
+            if ('amount' in item && typeof item.amount === 'number') return sum + item.amount;
+            if ('balance' in item && typeof item.balance === 'number') return sum + item.balance;
+        }
+        return sum;
+    }, 0);
+}

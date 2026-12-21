@@ -1,0 +1,10 @@
+'use client';
+import { useQuery } from '@tanstack/react-query';
+import { Star, MessageSquareQuote } from 'lucide-react';
+import { requestJson } from '@/lib/api/client';
+type Reviews = { count: number; average: number; reviews: { id: string; rating: number; comment: string | null; createdAt: string; author: string; basketName: string }[] };
+export function BasketTestimonials() {
+  const query = useQuery({ queryKey: ['basket-reviews-public'], queryFn: ({ signal }) => requestJson<Reviews>('/api/storefront/reviews', { signal }), staleTime: 60_000, retry: false });
+  if (!query.data?.count || query.isError) return null;
+  return <section className="mx-auto mt-16 max-w-7xl px-4 sm:px-6"><header className="mb-7 text-center"><span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-bold text-emerald-800"><MessageSquareQuote size={15}/>Müştəri rəyləri</span><h2 className="mt-4 text-2xl font-black tracking-tight text-emerald-950 sm:text-3xl">Yaşanmış alış-verişdən, real sözlər.</h2><p className="mt-3 inline-flex items-center gap-2 text-sm text-slate-500"><Star size={17} className="fill-amber-400 text-amber-400"/>{query.data.average.toFixed(1)} / 5 · {query.data.count} təsdiqlənmiş rəy</p></header><div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{query.data.reviews.map(review => <article key={review.id} className="rounded-ui border border-[#dce6d1] bg-ui-surface p-5"><div className="mb-4 flex gap-1" aria-label={`${review.rating} / 5`}>{[1,2,3,4,5].map(value => <Star key={value} size={13} className={value <= review.rating ? 'fill-amber-400 text-amber-400' : 'text-slate-200'}/>)}</div>{review.comment && <p className="mb-5 text-xs leading-7 text-slate-600">“{review.comment}”</p>}<strong className="text-xs text-emerald-900">{review.author}</strong><p className="mt-2 text-[10px] text-slate-400">{review.basketName}</p><time className="mt-2 block text-[10px] text-slate-400">{new Date(review.createdAt).toLocaleDateString('az-AZ', {timeZone:'Asia/Baku'})}</time></article>)}</div></section>;
+}

@@ -1,14 +1,17 @@
-// lib/auth-store.ts
+// src/lib/auth-store.ts
+// Müştəri tərəfi auth store.
+// Şifrə heç vaxt client-da saxlanılmır.
+// Bütün əməliyyatlar API route-ları vasitəsilə aparılır.
+// Sessiya serverdən yoxlanılır və burada yalnız yaddaşda saxlanılır.
+
 'use client'
-
+ 
+import { requestJson, RequestError } from '@/lib/api/client'
 import { create } from 'zustand'
-import { persist, createJSONStorage } from 'zustand/middleware'
 
-// ═══════════════════════════════════════════════════════════════════════════
-// TYPES
-// ═══════════════════════════════════════════════════════════════════════════
+// ─── Types ───────────────────────────────────────────────────────────────────
 
-export type UserRole = 'customer' | 'admin' | 'delivery' | 'vendor'
+export type UserRole = 'CUSTOMER' | 'COURIER' | 'ADMIN' | 'SUPERADMIN' | 'MANAGER'
 
 export type CustomerPreferences = {
   favoriteFruits?: string[]
@@ -17,7 +20,6 @@ export type CustomerPreferences = {
   allergies?: string[]
   preferredCategories?: string[]
   shoppingFrequency?: 'daily' | 'weekly' | 'monthly'
-  averageOrderSize?: 'small' | 'medium' | 'large'
   notifications?: {
     orderUpdates: boolean
     promotions: boolean
@@ -28,389 +30,234 @@ export type CustomerPreferences = {
 
 export type Address = {
   id: string
-  type: 'home' | 'work' | 'other'
+  type: 'HOME' | 'WORK' | 'OTHER'
   label: string
-  fullAddress: string
+  fullAddress?: string
+  fullName?: string
+  street?: string
+  building?: string
+  apartment?: string
   city: string
-  district: string
+  district?: string
   phone: string
   isDefault: boolean
 }
 
 export type AuthUser = {
+  firstName: string
+  lastName: string
   id: string
   email: string
   name: string
-  phone: string
+  phone?: string | null
   role: UserRole
-  avatar?: string
-  createdAt: string
+  type: 'customer' | 'admin'
+  avatarUrl?: string | null
+  isEmailVerified?: boolean
+  loyaltyPoints?: number
+  totalOrders?: number
+  totalSpent?: string
   preferences?: CustomerPreferences
   addresses?: Address[]
-}
-
-type UserWithPassword = AuthUser & { password: string }
-
-type AuthState = {
-  user: AuthUser | null
-  users: UserWithPassword[]
-  loading: boolean
-  
-  // Actions
-  login: (email: string, password: string, role?: UserRole) => Promise<AuthUser>
-  signup: (data: SignupData) => Promise<AuthUser>
-  logout: () => void
-  updateProfile: (data: Partial<AuthUser>) => void
-  updatePreferences: (prefs: Partial<CustomerPreferences>) => void
-  addAddress: (address: Omit<Address, 'id'>) => void
-  updateAddress: (id: string, address: Partial<Address>) => void
-  deleteAddress: (id: string) => void
-  forgotPassword: (email: string) => Promise<void>
-  getCurrentUser: () => AuthUser | null
-  _hasHydrated: boolean
-  setHasHydrated: (hasHydrated: boolean) => void
 }
 
 export type SignupData = {
   email: string
   password: string
-  name: string
-  phone: string
-  preferences?: Partial<CustomerPreferences>
+  firstName: string
+  lastName: string
+  phone?: string
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// MOCK USERS (for testing)
-// ═══════════════════════════════════════════════════════════════════════════
+type AuthState = {
+  user: AuthUser | null
+  loading: boolean
+  _hasHydrated: boolean
+  _sessionChecked: boolean
+  _sessionError: string | null
 
-const INITIAL_USERS: UserWithPassword[] = [
-  {
-    id: 'admin-001',
-    email: 'admin@organikgedebey.az',
-    password: 'admin123',
-    name: 'Admin İstifadəçi',
-    phone: '+994501234567',
-    role: 'admin',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'delivery-001',
-    email: 'delivery@organikgedebey.az',
-    password: 'delivery123',
-    name: 'Çatdırılma',
-    phone: '+994502345678',
-    role: 'delivery',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'vendor-001',
-    email: 'vendor@organikgedebey.az',
-    password: 'vendor123',
-    name: 'Satıcı',
-    phone: '+994503456789',
-    role: 'vendor',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'customer-001',
-    email: 'customer@example.com',
-    password: 'customer123',
-    name: 'Test Müştəri',
-    phone: '+994504567890',
-    role: 'customer',
-    createdAt: new Date().toISOString(),
-    preferences: {
-      favoriteFruits: ['alma', 'armud'],
-      favoriteVegetables: ['pomidor', 'xiyar'],
-      dietaryRestrictions: ['vegetarian'],
-      allergies: [],
-      shoppingFrequency: 'weekly',
-      averageOrderSize: 'medium',
-      notifications: {
-        orderUpdates: true,
-        promotions: true,
-        newProducts: true,
-        newsletter: false,
-      },
-    },
-    addresses: [
-      {
-        id: 'addr-001',
-        type: 'home',
-        label: 'Ev',
-        fullAddress: 'Bakı ş., Nəsimi r., 28 May küç., 12',
-        city: 'Bakı',
-        district: 'Nəsimi',
-        phone: '+994504567890',
-        isDefault: true,
-      },
-    ],
-  },
-]
+  // Hydration
+  setHasHydrated: (v: boolean) => void
 
-// ═══════════════════════════════════════════════════════════════════════════
-// STORE
-// ═══════════════════════════════════════════════════════════════════════════
+  // Actions
+  fetchMe: () => Promise<void>
+  login: (email: string, password: string) => Promise<AuthUser>
+  signup: (data: SignupData) => Promise<AuthUser>
+  logout: () => Promise<void>
+  updateProfile: (data: Partial<Pick<AuthUser, 'name' | 'phone' | 'avatarUrl'>>) => void
+  updatePreferences: (prefs: Partial<CustomerPreferences>) => void
+  addAddress: (address: Omit<Address, 'id'>) => void
+  updateAddress: (id: string, address: Partial<Address>) => void
+  deleteAddress: (id: string) => void
+  forgotPassword: (email: string) => Promise<void>
+  resetPassword: (token: string, password: string) => Promise<void>
+}
 
-export const useAuthStore = create<AuthState>()(
-  persist(
-    (set, get) => ({
-      user: null,
-      users: INITIAL_USERS,
-      loading: false,
-      _hasHydrated: false,
+// ─── Store ───────────────────────────────────────────────────────────────────
 
-      setHasHydrated: (hasHydrated) => {
-        set({ _hasHydrated: hasHydrated })
-      },
+let sessionRevision = 0
+let pendingMe: Promise<void> | undefined
+let pendingMeRevision = -1
 
-      // ─────────────────────────────────────────────────────────────────────
-      // LOGIN
-      // ─────────────────────────────────────────────────────────────────────
-      login: async (email, password, role) => {
-        const { users } = get()
-        
-        console.log('🔐 Login attempt:', { email, role })
-        
-        // Find user
-        const foundUser = users.find(
-          (u) =>
-            u.email.toLowerCase() === email.toLowerCase() &&
-            u.password === password &&
-            (!role || u.role === role)
-        )
+export const useAuthStore = create<AuthState>()((set) => ({
+  user: null,
+  loading: false,
+  _hasHydrated: false,
+  _sessionChecked: false,
+  _sessionError: null,
 
-        if (!foundUser) {
-          console.log('❌ Login failed: User not found')
-          throw new Error('Email və ya şifrə yanlışdır')
-        }
+  setHasHydrated: (v) => set({ _hasHydrated: v }),
 
-        // Remove password from user object
-        const { password: _, ...user } = foundUser
-
-        set({ user: user as AuthUser })
-        
-        console.log('✅ Login successful:', user.email, user.role)
-        return user as AuthUser
-      },
-
-      // ─────────────────────────────────────────────────────────────────────
-      // SIGNUP
-      // ─────────────────────────────────────────────────────────────────────
-      signup: async (data) => {
-        const { users } = get()
-
-        console.log('📝 Signup attempt:', data.email)
-
-        // Check if email exists
-        const exists = users.find(
-          (u) => u.email.toLowerCase() === data.email.toLowerCase()
-        )
-
-        if (exists) {
-          console.log('❌ Signup failed: Email exists')
-          throw new Error('Bu email artıq qeydiyyatdan keçib')
-        }
-
-        // Validate
-        if (!data.email.includes('@')) {
-          throw new Error('Düzgün email daxil edin')
-        }
-
-        if (data.password.length < 6) {
-          throw new Error('Şifrə ən azı 6 simvol olmalıdır')
-        }
-
-        if (data.name.trim().length < 2) {
-          throw new Error('Ad ən azı 2 simvol olmalıdır')
-        }
-
-        // Create new user
-        const newUser: UserWithPassword = {
-          id: `user-${Date.now()}`,
-          email: data.email,
-          password: data.password,
-          name: data.name,
-          phone: data.phone,
-          role: 'customer',
-          createdAt: new Date().toISOString(),
-          preferences: {
-            favoriteFruits: data.preferences?.favoriteFruits || [],
-            favoriteVegetables: data.preferences?.favoriteVegetables || [],
-            dietaryRestrictions: data.preferences?.dietaryRestrictions || [],
-            allergies: data.preferences?.allergies || [],
-            preferredCategories: data.preferences?.preferredCategories || [],
-            shoppingFrequency: data.preferences?.shoppingFrequency || 'weekly',
-            averageOrderSize: data.preferences?.averageOrderSize || 'medium',
-            notifications: {
-              orderUpdates: true,
-              promotions: true,
-              newProducts: true,
-              newsletter: false,
-              ...(data.preferences?.notifications || {}),
-            },
-          },
-          addresses: [],
-        }
-
-        // Add to users
-        const updatedUsers = [...users, newUser]
-        set({ users: updatedUsers })
-
-        // Auto-login
-        const { password: _, ...user } = newUser
-        set({ user: user as AuthUser })
-
-        console.log('✅ Signup successful:', user.email)
-        return user as AuthUser
-      },
-
-      // ─────────────────────────────────────────────────────────────────────
-      // LOGOUT
-      // ─────────────────────────────────────────────────────────────────────
-      logout: () => {
-        set({ user: null })
-        console.log('✅ Logged out')
-      },
-
-      // ─────────────────────────────────────────────────────────────────────
-      // UPDATE PROFILE
-      // ─────────────────────────────────────────────────────────────────────
-      updateProfile: (data) => {
-        const { user, users } = get()
-        if (!user) return
-
-        const updatedUser = { ...user, ...data }
-        
-        // Update in users list
-        const updatedUsers = users.map((u) =>
-          u.id === user.id ? { ...u, ...data } : u
-        )
-
-        set({ user: updatedUser, users: updatedUsers })
-        console.log('✅ Profile updated')
-      },
-
-      // ─────────────────────────────────────────────────────────────────────
-      // UPDATE PREFERENCES
-      // ─────────────────────────────────────────────────────────────────────
-      updatePreferences: (prefs) => {
-        const { user } = get()
-        if (!user) return
-
-        const updatedPreferences = {
-          ...user.preferences,
-          ...prefs,
-        }
-
-        get().updateProfile({ preferences: updatedPreferences as CustomerPreferences })
-      },
-
-      // ─────────────────────────────────────────────────────────────────────
-      // ADD ADDRESS
-      // ─────────────────────────────────────────────────────────────────────
-      addAddress: (address) => {
-        const { user } = get()
-        if (!user) return
-
-        const newAddress: Address = {
-          ...address,
-          id: `addr-${Date.now()}`,
-        }
-
-        const addresses = user.addresses || []
-        const updatedAddresses = newAddress.isDefault
-          ? [...addresses.map(a => ({ ...a, isDefault: false })), newAddress]
-          : [...addresses, newAddress]
-
-        get().updateProfile({ addresses: updatedAddresses })
-        console.log('✅ Address added')
-      },
-
-      // ─────────────────────────────────────────────────────────────────────
-      // UPDATE ADDRESS
-      // ─────────────────────────────────────────────────────────────────────
-      updateAddress: (id, data) => {
-        const { user } = get()
-        if (!user || !user.addresses) return
-
-        const updatedAddresses = user.addresses.map(a => {
-          if (a.id === id) {
-            return { ...a, ...data }
-          }
-          if (data.isDefault) {
-            return { ...a, isDefault: false }
-          }
-          return a
-        })
-
-        get().updateProfile({ addresses: updatedAddresses })
-        console.log('✅ Address updated')
-      },
-
-      // ─────────────────────────────────────────────────────────────────────
-      // DELETE ADDRESS
-      // ─────────────────────────────────────────────────────────────────────
-      deleteAddress: (id) => {
-        const { user } = get()
-        if (!user || !user.addresses) return
-
-        const updatedAddresses = user.addresses.filter(a => a.id !== id)
-        get().updateProfile({ addresses: updatedAddresses })
-        console.log('✅ Address deleted')
-      },
-
-      // ─────────────────────────────────────────────────────────────────────
-      // FORGOT PASSWORD
-      // ─────────────────────────────────────────────────────────────────────
-      forgotPassword: async (email) => {
-        const { users } = get()
-        const user = users.find((u) => u.email.toLowerCase() === email.toLowerCase())
-
-        if (!user) {
-          throw new Error('Bu email ilə istifadəçi tapılmadı')
-        }
-
-        console.log('📧 Password reset email sent to:', email)
-        await new Promise(resolve => setTimeout(resolve, 1000))
-      },
-
-      // ─────────────────────────────────────────────────────────────────────
-      // GET CURRENT USER
-      // ─────────────────────────────────────────────────────────────────────
-      getCurrentUser: () => {
-        return get().user
-      },
-    }),
-    {
-      name: 'auth-storage',
-      storage: createJSONStorage(() => localStorage),
-      partialize: (state) => ({
-        user: state.user,
-        users: state.users,
-      }),
-      onRehydrateStorage: () => (state) => {
-        state?.setHasHydrated(true)
-      },
+  // ── Cari istifadəçini API-dən yüklə ────────────────────────────────────
+  fetchMe: () => {
+    if (!useAuthStore.getState()._hasHydrated) {
+      try { globalThis.localStorage?.removeItem('og-auth') } catch { /* Storage is optional. */ }
     }
-  )
-)
+    if (pendingMe && pendingMeRevision === sessionRevision) return pendingMe
+    const revision = sessionRevision
+    pendingMeRevision = revision
+    set({ loading: true, _sessionError: null })
+    pendingMe = (async () => {
+      try {
+        const data = await requestJson<{ user: AuthUser | null }>('/api/auth/me/customer?optional=1', { cache: 'no-store' })
+        if (revision === sessionRevision) set({ user: data.user ?? null, _sessionError: null })
+      } catch (error) {
+        if (revision === sessionRevision) {
+          if (error instanceof RequestError && [401, 403, 404].includes(error.status)) set({ user: null, _sessionError: null })
+          else set({ _sessionError: 'Hesab bağlantısı yoxlanmadı. Yenidən cəhd edin.' })
+        }
+      } finally {
+        if (revision === sessionRevision) set({ loading: false, _hasHydrated: true, _sessionChecked: true })
+        if (pendingMeRevision === revision) pendingMe = undefined
+      }
+    })()
+    return pendingMe
+  },
 
-// ═══════════════════════════════════════════════════════════════════════════
-// HOOKS
-// ═══════════════════════════════════════════════════════════════════════════
+  login: async (email, password) => {
+    const revision = ++sessionRevision
+    set({ loading: true, _sessionError: null })
+    try {
+      const data = await requestJson<{ user: AuthUser }>('/api/auth/login', {
+        method: 'POST', body: { email: email.trim().toLowerCase(), password },
+      })
+      if (revision === sessionRevision) set({ user: data.user, _hasHydrated: true, _sessionChecked: true })
+      return data.user
+    } finally {
+      if (revision === sessionRevision) set({ loading: false })
+    }
+  },
 
-export const useAuth = () => {
+  signup: async (signupData) => {
+    const revision = ++sessionRevision
+    set({ loading: true, _sessionError: null })
+    try {
+      const data = await requestJson<{ user: AuthUser }>('/api/auth/signup', { method: 'POST', body: signupData })
+      if (revision === sessionRevision) set({ user: data.user, _hasHydrated: true, _sessionChecked: true })
+      return data.user
+    } finally {
+      if (revision === sessionRevision) set({ loading: false })
+    }
+  },
+
+  logout: async () => {
+    const revision = ++sessionRevision
+    set({ loading: true, _sessionError: null })
+    try {
+      await requestJson('/api/auth/logout', { method: 'POST' })
+      if (revision === sessionRevision) set({ user: null, _hasHydrated: true, _sessionChecked: true })
+    } finally {
+      if (revision === sessionRevision) set({ loading: false })
+    }
+  },
+
+  // ── Profil yenilə ──────────────────────────────────────────────────────
+  updateProfile: (data) => {
+    set((s) => ({ user: s.user ? { ...s.user, ...data } : null }))
+  },
+
+  // ── Üstünlüklər ────────────────────────────────────────────────────────
+  updatePreferences: (prefs) => {
+    set((s) => {
+      if (!s.user) return {}
+      return {
+        user: {
+          ...s.user,
+          preferences: { ...s.user.preferences, ...prefs },
+        },
+      }
+    })
+  },
+
+  // ── Ünvanlar ───────────────────────────────────────────────────────────
+  addAddress: (address) => {
+    const id = crypto.randomUUID()
+    set((s) => {
+      if (!s.user) return {}
+      const addresses = s.user.addresses ?? []
+      const newAddr: Address = { ...address, id }
+      return {
+        user: {
+          ...s.user,
+          addresses: address.isDefault
+            ? [...addresses.map((a) => ({ ...a, isDefault: false })), newAddr]
+            : [...addresses, newAddr],
+        },
+      }
+    })
+  },
+
+  updateAddress: (id, address) => {
+    set((s) => {
+      if (!s.user) return {}
+      return {
+        user: {
+          ...s.user,
+          addresses: (s.user.addresses ?? []).map((a) =>
+            a.id === id ? { ...a, ...address } : a
+          ),
+        },
+      }
+    })
+  },
+
+  deleteAddress: (id) => {
+    set((s) => {
+      if (!s.user) return {}
+      return {
+        user: {
+          ...s.user,
+          addresses: (s.user.addresses ?? []).filter((a) => a.id !== id),
+        },
+      }
+    })
+  },
+
+  // ── Şifrə bərpası ──────────────────────────────────────────────────────
+  forgotPassword: async (email) => {
+    await requestJson('/api/auth/forgot-password', { method: 'POST', body: { email } })
+  },
+  resetPassword: async (token, password) => {
+    await requestJson('/api/auth/reset-password', { method: 'POST', body: { token, password } })
+  },
+}))
+
+// ─── Hooks ───────────────────────────────────────────────────────────────────
+
+export function useAuth() {
   const store = useAuthStore()
-  
+
   return {
     user: store.user,
     loading: store.loading,
+    sessionError: store._sessionError,
+    hasHydrated: store._hasHydrated && store._sessionChecked,
     isAuthenticated: !!store.user,
-    isAdmin: store.user?.role === 'admin',
-    isDelivery: store.user?.role === 'delivery',
-    isVendor: store.user?.role === 'vendor',
-    isCustomer: store.user?.role === 'customer',
+    isAdmin: ['ADMIN', 'SUPERADMIN', 'MANAGER'].includes(store.user?.role ?? ''),
+    isCustomer: store.user?.role === 'CUSTOMER',
+    isCourier: store.user?.role === 'COURIER',
+
+    fetchMe: store.fetchMe,
     login: store.login,
     signup: store.signup,
     logout: store.logout,
@@ -420,44 +267,6 @@ export const useAuth = () => {
     updateAddress: store.updateAddress,
     deleteAddress: store.deleteAddress,
     forgotPassword: store.forgotPassword,
-    getCurrentUser: store.getCurrentUser,
-    hasHydrated: store._hasHydrated,
+    resetPassword: store.resetPassword,
   }
-}
-
-// Protection hook - redirects if not authenticated
-export const useRequireAuth = () => {
-  const { user, isAuthenticated, hasHydrated } = useAuth()
-  
-  if (typeof window !== 'undefined' && hasHydrated && !isAuthenticated) {
-    window.location.href = '/login'
-  }
-  
-  return { user, isAuthenticated, hasHydrated }
-}
-
-// Role protection
-export const useRequireRole = (role: UserRole) => {
-  const { user, isAuthenticated, hasHydrated } = useAuth()
-  
-  if (typeof window !== 'undefined' && hasHydrated) {
-    if (!isAuthenticated) {
-      window.location.href = '/login'
-    } else if (user?.role !== role) {
-      window.location.href = '/unauthorized'
-    }
-  }
-  
-  return { user, isAuthenticated, hasHydrated }
-}
-
-// Redirect if authenticated
-export const useRedirectIfAuth = (redirectTo: string = '/account') => {
-  const { isAuthenticated, hasHydrated } = useAuth()
-  
-  if (typeof window !== 'undefined' && hasHydrated && isAuthenticated) {
-    window.location.href = redirectTo
-  }
-  
-  return { isAuthenticated, hasHydrated }
 }

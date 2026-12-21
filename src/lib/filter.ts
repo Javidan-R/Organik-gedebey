@@ -1,5 +1,5 @@
 import { Product } from '@/types/products';
-import { productDisplayPrice } from './calc';
+import { productDisplayPrice, isDiscountActive } from './calc';
 
 export type ProductFilter = {
   q?: string;
@@ -22,12 +22,12 @@ export const applyProductFilter = (list: Product[], f: ProductFilter) => {
   }
   if (f.categoryId) items = items.filter((p) => p.categoryId === f.categoryId);
   if (f.origin) items = items.filter((p) => p.origin === f.origin);
-  if (f.onlyDiscounted) items = items.filter((p) => !!p.discountType && !!p.discountValue);
+  if (f.onlyDiscounted) items = items.filter((p) => isDiscountActive(p));
 
   if (f.sort === 'price-asc')
     items.sort((a, b) => productDisplayPrice(a) - productDisplayPrice(b));
   else if (f.sort === 'price-desc')
     items.sort((a, b) => productDisplayPrice(b) - productDisplayPrice(a));
-  
+
   return items;
 };

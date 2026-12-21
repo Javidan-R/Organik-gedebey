@@ -1,52 +1,63 @@
-// app/api/auth/me/route.ts
+// src/app/api/auth/me/route.ts
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAuth, AuthError } from '@/lib/auth';
+import { db } from '@/lib/db';
+import { users } from '@/lib/db/schema';
+import { eq } from 'drizzle-orm';
+import { logger } from '@/lib/logger';
 
-export async function GET(req: NextRequest) {
-  // Əvvəlcə middleware-in admin cookie-sini yoxlayırıq
-  const adminCookie = req.cookies.get('og_admin')?.value === 'ok';
-  if (!adminCookie) {
-    return NextResponse.json({ user: null }, { status: 401 });
+// UUID format validation
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+ 
+export async function GET(request: NextRequest) {
+  try {
+    // `requireAuth` JWT token-dan istifadəçi məlumatlarını qaytarır
+    const user = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'SELLER']);
+
+    // Invalid identities never receive a synthetic administrator profile.
+    if (!UUID_REGEX.test(user.user.id)) {
+      return NextResponse.json(
+        { error: 'İstifadəçi ID-si etibarsızdır' },
+        { status: 400 }
+      );
+    }
+
+    // ✅ Əgər ID UUID formatındadırsa, verilənlər bazasından istifadəçini gətir
+    const [userData] = await db
+      .select({
+        id: users.id,
+        email: users.email,
+        firstName: users.firstName,
+        lastName: users.lastName,
+        role: users.role,
+        isActive: users.isActive,
+        isBlocked: users.isBlocked,
+        avatarUrl: users.avatarUrl,
+        lastLoginAt: users.lastLoginAt,
+        totalOrders: users.totalOrders,
+        totalSpent: users.totalSpent,
+        loyaltyPoints: users.loyaltyPoints,
+      })
+      .from(users)
+      .where(eq(users.id, user.user.id))
+      .limit(1);
+
+    if (!userData) {
+      return NextResponse.json({ error: 'İstifadəçi tapılmadı' }, { status: 404 });
+    }
+
+    return NextResponse.json({
+      user: {
+        ...userData,
+        name: [userData.firstName, userData.lastName].filter(Boolean).join(' '),
+        type: 'admin',
+      },
+    }, { headers: { 'Cache-Control': 'private, no-store' } });
+  } catch (error) {
+    if (error instanceof AuthError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    logger.error('Admin me GET error:', error);
+    return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
-
-  // Cookie-dən istifadəçi məlumatlarını oxuyuruq
-  const authCookie = req.cookies.get('og_auth')?.value;
-  if (authCookie) {
-    try {
-      const userData = JSON.parse(authCookie);
-      // Əgər id fallback-admindirsə, DB sorğusuna getmədən birbaşa qaytar
-      if (userData.id === 'fallback-admin' || userData.id === 'env-admin') {
-        return NextResponse.json({
-          user: {
-            id: userData.id,
-            email: userData.email,
-            firstName: userData.name,
-            lastName: '',
-            role: userData.role.toUpperCase(),
-            isBlocked: false,
-            totalSpent: 0,
-            totalOrders: 0,
-            loyaltyPoints: 0,
-          },
-        });
-      }
-      // Əgər id realdırsa, DB-dən yoxla (əgər DB varsa)
-      // Bu hissəni sizin tələbinizə uyğun olaraq sadecə fallback qaytarırıq
-      // İstəsəniz DB sorgusunu əlavə edə bilərsiniz
-    } catch {}
-  }
-
-  // Fallback admin məlumatı
-  return NextResponse.json({
-    user: {
-      id: 'fallback-admin',
-      email: 'admin@organikgedebey.az',
-      firstName: 'Admin',
-      lastName: 'User',
-      role: 'ADMIN',
-      isBlocked: false,
-      totalSpent: 0,
-      totalOrders: 0,
-      loyaltyPoints: 0,
-    },
-  });
 }

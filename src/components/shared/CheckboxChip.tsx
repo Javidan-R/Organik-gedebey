@@ -1,3 +1,5 @@
+'use client';
+
 
 type CheckboxChipProps = {
   label: string;
@@ -9,6 +11,7 @@ function CheckboxChip({ label, checked, onChange }: CheckboxChipProps) {
   return (
     <button
       type="button"
+      aria-pressed={checked}
       onClick={() => onChange(!checked)}
       className={`inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium border shadow-sm transition ${
         checked

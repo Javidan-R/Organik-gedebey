@@ -1,114 +1,85 @@
-import { motion, AnimatePresence } from "framer-motion"
-import { Leaf, Truck, Shield, Heart, Award, Zap, Sparkles, ChevronDown } from "lucide-react"
-import { useState } from "react"
+import type { LucideIcon } from 'lucide-react';
+import { motion } from '@/lib/motion';
+import { Truck, ShieldCheck, Leaf, Clock, Award, Headphones } from 'lucide-react';
+
+interface USPItem {
+  icon: LucideIcon;
+  title: string;
+  description: string;
+  color: string;
+}
+
+const uspItems: USPItem[] = [
+  {
+    icon: Truck,
+    title: 'Sürətli Çatdırılma',
+    description: '24 saat ərzində',
+    color: 'text-blue-600',
+  },
+  {
+    icon: ShieldCheck,
+    title: 'Təmiz Məhsul',
+    description: '100% təbii',
+    color: 'text-emerald-600',
+  },
+  {
+    icon: Leaf,
+    title: 'Ekoloji Cəhətdən',
+    description: 'Təmiz kəndlərdən',
+    color: 'text-green-600',
+  },
+  {
+    icon: Clock,
+    title: 'Daimi Dəstək',
+    description: '7/24 xidmət',
+    color: 'text-purple-600',
+  },
+  {
+    icon: Award,
+    title: 'Keyfiyyət Təminatı',
+    description: 'Müştəri məmnuniyyəti',
+    color: 'text-amber-600',
+  },
+  {
+    icon: Headphones,
+    title: 'Peşəkar Komanda',
+    description: 'Hər zaman sizinlə',
+    color: 'text-rose-600',
+  },
+];
 
 export function TrustAndUSPStrip() {
-  const [expanded, setExpanded] = useState<number | null>(null)
-
-  const items = [
-    {
-      icon: Leaf, label: "100% Təbii", text: "Heç bir kimyəvi qatqı yoxdur",
-      detail: "Bütün məhsullarımız sertifikatlı üzvi fermerlərdən gəlir. Heç bir süni rəng, ləzzət artırıcı və ya konservant istifadə edilmir.",
-      color: "emerald", emoji: "🌿",
-    },
-    {
-      icon: Truck, label: "Sürətli Çatdırılma", text: "Bakı içi 24 saatda",
-      detail: "Səhər verilən sifarişlər eyni gün, axşam verilənlər sabah çatdırılır. Real vaxt izlənmə SMS ilə göndərilir.",
-      color: "blue", emoji: "🚚",
-    },
-    {
-      icon: Shield, label: "Keyfiyyət Zəmanəti", text: "100% geri qaytarma",
-      detail: "Məhsuldan narazısınızsa, çatdırılmadan sonra 24 saat ərzində bildirin. Tam geri ödəmə və ya dəyişmə zəmanəti.",
-      color: "purple", emoji: "🛡️",
-    },
-    {
-      icon: Heart, label: "Ailə üçün güvənli", text: "Uşaqlar da sıyaya bilər",
-      detail: "Bütün məhsullar sağlamlıq standartlarına uyğun yoxlanılır. Uşaqlar, hamilələr və yaşlılar üçün tamamilə güvənlidir.",
-      color: "rose", emoji: "❤️",
-    },
-    {
-      icon: Award, label: "Sertifikatlı Kənd", text: "Gədəbəy orjinallığı",
-      detail: "Məhsullarımız Gədəbəy rayonunun dağ kəndlərindən gəlir. Hər məhsulun mənşəyi izlənilir və sənədləşdirilir.",
-      color: "amber", emoji: "🏅",
-    },
-    {
-      icon: Zap, label: "Ekspress Sifariş", text: "60 saniyədə tamamla",
-      detail: "Sadələşdirilmiş ödəniş axını ilə sifariş vermək çox asandır. Yaddaşda saxlanılan ünvan və ödəniş üsulu.",
-      color: "teal", emoji: "⚡",
-    },
-  ]
-
   return (
-    <section className="space-y-3">
-      <div className="flex items-center gap-2 mb-2">
-        <Sparkles className="w-4 h-4 text-emerald-600" />
-        <p className="text-xs font-black text-slate-700 uppercase tracking-wider">Niyə bizi seçirlər?</p>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-        {items.map((item, i) => {
-          const isOpen = expanded === i
-          return (
-            <motion.div
-              key={item.label}
-              initial={{ opacity: 0, y: 14 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ delay: i * 0.08 }}
-              onClick={() => setExpanded(isOpen ? null : i)}
-              className={`relative rounded-2xl border-2 p-4 cursor-pointer transition-all duration-300 overflow-hidden ${
-                isOpen
-                  ? `border-${item.color}-300 bg-${item.color}-50 shadow-lg`
-                  : `border-slate-100 bg-white hover:border-${item.color}-200 hover:shadow-md`
-              }`}
-            >
-              {/* Glow on active */}
-              <AnimatePresence>
-                {isOpen && (
-                  <motion.div
-                    initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                    className={`absolute inset-0 bg-${item.color}-100/30 pointer-events-none`}
-                  />
-                )}
-              </AnimatePresence>
-
-              <div className="relative flex flex-col gap-2.5">
-                <div className="flex items-start justify-between">
-                  <motion.div
-                    animate={isOpen ? { scale: 1.1, rotate: 5 } : { scale: 1, rotate: 0 }}
-                    className={`h-10 w-10 rounded-xl bg-${item.color}-100 flex items-center justify-center`}
-                  >
-                    <item.icon className={`w-5 h-5 text-${item.color}-600`} />
-                  </motion.div>
-                  <span className="text-xl">{item.emoji}</span>
+    <section className="bg-gradient-to-r from-slate-50 to-slate-100 py-8 px-4">
+      <div className="max-w-6xl mx-auto">
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4"
+        >
+          {uspItems.map((item, index) => {
+            const Icon = item.icon;
+            return (
+              <motion.div
+                key={item.title}
+                initial={{ opacity: 0, scale: 0.8 }}
+                whileInView={{ opacity: 1, scale: 1 }}
+                viewport={{ once: true }}
+                transition={{ delay: index * 0.05 }}
+                whileHover={{ scale: 1.05, y: -5 }}
+                className="bg-ui-surface rounded-ui p-4 shadow-lg hover:shadow-xl transition-shadow text-center"
+              >
+                <div className={`p-3 rounded-xl bg-slate-50 mx-auto mb-3 ${item.color}`}>
+                  <Icon className="w-6 h-6 mx-auto" />
                 </div>
-
-                <div>
-                  <p className="text-xs font-black text-slate-800">{item.label}</p>
-                  <p className="text-[10px] text-slate-500 mt-0.5">{item.text}</p>
-                </div>
-
-                <AnimatePresence>
-                  {isOpen && (
-                    <motion.p
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: "auto" }}
-                      exit={{ opacity: 0, height: 0 }}
-                      className={`text-[11px] text-${item.color}-700 leading-relaxed border-t border-${item.color}-200 pt-2 overflow-hidden`}
-                    >
-                      {item.detail}
-                    </motion.p>
-                  )}
-                </AnimatePresence>
-
-                <motion.div animate={{ rotate: isOpen ? 180 : 0 }} className="self-end">
-                  <ChevronDown className={`w-3.5 h-3.5 text-${item.color}-400`} />
-                </motion.div>
-              </div>
-            </motion.div>
-          )
-        })}
+                <h3 className="text-sm font-bold text-slate-800 mb-1">{item.title}</h3>
+                <p className="text-xs text-slate-500">{item.description}</p>
+              </motion.div>
+            );
+          })}
+        </motion.div>
       </div>
     </section>
-  )
+  );
 }

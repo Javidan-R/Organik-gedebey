@@ -28,4 +28,4 @@ export default function WarningPanel({ warnings }: WarningPanelProps) {
       </div>
     </div>
   );
-}
+} 

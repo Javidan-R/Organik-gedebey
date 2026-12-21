@@ -3,7 +3,7 @@
 
 import { Product } from "@/types/products";
 import { Percent, Trash2, AlertTriangle, Calendar } from "lucide-react";
-import { INPUT_BASE } from "../products/ProductEditModal";
+import { INPUT_BASE } from "../products/productEditorFields";
 import FormGroup from "../../shared/FormGroup";
 
 type DiscountTabProps = {
@@ -32,7 +32,7 @@ function DiscountTab({
   };
 
   return (
-    <div className="space-y-6 rounded-2xl bg-white p-4 shadow-inner">
+    <div className="space-y-6 rounded-ui bg-ui-surface p-4 shadow-inner">
       <div className="flex items-center justify-between border-b pb-3">
         <h3 className="flex items-center gap-2 text-sm font-bold text-gray-800">
           <Percent className="h-4 w-4" />

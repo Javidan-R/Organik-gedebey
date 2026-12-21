@@ -13,7 +13,7 @@ export default function StatBadge({
   valueClassName?: string;
 }) {
   return (
-    <div className="rounded-2xl border border-slate-100 bg-slate-50/70 p-3 flex flex-col gap-1">
+    <div className="rounded-2xl border border-ui-line bg-slate-50/70 p-3 flex flex-col gap-1">
       <div className="flex items-center justify-between text-[11px] text-slate-600">
         <span className="font-semibold">{label}</span>
         <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white shadow text-slate-700">

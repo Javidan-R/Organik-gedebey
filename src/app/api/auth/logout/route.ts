@@ -1,14 +1,14 @@
-import { NextResponse } from 'next/server'
+// src/app/api/auth/logout/route.ts
+// Müştəri çıxışı.
 
-export async function POST() {
-  const response = NextResponse.json({
-    success: true,
-    message: 'Uğurla çıxış edildi',
-  })
+import { NextRequest, NextResponse } from 'next/server'
+import { isTrustedMutationOrigin } from '@/lib/auth/request-origin'
+import { COOKIE_CUSTOMER } from '@/lib/auth/jwt'
 
-  // Bütün auth cookie-ləri təmizlə
-  response.cookies.delete('og_auth')
-  response.cookies.delete('og_admin')
-
+export async function POST(request: NextRequest) {
+  if (!isTrustedMutationOrigin(request)) return NextResponse.json({ error: 'Sorğunun mənbəyi etibarsızdır' }, { status: 403 })
+  const response = NextResponse.json({ success: true }, { headers: { 'Cache-Control': 'no-store' } })
+  response.cookies.delete(COOKIE_CUSTOMER)
   return response
 }
+ 

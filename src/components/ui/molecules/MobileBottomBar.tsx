@@ -1,4 +1,4 @@
-import { motion, AnimatePresence } from "framer-motion"
+import { motion, AnimatePresence } from "@/lib/motion"
 
 export function MobileBottomBar({
   cartCount = 0,
@@ -8,7 +8,7 @@ export function MobileBottomBar({
   cartCount?: number
   wishlistCount?: number
   activePath?: string
-}) {
+}) { 
   const tabs = [
     { href: "/", icon: "🏠", label: "Ana", emoji: true },
     { href: "/products", icon: "🛍️", label: "Məhsullar", emoji: true },

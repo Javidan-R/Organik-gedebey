@@ -1,5 +1,5 @@
 import { useIsMobile } from "@/hooks/useIsMobile"
-import { motion } from "framer-motion"
+import { motion } from "@/lib/motion"
 import { Bell, Search } from "lucide-react"
 import { FC } from "react"
 
@@ -10,7 +10,7 @@ export const FloatingQuickActions: FC<{
 }> = ({ onSearch, onNotifications, notificationCount }) => {
   const isMobile = useIsMobile()
   if (!isMobile) return null
-
+ 
   return (
     <motion.div
       initial={{ opacity: 0, x: 40 }}

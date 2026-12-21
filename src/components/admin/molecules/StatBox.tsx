@@ -18,7 +18,7 @@ interface UltimateStatCardProps {
     value: number | string;
     icon: React.ReactNode;
     color: keyof typeof COLOR_MAP;
-    trend: { percentage: number; isPositive: boolean }; // Trend məlumatı
+    trend?: { percentage: number; isPositive: boolean }; // Trend məlumatı
     isCurrency?: boolean;
     helperText?: string;
 }
@@ -39,8 +39,8 @@ export const StatBox: React.FC<UltimateStatCardProps> = memo(({
     ? (typeof currency === 'function' ? currency(value) : `${value.toFixed(2)} ₼`)
     : String(value);
 
-  const trendColor = trend.isPositive ? 'text-emerald-500' : 'text-red-500';
-  const TrendIcon = trend.isPositive ? ArrowUp : ArrowDown;
+  const trendColor = trend?.isPositive ? 'text-emerald-500' : 'text-red-500';
+  const TrendIcon = trend?.isPositive ? ArrowUp : ArrowDown;
 
   return (
     <div
@@ -65,13 +65,13 @@ export const StatBox: React.FC<UltimateStatCardProps> = memo(({
       </span>
       
       {/* Trend Məlumatı */}
-      <div className={`mt-1 flex items-center gap-2 text-sm font-bold ${trendColor}`}>
+      {trend && <div className={`mt-1 flex items-center gap-2 text-sm font-bold ${trendColor}`}>
         <TrendIcon className="h-4 w-4" />
         <span>{trend.percentage}%</span>
         <span className="text-xs font-medium text-slate-500">
             {trend.isPositive ? 'Yüksəliş' : 'Eniş'} (Keçən Ay)
         </span>
-      </div>
+      </div>}
 
       {/* Köməkçi Mətn */}
       {helperText && (

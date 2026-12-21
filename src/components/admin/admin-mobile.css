@@ -1,0 +1,812 @@
+/* ============================================================
+   Yaylaq Admin — Mobile-first enhancement layer
+   Yalnız admin panel üçün. Bütün animasiyalar transform/opacity
+   üzərindədir; toxunuş cihazlarında hover effektləri yoxdur.
+   ============================================================ */
+
+/* ---------- 0. Baza: toxunuş rahatlığı ---------- */
+
+.admin-root,
+.admin-root * {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.admin-root {
+  overscroll-behavior-y: contain;
+}
+
+/* iOS safe-area: alt nav + home indicator */
+.admin-safe-bottom {
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 0px);
+}
+
+.admin-safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* Scrollbar gizlət (rail-lər üçün) */
+.admin-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.admin-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* ---------- 1. Touch target-lər (min 44px) ---------- */
+
+.admin-touch {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+/* Kiçik ikon düymələrinə mobil-də böyük hit area */
+@media (max-width: 639px) {
+  .admin-root button:not([disabled]),
+  .admin-root a[href],
+  .admin-root [role="button"],
+  .admin-root label:has(> input[type="checkbox"]),
+  .admin-root select {
+    touch-action: manipulation;
+  }
+}
+
+/* ---------- 2. Press feedback (yalnız toxunuş) ---------- */
+
+@media (hover: none) and (pointer: coarse) {
+  .admin-root [data-press],
+  .admin-root .admin-pressable {
+    transition: transform 0.12s ease, opacity 0.12s ease;
+  }
+  .admin-root [data-press]:active,
+  .admin-root .admin-pressable:active {
+    transform: scale(0.96);
+    opacity: 0.92;
+  }
+}
+
+/* ---------- 3. Skeleton shimmer ---------- */
+
+@keyframes admin-shimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+
+.admin-skeleton {
+  background: linear-gradient(
+    90deg,
+    #eef1ec 25%,
+    #f7f9f5 50%,
+    #eef1ec 75%
+  );
+  background-size: 800px 100%;
+  animation: admin-shimmer 1.6s linear infinite;
+  border-radius: 12px;
+}
+
+.admin-skeleton-line {
+  height: 12px;
+  border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-skeleton {
+    animation: none;
+    background: #eef1ec;
+  }
+}
+
+/* ---------- 4. Kart entrance kaskadı ---------- */
+
+@keyframes admin-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.admin-card-enter {
+  animation: admin-card-in 0.38s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--admin-i, 0) * 55ms);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-card-enter {
+    animation: none;
+  }
+}
+
+/* ---------- 5. Horizontal snap rail (mobil stat kartları) ---------- */
+
+.admin-rail {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 2px 10px;
+  margin: -2px -2px 0;
+}
+
+.admin-rail > * {
+  scroll-snap-align: start;
+  flex: 0 0 auto;
+}
+
+.admin-rail::-webkit-scrollbar {
+  display: none;
+}
+
+/* ---------- 6. Sticky mobil başlıqlar ---------- */
+
+.admin-sticky-top {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+}
+
+/* Alt nav-dan yuxarı yapışan elementlər (bulk action, FAB) */
+.admin-sticky-bottom-nav {
+  bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 1024px) {
+  .admin-sticky-bottom-nav {
+    bottom: auto;
+  }
+}
+
+/* ---------- 6b. Sifariş statistika kartları — mobil snap rail ---------- */
+
+.admin-stats-rail > * {
+  min-width: 0;
+}
+
+@media (max-width: 767px) {
+  .admin-stats-rail {
+    display: flex;
+    gap: 10px;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 8px;
+    margin: 0 -4px;
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+  .admin-stats-rail > * {
+    flex: 0 0 148px;
+    scroll-snap-align: start;
+  }
+  .admin-stats-rail > * .text-2xl {
+    font-size: 1.25rem;
+    line-height: 1.75rem;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1535px) {
+  .admin-stats-rail {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+}
+
+@media (min-width: 1536px) {
+  .admin-stats-rail {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 12px;
+  }
+}
+
+/* Mobil bulk-action bar — alt nav-in üstündə yapışır */
+@media (max-width: 1023px) {
+  .admin-sticky-bulk {
+    position: sticky;
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+    z-index: 35;
+    box-shadow: 0 -6px 24px rgba(4, 120, 87, 0.18);
+  }
+}
+
+/* ---------- 7. Bottom sheet (mobil filtr/dialoq) ---------- */
+
+.admin-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(8, 20, 14, 0.55);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+
+.admin-sheet-backdrop[data-open="true"] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.admin-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 95;
+  max-height: 88dvh;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -12px 48px rgba(0, 0, 0, 0.22);
+  transform: translateY(102%);
+  transition: transform 0.32s cubic-bezier(0.32, 0.72, 0, 1);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.admin-sheet[data-open="true"] {
+  transform: translateY(0);
+}
+
+.admin-sheet-grabber {
+  width: 44px;
+  height: 5px;
+  border-radius: 999px;
+  background: #d6dcd2;
+  margin: 10px auto 4px;
+  flex: 0 0 auto;
+}
+
+.admin-sheet-body {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 8px 16px 20px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-sheet,
+  .admin-sheet-backdrop {
+    transition: none;
+  }
+}
+
+/* ---------- 8. FAB (mobil "Yeni" düyməsi) ---------- */
+
+.admin-fab {
+  position: fixed;
+  right: 16px;
+  bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 52px;
+  padding: 0 20px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #059669, #047857);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow: 0 10px 28px rgba(4, 120, 87, 0.38);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.admin-fab:active {
+  transform: scale(0.94);
+}
+
+@media (min-width: 768px) {
+  .admin-fab {
+    display: none;
+  }
+}
+
+/* ---------- 9. Sifariş kartları (mobil) ---------- */
+
+.admin-order-card {
+  position: relative;
+  border-radius: 16px;
+  border: 1px solid #dedfd4;
+  background: #fcfcf8;
+  padding: 12px;
+  box-shadow: 0 1px 2px rgba(20, 40, 30, 0.05);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .admin-order-card:active {
+    transform: scale(0.985);
+  }
+}
+
+.admin-order-card__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.admin-order-card__status::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.85;
+}
+
+/* ---------- 10. Məhsul kartı mobil incəlikləri ---------- */
+
+.admin-product-card {
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .admin-product-card:active {
+    transform: scale(0.985);
+  }
+}
+
+/* Mobil menyu (⋮) üçün bounding area */
+.admin-kebab {
+  position: relative;
+}
+.admin-kebab::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+
+/* ---------- 11. Filter chip-lər (mobil) ---------- */
+
+.admin-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid #d7ddd2;
+  background: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  color: #3f4a42;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.admin-chip:active {
+  transform: scale(0.95);
+}
+
+.admin-chip[data-active="true"] {
+  background: #047857;
+  border-color: #047857;
+  color: #fff;
+}
+
+/* ---------- 12. Boş vəziyyət (empty state) ---------- */
+
+.admin-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 48px 20px;
+  text-align: center;
+  border: 1.5px dashed #d7ddd2;
+  border-radius: 18px;
+  background: #fbfcf9;
+}
+
+.admin-empty__icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  background: #e7f0e9;
+  color: #047857;
+}
+
+/* ---------- 13. Cədvəl → mobil kart keçidi köməkçisi ---------- */
+
+@media (max-width: 767px) {
+  .admin-table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    margin: 0 -4px;
+    padding: 0 4px;
+  }
+  .admin-table-wrap table {
+    min-width: 560px;
+  }
+}
+
+/* ---------- 14. Loading state (səhifə) ---------- */
+
+.admin-page-loader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 50dvh;
+  color: #64748b;
+}
+
+.admin-page-loader__spinner {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 3px solid #d9e4da;
+  border-top-color: #047857;
+  animation: admin-spin 0.8s linear infinite;
+}
+
+@keyframes admin-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-page-loader__spinner {
+    animation-duration: 2.4s;
+  }
+}
+
+/* ---------- 15. Bildiriş toast mobil-də tam genişlik ---------- */
+
+@media (max-width: 639px) {
+  .admin-root [data-sonner-toaster],
+  .admin-root [data-rht-toaster] {
+    left: 12px !important;
+    right: 12px !important;
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
+/* ---------- 16. Input focus mobil-də zoom qarşısı ---------- */
+
+@media (max-width: 639px) {
+  .admin-root input,
+  .admin-root select,
+  .admin-root textarea {
+    font-size: 16px; /* iOS auto-zoom-u qarşısı */
+  }
+}
+
+/* ---------- 17. Scroll-linked progress (siyahı səhifələri) ---------- */
+
+.admin-scroll-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 3px;
+  width: 100%;
+  transform-origin: 0 50%;
+  background: linear-gradient(90deg, #059669, #f59e0b);
+  z-index: 60;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.admin-scroll-progress[data-visible="true"] {
+  opacity: 1;
+}
+
+/* ---------- 18. Detal keçid animasiyası (link kart → detal) ---------- */
+
+@keyframes admin-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.admin-page-enter {
+  animation: admin-page-in 0.3s ease-out backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-page-enter {
+    animation: none;
+  }
+}
+
+/* ---------- 19. Uğurlu feedback (qısa parıltı) ---------- */
+
+@keyframes admin-success-flash {
+  0% { box-shadow: 0 0 0 0 rgba(5, 150, 105, 0.35); }
+  100% { box-shadow: 0 0 0 14px rgba(5, 150, 105, 0); }
+}
+
+.admin-success-flash {
+  animation: admin-success-flash 0.6s ease-out;
+  border-radius: 12px;
+}
+
+/* ---------- 19b. Məhsul redaktor modalı — mobil tam ekran sheet ---------- */
+
+@keyframes admin-modal-up {
+  from { transform: translateY(48px); opacity: 0.4; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+@media (max-width: 639px) {
+  .admin-modal-sheet {
+    animation: admin-modal-up 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-modal-sheet {
+    animation: none;
+  }
+}
+
+/* ---------- 20. Pull indicator (optional, JS-lə birlikdə) ---------- */
+
+.admin-pull-hint {
+  position: fixed;
+  top: -60px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 70;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: #047857;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(4, 120, 87, 0.35);
+  transition: top 0.25s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.admin-pull-hint[data-visible="true"] {
+  top: 16px;
+}
+
+/* ---------- 21. KPI kart grid (mobil 2 sütun) ---------- */
+
+.admin-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (min-width: 768px) {
+  .admin-kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+  }
+}
+
+.admin-kpi {
+  min-width: 0;
+  border: 1px solid #e2e8dc;
+  border-radius: 14px;
+  background: #fff;
+  padding: 14px;
+}
+
+.admin-kpi__label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #7b8a76;
+}
+
+.admin-kpi__value {
+  margin-top: 6px;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #1d3527;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.admin-kpi__hint {
+  margin-top: 4px;
+  font-size: 10px;
+  color: #8d977f;
+}
+
+/* ---------- 22. Icon düymə (44px toxunuş sahəsi) ---------- */
+
+.admin-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid #e2e8dc;
+  background: #fff;
+  color: #4a5c4e;
+  transition: background 0.15s ease, transform 0.1s ease;
+  flex: 0 0 auto;
+}
+
+.admin-icon-btn:active {
+  transform: scale(0.92);
+  background: #eef3ea;
+}
+
+/* ---------- 23. Bölmə başlığı (mobil) ---------- */
+
+.admin-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.admin-section-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: #1d3527;
+  letter-spacing: -0.01em;
+}
+
+@media (min-width: 640px) {
+  .admin-section-title {
+    font-size: 17px;
+  }
+}
+
+/* ---------- 24. Link kart (siyahı elementləri) ---------- */
+
+.admin-link-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid #e2e8dc;
+  border-radius: 14px;
+  background: #fff;
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .admin-link-card:active {
+    transform: scale(0.98);
+    border-color: #9dc4a4;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .admin-link-card:hover {
+    border-color: #9dc4a4;
+    box-shadow: 0 6px 20px rgba(29, 53, 39, 0.08);
+  }
+}
+
+/* ---------- 25. Status nöqtəsi ---------- */
+
+.admin-status-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.admin-status-dot::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.admin-status-dot--pulse::before {
+  animation: admin-dot-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes admin-dot-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(5, 150, 105, 0.4); }
+  50% { box-shadow: 0 0 0 5px rgba(5, 150, 105, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-status-dot--pulse::before {
+    animation: none;
+  }
+}
+
+/* ---------- 26. Forma stack (mobil sıx formalar) ---------- */
+
+.admin-form-stack {
+  display: grid;
+  gap: 12px;
+}
+
+@media (min-width: 640px) {
+  .admin-form-stack {
+    gap: 16px;
+  }
+}
+
+/* ---------- 27. Avatar stack (komanda üzvləri) ---------- */
+
+.admin-avatar-stack {
+  display: flex;
+  align-items: center;
+}
+
+.admin-avatar-stack > * {
+  margin-left: -8px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+}
+
+.admin-avatar-stack > *:first-child {
+  margin-left: 0;
+}
+
+/* ---------- 28. Cədvəl hüceyrə ellipsis (mobil cədvəllər) ---------- */
+
+@media (max-width: 767px) {
+  .admin-table-wrap td,
+  .admin-table-wrap th {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .admin-table-wrap .admin-cell-clip {
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* ---------- 29. Swipe ipucu (mobil kartlarda) ---------- */
+
+.admin-swipe-hint {
+  font-size: 10px;
+  color: #98a48d;
+  letter-spacing: 0.02em;
+}
+
+/* ---------- 30. Sticky alt info bar (detal səhifələri) ---------- */
+
+.admin-sticky-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 30;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-top: 1px solid #e2e8dc;
+  padding: 10px 16px;
+  padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 1024px) {
+  .admin-sticky-footer {
+    position: static;
+    background: transparent;
+    backdrop-filter: none;
+    border-top: 0;
+    padding: 0;
+  }
+}

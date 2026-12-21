@@ -12,7 +12,7 @@ export default function InventorySummary({ stats }: { stats: InventoryStats }) {
 
 
   return (
-    <div className="p-5 rounded-2xl border border-emerald-100 bg-white shadow-sm space-y-4">
+    <div className="p-5 rounded-ui border border-emerald-100 bg-ui-surface shadow-ui space-y-4">
       <h2 className="text-lg font-semibold text-emerald-900 flex items-center gap-2">
         <Store className="w-5 h-5 text-emerald-700" />
         Stok & Inventar Paneli

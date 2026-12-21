@@ -1,7 +1,8 @@
 // src/app/admin/inventory/page.tsx
 'use client';
 
-import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useMemo, useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   PackageSearch,
@@ -19,8 +20,11 @@ import {
   Activity,
   Layers,
 } from 'lucide-react';
+import toast from 'react-hot-toast';
 
-import { useApp } from '@/lib/store';
+import { useProducts } from '@/hooks/useProducts';
+import { useAdminCategories } from '@/hooks/useCategories';
+import { useAdjustStock } from '@/hooks/useInventory';
 import { productTotalStock, ageInDays } from '@/lib/calc';
 import type { Product, Variant } from '@/lib/types';
 
@@ -39,7 +43,12 @@ type InventoryRow = {
 type FilterMode = 'all' | 'low' | 'critical';
 
 export default function InventoryPage() {
-  const { products, categories, adjustStock } = useApp();
+  const productsQuery = useProducts();
+  const categoriesQuery = useAdminCategories();
+  const products = useMemo(() => productsQuery.data ?? [], [productsQuery.data]);
+  const categories = useMemo(() => categoriesQuery.data ?? [], [categoriesQuery.data]);
+  const adjustment = useAdjustStock();
+  const adjusting = useRef(new Set<string>());
 
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
@@ -57,8 +66,8 @@ export default function InventoryPage() {
   // -----------------------------
   const rows: InventoryRow[] = useMemo(() => {
     return products.map((p) => {
-      const totalStock = productTotalStock(p as any);
-      const minStock = (p.minStock ?? 0) > 0 ? p.minStock! : 5;
+      const totalStock = productTotalStock(p);
+      const minStock = p.minStock ?? 5;
       const lowBy = totalStock < minStock ? minStock - totalStock : 0;
       let status: InventoryStatus = 'ok';
 
@@ -105,18 +114,15 @@ export default function InventoryPage() {
       list = list.filter((r) => r.status === 'critical');
     }
 
-    // Most risky first
-    return list.sort((a, b) => {
+    return [...list].sort((a, b) => {
       const weight = (s: InventoryStatus) =>
         s === 'critical' ? 3 : s === 'low' ? 2 : 1;
       const diff = weight(b.status) - weight(a.status);
       if (diff !== 0) return diff;
 
-      // Then by how much below min-stock
       const lowDiff = b.lowBy - a.lowBy;
       if (lowDiff !== 0) return lowDiff;
 
-      // Then by age
       return b.ageDays - a.ageDays;
     });
   }, [rows, search, filterMode, categories]);
@@ -144,7 +150,7 @@ export default function InventoryPage() {
 
   const currentStock = useMemo(() => {
     if (!simProduct) return 0;
-    if (!simVariant) return productTotalStock(simProduct as any);
+    if (!simVariant) return productTotalStock(simProduct);
     return simVariant.stock ?? 0;
   }, [simProduct, simVariant]);
 
@@ -165,31 +171,37 @@ export default function InventoryPage() {
   const simWillTriggerAlert = simStatus === 'low' || simStatus === 'critical';
 
   // -----------------------------
-  // Actions
+  // API‑based stock adjustment
   // -----------------------------
-  function quickAdjust(productId: string, variantId: string | undefined, delta: number) {
-    if (!delta) return;
-    adjustStock(productId, delta, variantId);
+  async function quickAdjust(productId: string, variantId: string | undefined, delta: number) {
+    if (!Number.isInteger(delta) || !delta || !variantId || adjusting.current.has(variantId)) return;
+    adjusting.current.add(variantId);
+    try {
+      const data = await adjustment.mutateAsync({ productId, variantId, delta });
+      toast.success(`Stok yeniləndi: ${data.newStock}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Stok dəyişdirilmədi');
+    } finally { adjusting.current.delete(variantId); }
   }
 
   async function applySimulation() {
     setSimMessage(null);
     setSimError(null);
 
-    if (!simProduct || !simVariant || !simDelta) {
+    if (applying || !simProduct || !simVariant || !simDelta || !Number.isInteger(simDelta)) {
       setSimError('Məhsul, variant və müsbət/mənfi miqdar seç.');
       return;
     }
 
     setApplying(true);
     try {
-      adjustStock(simProduct.id, simDelta, simVariant.id);
+      const data = await adjustment.mutateAsync({ productId: simProduct.id, variantId: simVariant.id, delta: simDelta, notes: 'İnventar düzəlişi' });
       setSimMessage(
-        `${simProduct.name} (${simVariant.name}) üçün stok ${simDelta > 0 ? '+' : ''}${simDelta} dəyişdi. Yeni stok təxminən ${newStock} ədəd.`,
+        `${simProduct.name} (${simVariant.name}) üçün stok ${simDelta > 0 ? '+' : ''}${simDelta} dəyişdi. Yeni stok: ${data.newStock}.`,
       );
       setSimDelta(0);
-    } catch {
-      setSimError('Stok dəyişdirilərkən xəta baş verdi.');
+    } catch (err) {
+      setSimError(err instanceof Error ? err.message : "Əməliyyat uğursuz oldu");
     } finally {
       setApplying(false);
     }
@@ -205,6 +217,8 @@ export default function InventoryPage() {
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3 }}
     >
+      {(productsQuery.isPending || categoriesQuery.isPending) && <p role="status">İnventar yüklənir…</p>}
+      {(productsQuery.isError || categoriesQuery.isError) && <div role="alert" className="rounded-xl bg-red-50 p-4 text-red-800">İnventar yüklənmədi. <button type="button" className="underline" onClick={() => { void productsQuery.refetch(); void categoriesQuery.refetch(); }}>Yenidən cəhd et</button></div>}
       {/* HEADER */}
       <section className="rounded-3xl border border-emerald-100 bg-white/90 p-4 shadow-lg shadow-emerald-50 md:p-5">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -223,6 +237,7 @@ export default function InventoryPage() {
             </div>
           </div>
 
+        <Link className="w-fit rounded-ui-sm border border-emerald-200 bg-ui-surface px-4 py-2 text-sm font-semibold text-emerald-900" href="/admin/inventory/intake">Mal qəbulu və stok bərpası →</Link>
           {/* Global stats */}
           <div className="grid gap-2 text-xs sm:grid-cols-3">
             <StatPill
@@ -252,7 +267,7 @@ export default function InventoryPage() {
       <section className="grid gap-5 lg:grid-cols-[1.7fr_1.3fr]">
         {/* Search & filter */}
         <motion.div
-          className="space-y-3 rounded-2xl border border-slate-100 bg-white/95 p-4 shadow"
+          className="space-y-3 rounded-2xl border border-ui-line bg-white/95 p-4 shadow"
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
         >
@@ -270,11 +285,11 @@ export default function InventoryPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Məhsul adı, kateqoriya və ya etiket üzrə axtar..."
-                className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm shadow-inner focus:border-emerald-500 focus:outline-none"
+                className="h-10 w-full rounded-ui-sm border border-ui-line bg-ui-surface pl-9 pr-3 text-sm shadow-inner focus:border-emerald-500 focus:outline-none"
               />
             </div>
 
-            <div className="flex items-center gap-1 rounded-xl bg-slate-50 px-2 py-1 text-[11px] text-slate-600">
+            <div className="flex items-center gap-1 rounded-ui-sm bg-ui-tint px-2 py-1 text-[11px] text-ui-muted">
               <Filter className="h-3.5 w-3.5" />
               Filter:
               <FilterChip
@@ -328,7 +343,7 @@ export default function InventoryPage() {
       </section>
 
       {/* INVENTORY TABLE */}
-      <section className="rounded-3xl border border-slate-100 bg-white/95 p-4 shadow-md">
+      <section className="rounded-3xl border border-ui-line bg-white/95 p-4 shadow-md">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800 md:text-base">
             <Activity className="h-4 w-4 text-emerald-600" />
@@ -339,7 +354,7 @@ export default function InventoryPage() {
           </span>
         </div>
 
-        <div className="custom-scrollbar max-h-[460px] overflow-x-auto rounded-2xl border border-slate-100">
+        <div className="custom-scrollbar max-h-[460px] overflow-x-auto rounded-2xl border border-ui-line">
           <table className="min-w-full border-separate border-spacing-y-1 text-xs md:text-sm">
             <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] uppercase text-slate-500 shadow">
               <tr>
@@ -377,6 +392,9 @@ export default function InventoryPage() {
                       ? 'bg-amber-500'
                       : 'bg-emerald-500';
 
+                  // Use the first variant ID if product has variants; else fallback to empty
+                  const firstVariantId = row.product.variants?.[0]?.id;
+
                   return (
                     <motion.tr
                       key={row.product.id}
@@ -392,7 +410,7 @@ export default function InventoryPage() {
                             <span className="truncate text-xs font-semibold text-slate-800 md:text-sm">
                               {row.product.name}
                             </span>
-                            {row.product.organic && (
+                            {(row.product.isOrganic || row.product.organic) && (
                               <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
                                 🌿 Orqanik
                               </span>
@@ -493,28 +511,28 @@ export default function InventoryPage() {
                         <div className="inline-flex items-center gap-1 rounded-full bg-white/70 px-2 py-1 shadow-inner">
                           <button
                             type="button"
-                            onClick={() => quickAdjust(row.product.id, undefined, -5)}
+                            onClick={() => quickAdjust(row.product.id, firstVariantId, -5)}
                             className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-rose-50 text-rose-700 hover:bg-rose-100"
                           >
                             -5
                           </button>
                           <button
                             type="button"
-                            onClick={() => quickAdjust(row.product.id, undefined, -1)}
+                            onClick={() => quickAdjust(row.product.id, firstVariantId, -1)}
                             className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-rose-50 text-rose-700 hover:bg-rose-100"
                           >
                             <Minus className="h-3 w-3" />
                           </button>
                           <button
                             type="button"
-                            onClick={() => quickAdjust(row.product.id, undefined, 1)}
+                            onClick={() => quickAdjust(row.product.id, firstVariantId, 1)}
                             className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
                           >
                             <Plus className="h-3 w-3" />
                           </button>
                           <button
                             type="button"
-                            onClick={() => quickAdjust(row.product.id, undefined, 5)}
+                            onClick={() => quickAdjust(row.product.id, firstVariantId, 5)}
                             className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
                           >
                             +5
@@ -715,6 +733,7 @@ function SimulationPanel({
 
   return (
     <motion.div
+      id="stock-adjustment"
       className="space-y-3 rounded-2xl border border-emerald-100 bg-gradient-to-br from-emerald-50/70 via-white to-lime-50 p-4 shadow"
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
@@ -733,7 +752,7 @@ function SimulationPanel({
               setSimProductId(e.target.value);
               setSimVariantId('');
             }}
-            className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs shadow-inner focus:border-emerald-500 focus:outline-none"
+            className="h-10 w-full rounded-ui-sm border border-ui-line bg-ui-surface px-3 text-xs shadow-inner focus:border-emerald-500 focus:outline-none"
           >
             <option value="">Məhsul seç...</option>
             {products.map((p) => (
@@ -749,7 +768,7 @@ function SimulationPanel({
           <select
             value={simVariantId}
             onChange={(e) => setSimVariantId(e.target.value)}
-            className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs shadow-inner focus:border-emerald-500 focus:outline-none"
+            className="h-10 w-full rounded-ui-sm border border-ui-line bg-ui-surface px-3 text-xs shadow-inner focus:border-emerald-500 focus:outline-none"
             disabled={!simProduct}
           >
             <option value="">Variant seç...</option>
@@ -784,7 +803,7 @@ function SimulationPanel({
               type="number"
               value={simDelta || ''}
               onChange={(e) => setSimDelta(Number(e.target.value) || 0)}
-              className="h-9 flex-1 rounded-xl border border-slate-200 bg-white px-2 text-center text-xs shadow-inner focus:border-emerald-500 focus:outline-none"
+              className="h-9 flex-1 rounded-ui-sm border border-ui-line bg-ui-surface px-2 text-center text-xs shadow-inner focus:border-emerald-500 focus:outline-none"
               placeholder="± miqdar"
             />
             <button

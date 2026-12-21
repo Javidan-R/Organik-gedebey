@@ -1,160 +1,81 @@
-// 'use client' - Tələb olunmur, çünki bu statik komponentdir
+'use client';
 
-import Link from 'next/link'
-import { Phone, Mail, MapPin, Facebook, Instagram, Twitter, MessageSquare } from 'lucide-react'
+import Image from 'next/image';
+import Link from 'next/link';
+import { ArrowUpRight, ChevronRight, Clock, Leaf, Mail, MapPin, MessageCircle, Phone } from 'lucide-react';
+import { useApp } from '@/lib/store';
+import { storefrontContacts, yaylaqBrandText } from '@/lib/storefront-contact';
+import './store-footer.css';
 
-// --- MOCK Data Yenidən İstifadəsi ---
-// Header komponentindəki eyni MOCK datadan istifadə edilir.
-interface StorefrontConfig {
-    logoText: string;
-    primaryColor: string;
-    contactPhone: string;
-    contactEmail: string;
-    address: string;
-}
-interface Category { id: string; name: string; slug: string; }
-
-const mockCategories: Category[] = [
-  { id: '1', name: 'Meyvələr', slug: 'meyveler' },
-  { id: '2', name: 'Tərəvəzlər', slug: 'terevezler' },
-]
-
-const mockStorefrontConfig: StorefrontConfig = {
-    logoText: 'Organik Gədəbəy',
-    primaryColor: '#22C55E', // Tailwind green-500
-    contactPhone: '+994 50 123 45 67',
-    contactEmail: 'info@organik.az',
-    address: 'Bakı, Azərbaycan',
-}
-
-const useStoreData = () => ({
-    categories: mockCategories,
-    config: mockStorefrontConfig,
-})
-// ------------------------------------
+const columns = [
+  { label: 'Dağ məhsulları', links: [['Məhsullar', '/products'], ['Kateqoriyalar', '/categories'], ['Hədiyyə səbətləri', '/baskets'], ['Haqqımızda', '/about-us']] },
+  { label: 'Xidmətlər', links: [['Çatdırılma və təhvil', '/delivery'], ['Məhsulla bağlı müraciət', '/quality'], ['Geri qaytarma', '/returns']] },
+  { label: 'Dəstək', links: [['Tez-tez verilən suallar', '/faq'], ['Onlayn dəstək', '/chat'], ['Əlaqə', '/contact']] },
+];
+const policies = [['İstifadə şərtləri', '/terms'], ['Məxfilik', '/privacy'], ['Çərəzlər', '/cookies']];
 
 export default function StoreFooter() {
-    const { categories, config } = useStoreData()
+  const config = useApp(state => state.storefrontConfig);
+  const contact = storefrontContacts(config);
+  const labels = new Map([...(config.footerQuickLinks ?? []), ...(config.footerLinks ?? [])].flatMap(link =>
+    link.label && link.href ? [[link.href === '/about' ? '/about-us' : link.href, yaylaqBrandText(link.label)] as const] : []
+  ));
+  const whatsapp = contact.links.find(link => link.label === 'WhatsApp');
 
-    const primaryStyle = {
-        '--primary-color': config.primaryColor,
-    } as React.CSSProperties
-
-    const twPrimary = `text-[color:var(--primary-color)] hover:text-white`
-    const twPrimaryBg = `hover:bg-[color:var(--primary-color)]`
-
-    return (
-        <footer 
-            className="bg-gray-800 text-white mt-12 pt-10"
-            style={primaryStyle}
-        >
-            <div className="container mx-auto px-4 sm:px-6 lg:px-8">
-                <div className="grid grid-cols-2 md:grid-cols-5 gap-8 border-b border-gray-700 pb-10">
-
-                    {/* Logo & About */}
-                    <div className="col-span-2 md:col-span-2 space-y-4">
-                        <Link href="/" className="text-3xl font-extrabold tracking-tight" style={{ color: config.primaryColor }}>
-                            {config.logoText}
-                        </Link>
-                        <p className="text-gray-400 text-sm max-w-sm">
-                            Təbiətin əvəzsiz nemətləri bir klik uzağınızda. 100% organik və təzə məhsullar.
-                        </p>
-                        
-                        {/* Social Media Links */}
-                        <div className="flex space-x-4 pt-2">
-                            <SocialIcon icon={Facebook} href="https://facebook.com" />
-                            <SocialIcon icon={Instagram} href="https://instagram.com" />
-                            <SocialIcon icon={Twitter} href="https://twitter.com" />
-                        </div>
-                    </div>
-
-                    {/* Quick Links */}
-                    <div className="space-y-3">
-                        <h4 className="text-lg font-bold text-gray-300">Sürətli Keçidlər</h4>
-                        <ul className="space-y-2 text-sm">
-                            <FooterLink href="/" label="Ana Səhifə" />
-                            <FooterLink href="/about" label="Haqqımızda" />
-                            <FooterLink href="/faq" label="FAQ" />
-                            <FooterLink href="/sitemap" label="Sayt Xəritəsi" />
-                        </ul>
-                    </div>
-
-                    {/* Categories (Admin-dən gələn) */}
-                    <div className="space-y-3">
-                        <h4 className="text-lg font-bold text-gray-300">Məhsul Kateqoriyaları</h4>
-                        <ul className="space-y-2 text-sm">
-                            {categories.map(cat => (
-                                <FooterLink key={cat.id} href={`/category/${cat.slug}`} label={cat.name} />
-                            ))}
-                        </ul>
-                    </div>
-                    
-                    {/* Contact Info (Admin-dən gələn) */}
-                    <div className="space-y-3 col-span-2 md:col-span-1">
-                        <h4 className="text-lg font-bold text-gray-300">Əlaqə</h4>
-                        <ul className="space-y-3 text-sm">
-                            <ContactItem icon={Phone} text={config.contactPhone} link={`tel:${config.contactPhone.replace(/\s/g, '')}`} />
-                            <ContactItem icon={Mail} text={config.contactEmail} link={`mailto:${config.contactEmail}`} />
-                            <ContactItem icon={MapPin} text={config.address} />
-                        </ul>
-                    </div>
-                </div>
-
-                {/* Bottom Bar */}
-                <div className="flex flex-col md:flex-row justify-between items-center py-4 text-sm text-gray-400">
-                    <p>&copy; {new Date().getFullYear()} {config.logoText}. Bütün hüquqlar qorunur.</p>
-                    <div className="flex space-x-4 mt-2 md:mt-0">
-                        <Link href="/terms" className="hover:text-gray-200">İstifadə Şərtləri</Link>
-                        <Link href="/privacy" className="hover:text-gray-200">Məxfilik Siyasəti</Link>
-                    </div>
-                </div>
-            </div>
-            
-            {/* WhatsApp/Live Chat Button */}
-            <Link 
-                href={`https://wa.me/${config.contactPhone.replace(/\s/g, '')}`} 
-                target="_blank"
-                className={`fixed bottom-6 right-6 z-50 p-4 rounded-full shadow-2xl transition duration-300 ease-in-out ${twPrimaryBg}`}
-                style={{ backgroundColor: config.primaryColor }}
-            >
-                <MessageSquare className="w-7 h-7 text-white" />
+  return (
+    <footer className="yaylaq-footer">
+      <div className="yaylaq-footer-landscape" aria-hidden="true" />
+      <div className="yaylaq-footer-inner">
+        <div className="yaylaq-footer-top">
+          <section className="yaylaq-footer-brand" aria-label="Yaylaq">
+            <Link href="/" className="yaylaq-footer-logo">
+              <Image src="/yaylaq-mark.jpg" alt="" width={48} height={48} />
+              <span>Yaylaq</span>
             </Link>
-        </footer>
-    )
+            <p>{yaylaqBrandText(config.footerAboutText || 'Azərbaycanın kənd nemətləri, gündəlik və bayram süfrəniz üçün.')}</p>
+            <nav className="yaylaq-footer-social" aria-label="Sosial şəbəkələr">
+              {contact.links.map(link => <a href={link.href} key={link.label} target="_blank" rel="noopener noreferrer">
+                {link.label === 'WhatsApp' && <MessageCircle size={15} />}{link.label}<ArrowUpRight size={13} />
+              </a>)}
+            </nav>
+          </section>
+          <section className="yaylaq-footer-support">
+            <span className="yaylaq-footer-support-icon"><Leaf size={23} /></span>
+            <div>
+              <h2>Sifarişinizlə bağlı sual var?</h2>
+              <p>Seçim, təhvil vaxtı və məhsullar barədə Yaylaq komandası ilə əlaqə saxlayın.</p>
+              <div className="yaylaq-footer-actions">
+                <Link href="/chat">Dəstəyə yaz <ArrowUpRight size={15} /></Link>
+                {whatsapp && <a href={whatsapp.href} target="_blank" rel="noopener noreferrer">WhatsApp <ArrowUpRight size={15} /></a>}
+              </div>
+            </div>
+          </section>
+        </div>
+        <div className="yaylaq-footer-links">
+          {columns.map(column => <nav aria-label={column.label} key={column.label}>
+            <h2>{column.label}</h2>
+            <ul>{column.links.map(([label, href]) => <li key={href}><Link href={href}><ChevronRight size={13} />{labels.get(href) ?? label}</Link></li>)}</ul>
+          </nav>)}
+          <section className="yaylaq-footer-contact" aria-label="Əlaqə">
+            <h2>Əlaqə</h2>
+            <a href={`tel:${contact.phone}`}><Phone size={15} />{contact.phone}</a>
+            {contact.email && <a href={`mailto:${contact.email}`}><Mail size={15} />{contact.email}</a>}
+            {contact.address && <p><MapPin size={15} />{contact.address}</p>}
+            {config.businessHours?.label && (
+              <p><Clock size={15} />{config.businessHours.label}{config.businessHours.open && config.businessHours.close ? ` · ${config.businessHours.open}–${config.businessHours.close}` : ''}</p>
+            )}
+            {!config.businessHours?.label && config.working_hours && <p><Clock size={15} />{config.working_hours}</p>}
+            {config.deliveryInfo && <p className="yaylaq-footer-delivery">{config.deliveryInfo}</p>}
+            {config.mapUrl && /^https?:\/\//i.test(config.mapUrl) && (
+              <a className="yaylaq-footer-map" href={config.mapUrl} target="_blank" rel="noopener noreferrer">Xəritədə aç <ArrowUpRight size={13} /></a>
+            )}
+          </section>
+        </div>
+        <div className="yaylaq-footer-bottom">
+          <p>{yaylaqBrandText(config.footerCopyright || `© ${new Date().getFullYear()} Yaylaq. Bütün hüquqlar qorunur.`)}</p>
+          <nav aria-label="Sayt məlumatları">{policies.map(([label, href]) => <Link key={href} href={href}>{labels.get(href) ?? label}</Link>)}</nav>
+        </div>
+      </div>
+    </footer>
+  );
 }
-
-// Helper Components
-const FooterLink = ({ href, label }: { href: string, label: string }) => (
-    <li>
-        <Link 
-            href={href} 
-            className="text-gray-400 hover:text-[color:var(--primary-color)] transition duration-200"
-        >
-            {label}
-        </Link>
-    </li>
-)
-
-const ContactItem = ({ icon: Icon, text, link }: { icon: any, text: string, link?: string }) => (
-    <li className="flex items-start gap-3">
-        <Icon className="w-5 h-5 text-gray-500 flex-shrink-0" />
-        {link ? (
-            <a href={link} className="text-gray-400 hover:text-[color:var(--primary-color)] transition">
-                {text}
-            </a>
-        ) : (
-            <span className="text-gray-400">{text}</span>
-        )}
-    </li>
-)
-
-const SocialIcon = ({ icon: Icon, href }: { icon: any, href: string }) => (
-    <a 
-        href={href} 
-        target="_blank" 
-        rel="noopener noreferrer"
-        className="p-2 rounded-full bg-gray-700 hover:bg-[color:var(--primary-color)] transition duration-300"
-    >
-        <Icon className="w-5 h-5 text-white" />
-    </a>
-)

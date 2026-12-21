@@ -1,0 +1,81 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model RetailProduct {
+  id              String        @id @db.Uuid
+  name            String
+  unit            String
+  minimumQuantity BigInt        @map("minimum_quantity")
+  entries         RetailEntry[]
+
+  @@map("retail_products")
+}
+
+model RetailEntry {
+  sequence      BigInt        @unique @default(autoincrement())
+  id            String        @id @db.Uuid
+  kind          String
+  day           DateTime      @db.Date
+  productId     String?       @map("product_id") @db.Uuid
+  product       RetailProduct? @relation(fields: [productId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  quantity      BigInt        @default(0)
+  price         BigInt        @default(0)
+  discount      BigInt        @default(0)
+  category      String        @default("")
+  note          String        @default("")
+  photo         String?
+  amount        BigInt        @default(0)
+  cost          BigInt        @default(0)
+  stockQuantity BigInt        @default(0) @map("stock_quantity")
+  stockValue    BigInt        @default(0) @map("stock_value")
+  version       Int           @default(1)
+
+  @@index([day, sequence], map: "retail_entries_day")
+  @@index([productId, day, sequence], map: "retail_entries_product")
+  @@map("retail_entries")
+}
+
+model RetailSettings {
+  id            Int @id
+  budgetPercent Int @default(20) @map("budget_percent")
+  marginTarget  Int @default(30) @map("margin_target")
+  idleDays      Int @default(30) @map("idle_days")
+
+  @@map("retail_settings")
+}
+
+model RetailDayClose {
+  day       DateTime @id @db.Date
+  snapshot  Json
+  actor     String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("retail_day_closes")
+}
+
+model RetailAudit {
+  id          BigInt   @id @default(autoincrement())
+  actor       String
+  action      String
+  target      String
+  beforeState Json?    @map("before_state")
+  afterState  Json?    @map("after_state")
+  reason      String?  @db.VarChar(500)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("retail_audit")
+}
+
+model RetailRequest {
+  id          String @id @db.Uuid
+  actor       String
+  payloadHash String @map("payload_hash")
+
+  @@map("retail_requests")
+}

@@ -1,374 +1,636 @@
-// components/ui/molecules/HowItWorksModal.tsx — Yenilənmiş faiz cədvəli ilə
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { complexLabels, deliveryAddressSchema, formatDeliveryAddress, type CheckoutPrice, type DeliveryAddress } from '@/lib/commerce/delivery';
+import { calendarDay, PICKUP_BOOKING_DAYS } from '@/lib/commerce/pickup';
+import { usePickupSlots } from '@/hooks/usePickupSlots';
+import { useState, useEffect, useRef } from "react";
+import { motion, AnimatePresence } from "@/lib/motion";
 import {
-  ShoppingBasket, CheckCircle2,
-  Zap, ChevronRight, ChevronLeft, X, Shield,
-  MessageCircle, Clock, BadgeInfo, User, Phone,
-  Send, Sparkles, PenLine, Home,
-  Truck, Store, Percent, AlertCircle, Info
+  User,
+  Phone,
+  Send,
+  PenLine,
+  Home,
+  Truck,
+  Store,
+  AlertCircle,
+  ChevronRight,
+  X,
+  Zap,
+  Calendar,
+  BadgeInfo,
+  Clock,
 } from "lucide-react";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
+import { useAuth } from "@/lib/auth-store";
 
-const STEPS = [
-  {
-    icon: ShoppingBasket, emoji: "🛒",
-    title: "Məhsulu seç",
-    text: "200+ kənd məhsulu içindən süfrənə uyğun olanı seç.",
-    tip: "💡 Kampaniyalı məhsulları qaçırma!",
-  },
-  {
-    icon: ShoppingBasket, emoji: "📦",
-    title: "Səbətə at",
-    text: "Seçdiyin məhsulları səbətə əlavə et. Miqdarı tənzimlə.",
-    tip: "💡 Məhsullar təzə hazırlanır, siz gəlib götürürsünüz!",
-  },
-  {
-    icon: MessageCircle, emoji: "💬",
-    title: "WhatsApp ilə tamamla",
-    text: "Məlumatlarını doldur, sifarişini təsdiqlə.",
-    tip: "⚡ Tezliklə kartla ödəniş də əlavə olunacaq!",
-  },
-  {
-    icon: CheckCircle2, emoji: "✅",
-    title: "Zövq al!",
-    text: "Təzə, sağlam və ləzzətli məhsullar.",
-    tip: "🎁 Növbəti sifarişə bonus xal qazanarsan!",
-  },
-];
 
-const DELIVERY_RATES = [
-  { min: 0, max: 10, pct: 25 },
-  { min: 10, max: 30, pct: 20 },
-  { min: 30, max: 50, pct: 15 },
-  { min: 50, max: 100, pct: 10 },
-  { min: 100, max: Infinity, pct: 5 },
-];
 
-const getDeliveryFee = (total: number) => {
-  for (const rate of DELIVERY_RATES) {
-    if (total >= rate.min && total < rate.max) return total * (rate.pct / 100)
-  }
-  return total * 0.05
-};
+export interface CartModalItem {
+  id: string;
+  name: string;
+  qty: number;
+  price: number;
+  variant?: string;
+}
 
-const getCurrentPct = (total: number) => {
-  for (const rate of DELIVERY_RATES) {
-    if (total >= rate.min && total < rate.max) return rate.pct
-  }
-  return 5
-};
+export interface PlaceOrderPayload {
+  firstName?: string;
+  lastName?: string;
+  phone?: string;
+  deliveryMethod: "pickup" | "delivery";
+  deliveryAddress?: DeliveryAddress;
+  note?: string;
+  pickupDate?: string;
+  pickupTime?: string;
+  pickupTimeSlot?: string;
+  pickupSlotId?: string;
+}
 
 interface HowItWorksModalProps {
   open: boolean;
   onClose: () => void;
-  cartItems?: { name: string; qty: number; price: number; image?: string; variant?: string }[];
+  cartItems?: CartModalItem[];
   cartTotal?: number;
-  onPlaceOrder?: (info: {
-    firstName?: string; lastName?: string; phone?: string;
-    deliveryMethod: 'pickup' | 'delivery';
-    address?: string;
-    note?: string;
-  }) => void;
+  basketPrice?: Pick<CheckoutPrice, 'subtotal' | 'discount'>;
+  onPlaceOrder?: (info: PlaceOrderPayload, expectedPrice?: CheckoutPrice) => Promise<CheckoutPrice | undefined>;
 }
 
-export function HowItWorksModal({ open, onClose, cartItems, cartTotal, onPlaceOrder }: HowItWorksModalProps) {
+const STEPS = [
+  {
+    emoji: "🛒",
+    title: "Məhsulu seç",
+    text: "Təbii kənd məhsulları içindən istədiyini seç.",
+    tip: "💡 Mövsümi təzə məhsulları qaçırma!",
+  },
+  {
+    emoji: "📦",
+    title: "Səbətə at",
+    text: "Məhsulları və hədiyyə səbətlərini seçib miqdarı təyin et.",
+    tip: "💡 Sifarişlər hər gün təzə yığılır.",
+  },
+  {
+    emoji: "💬",
+    title: "Sifarişi göndər",
+    text: "Məlumatları yoxla, sifarişi göndər və vəziyyətini hesabından izlə.",
+    tip: "⚡ Əlaqə saxlayıb çatdırılma vaxtını dəqiqləşdiririk.",
+  },
+  {
+    emoji: "✅",
+    title: "Təhvil al!",
+    text: "Təbii və orqanik məhsullardan zövq al.",
+    tip: "🎁 Qapıda nağd və ya köçürmə ilə ödəniş.",
+  },
+];
+
+export function HowItWorksModal({
+  open,
+  onClose,
+  cartItems = [],
+  cartTotal = 0,
+  basketPrice,
+  onPlaceOrder,
+}: HowItWorksModalProps) {
+  const { user, isAuthenticated } = useAuth();
   const [step, setStep] = useState(0);
-  const [dontShowAgain, setDontShowAgain] = useLocalStorage("how-it-works-seen", false);
+  const [, setDontShowAgain] = useLocalStorage("how-it-works-seen", false);
   const [checked, setChecked] = useState(false);
 
+  // Form State
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [phone, setPhone] = useState("");
-  const [deliveryMethod, setDeliveryMethod] = useState<'pickup' | 'delivery'>('pickup');
-  const [address, setAddress] = useState("");
+  const [deliveryMethod, setDeliveryMethod] = useState<"pickup" | "delivery">(
+    "delivery"
+  );
+  const [destination, setDestination] = useState<'other' | 'mida' | 'kristal' | 'house'>('other');
+  const [address, setAddress] = useState({ location: '', building: '', block: '', apartment: '', houseNumber: '' });
+  const knownComplex = destination === 'mida' || destination === 'kristal';
+  const deliveryAddress: DeliveryAddress = destination === 'house'
+    ? { kind: 'house', location: address.location, houseNumber: address.houseNumber }
+    : { kind: 'apartment', complex: destination, ...(knownComplex ? {} : { location: address.location }),
+        building: address.building, block: address.block, apartment: address.apartment };
+  const numberFields = destination === 'house'
+    ? [['houseNumber', 'Ev №']] as const
+    : [['building', 'Bina №'], ['block', 'Blok / giriş'], ['apartment', 'Mənzil №']] as const;
+  const [quote, setQuote] = useState<{ fingerprint: string; price: CheckoutPrice }>();
+  const [submitError, setSubmitError] = useState('');
+  const [pickupRange] = useState(() => {
+    const start = new Date();
+    const end = new Date(start);
+    end.setDate(start.getDate() + PICKUP_BOOKING_DAYS - 1);
+    return { start: calendarDay(start), end: calendarDay(end) };
+  });
+  const [pickupDate, setPickupDate] = useState(pickupRange.start);
+  // 🔥 YENİ: Pickup vaxt slotu
+  const [pickupTimeSlot, setPickupTimeSlot] = useState("");
+  const { slots, isLoading: slotsLoading, error: slotsError, hours, refetch: refetchSlots } = usePickupSlots({ date: pickupDate, checkout: true, enabled: open && deliveryMethod === 'pickup' });
+  const availableSlots = slots.filter(slot => slot.isAvailable && !slot.isHoliday && !slot.isLunchBreak);
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  useEffect(() => {
-    if (open) {
-      setStep(0);
-      setFirstName(""); setLastName(""); setPhone("");
-      setDeliveryMethod('pickup'); setAddress(""); setNote("");
-      setErrors({});
-    }
-  }, [open]);
+  const isCheckout = cartItems.length > 0;
 
-  const isCheckout = !!cartItems && cartItems.length > 0;
-  const deliveryFee = useMemo(() => {
-    if (deliveryMethod === 'pickup' || !cartTotal) return 0;
-    return getDeliveryFee(cartTotal);
-  }, [deliveryMethod, cartTotal]);
-  const currentPct = cartTotal ? getCurrentPct(cartTotal) : 0;
-  const finalTotal = (cartTotal || 0) + deliveryFee;
+  const account = isAuthenticated ? user : null;
+  const [flow, setFlow] = useState<{ open: boolean; checkout: boolean; userId?: string }>();
+  if (flow?.open !== open || flow?.checkout !== isCheckout || flow?.userId !== account?.id) {
+    setFlow({ open, checkout: isCheckout, userId: account?.id });
+    if (open) {
+      setStep(isCheckout ? 3 : 0);
+      setErrors({});
+      setDeliveryMethod('delivery');
+      setPickupTimeSlot('');
+      setFirstName(account?.firstName || '');
+      setLastName(account?.lastName || '');
+      setPhone(account?.phone || '');
+    }
+  }
+
+  const selectedSlot = availableSlots.find(slot => slot.id === pickupTimeSlot);
+  const payload: PlaceOrderPayload = {
+    firstName: firstName.trim(),
+    lastName: lastName.trim(),
+    phone: phone.trim(),
+    deliveryMethod,
+    deliveryAddress: deliveryMethod === 'delivery' ? deliveryAddress : undefined,
+    pickupDate: deliveryMethod === 'pickup' ? pickupDate : undefined,
+    pickupTimeSlot: selectedSlot && deliveryMethod === 'pickup'
+      ? `${selectedSlot.startTime.slice(0, 5)}-${selectedSlot.endTime.slice(0, 5)}` : undefined,
+    pickupSlotId: deliveryMethod === 'pickup' ? selectedSlot?.id : undefined,
+    pickupTime: undefined,
+    note: note.trim() || undefined,
+  };
+  const fingerprint = JSON.stringify([payload, cartItems]);
+  const price = quote?.fingerprint === fingerprint ? quote.price : undefined;
+  const offer = price ?? basketPrice;
+  const reviewing = Boolean(price);
+  useEffect(() => { bodyRef.current?.scrollTo({ top: 0 }); }, [reviewing]);
+  const money = (cents: number) => `${(cents / 100).toFixed(2)} ₼`;
 
   const validateStep = (): boolean => {
-    if (!isCheckout || step !== 3) return true;
-    const newErrors: Record<string, string> = {};
-    
-    if (!firstName.trim()) newErrors.firstName = 'Ad tələb olunur';
-    if (!lastName.trim()) newErrors.lastName = 'Soyad tələb olunur';
-    if (!phone.trim()) newErrors.phone = 'Telefon tələb olunur';
-    else if (!/^[0-9\s\-+()]{7,15}$/.test(phone.trim())) newErrors.phone = 'Düzgün nömrə daxil edin';
-    
-    if (deliveryMethod === 'delivery' && !address.trim()) {
-      newErrors.address = 'Çatdırılma ünvanı tələb olunur';
+    const errs: Record<string, string> = {};
+
+    if (!firstName.trim()) errs.firstName = "Ad tələb olunur";
+    if (!lastName.trim()) errs.lastName = "Soyad tələb olunur";
+
+    const cleanPhone = phone.replace(/\s+/g, "");
+    if (!cleanPhone) {
+      errs.phone = "Telefon nömrəsi tələb olunur";
+    } else if (!/^[0-9+]{9,15}$/.test(cleanPhone)) {
+      errs.phone = "Düzgün nömrə daxil edin (məs: +994501234567)";
     }
-    
-    setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+
+    if (deliveryMethod === 'delivery') {
+      const parsed = deliveryAddressSchema.safeParse(deliveryAddress);
+      if (!parsed.success) errs.address = 'Çatdırılma ünvanının bütün sahələrini doldurun';
+    }
+
+    if (deliveryMethod === "pickup") {
+      if (!pickupDate) {
+        errs.pickupDate = "Təhvil alma tarixini seçin";
+      }
+      // 🔥 KRİTİK: Vaxt slotu MÜTLƏQ seçilməlidir
+      if (!pickupTimeSlot) {
+        errs.pickupTimeSlot = "Təhvil alma vaxtını seçin";
+      }
+    }
+
+    setErrors(errs);
+    return Object.keys(errs).length === 0;
   };
 
   const handleNext = async () => {
-    if (step < STEPS.length - 1) {
+    if (!isCheckout && step < STEPS.length - 1) {
       setStep((s) => s + 1);
-    } else {
-      if (!validateStep()) return;
-      
-      if (isCheckout && onPlaceOrder) {
-        setSubmitting(true);
-        await onPlaceOrder({
-          firstName: firstName || undefined,
-          lastName: lastName || undefined,
-          phone: phone || undefined,
-          deliveryMethod,
-          address: deliveryMethod === 'delivery' ? address : undefined,
-          note: note || undefined
-        });
+      return;
+    }
+
+    if (submittingRef.current) return;
+    setSubmitError('');
+    if (!validateStep()) return;
+
+    if (isCheckout && onPlaceOrder) {
+      submittingRef.current = true;
+      setSubmitting(true);
+      try {
+        if (deliveryMethod === 'pickup' && !selectedSlot) throw new Error('Götürmə vaxtını yenidən seçin');
+        const nextPrice = await onPlaceOrder(payload, price);
+        if (nextPrice) {
+          setQuote({ fingerprint, price: nextPrice });
+          return;
+        }
+        if (checked) setDontShowAgain(true);
+        onClose();
+      } catch (error) {
+        setSubmitError(error instanceof Error ? error.message : 'Sifariş yoxlanılmadı. Yenidən cəhd edin.');
+      } finally {
+        submittingRef.current = false;
         setSubmitting(false);
       }
+    } else {
       if (checked) setDontShowAgain(true);
       onClose();
     }
   };
 
-  const handleSkip = () => {
-    if (checked) setDontShowAgain(true);
-    onClose();
-  };
-
-  const currentStep = STEPS[step];
-  const isLast = step === STEPS.length - 1;
+  if (!open) return null;
 
   return (
     <AnimatePresence>
-      {open && (
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4"
+        onClick={() => { if (!submittingRef.current) onClose(); }}
+      >
         <motion.div
-          initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm p-4"
-          onClick={handleSkip}
+          initial={{ y: "100%" }}
+          animate={{ y: 0 }}
+          exit={{ y: "100%" }}
+          transition={{ type: "spring", damping: 25, stiffness: 280 }}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="checkout-heading"
+          onClick={(e) => e.stopPropagation()}
+          className="w-full max-w-lg bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
         >
-          <motion.div
-            initial={{ y: "100%", scale: 0.95 }} animate={{ y: 0, scale: 1 }} exit={{ y: "100%", scale: 0.95 }}
-            transition={{ type: "spring", damping: 28, stiffness: 300 }}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
-          >
-            {/* Header */}
-            <div className="relative bg-gradient-to-r from-emerald-600 to-green-700 p-6 text-white flex-shrink-0">
-              <button onClick={handleSkip} className="absolute top-4 right-4 p-1.5 rounded-full bg-white/20 hover:bg-white/30">
-                <X className="w-4 h-4" />
-              </button>
-              <div className="flex items-center gap-3 mb-2">
-                <motion.div animate={{ rotate: [0, 360] }} transition={{ repeat: Infinity, duration: 8, ease: "linear" }}>
-                  <Zap className="w-6 h-6" />
-                </motion.div>
-                <div>
-                  <h2 className="text-lg font-black">{isCheckout ? "Sifarişi tamamla" : "Necə işləyir?"}</h2>
-                  <p className="text-xs text-white/70">{isCheckout ? "WhatsApp ilə sürətli sifariş" : "4 sadə addımda sifariş ver"}</p>
-                </div>
+          {/* Header */}
+          <div className="relative bg-gradient-to-r from-emerald-600 to-emerald-700 p-5 text-white flex-shrink-0">
+            <button
+              onClick={onClose}
+              disabled={submitting}
+              className="absolute top-4 right-4 p-2 rounded-full bg-white/20 hover:bg-white/30 transition-colors"
+              aria-label="Bağla"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 bg-white/20 rounded-xl">
+                <Zap className="w-5 h-5 text-amber-300" />
               </div>
-              <div className="flex gap-1 mt-4">
+              <div>
+                <h2 id="checkout-heading" className="text-lg font-black tracking-wide">
+                  {isCheckout ? (reviewing ? "2 / 2 · Sifarişə baxış" : "1 / 2 · Əlaqə və təhvil") : "Necə İşləyir?"}
+                </h2>
+                <p className="text-xs text-emerald-100">
+                  {isCheckout
+                    ? (reviewing ? "Təhvil məlumatını və yekun məbləği yoxlayın" : "Təhvil üsulunu seçin və əlaqə məlumatınızı yazın")
+                    : "4 sadə addımda kənddən süfrənizə"}
+                </p>
+              </div>
+            </div>
+
+            {!isCheckout && (
+              <div className="flex gap-1.5 mt-4">
                 {STEPS.map((_, i) => (
-                  <div key={i} className={`flex-1 h-1.5 rounded-full transition-all ${i <= step ? "bg-white" : "bg-white/30"}`} />
+                  <div
+                    key={i}
+                    className={`flex-1 h-1.5 rounded-full transition-all ${
+                      i <= step ? "bg-white" : "bg-white/30"
+                    }`}
+                  />
                 ))}
               </div>
-            </div>
+            )}
+          </div>
 
-            {/* Content */}
-            <div className="p-6 overflow-y-auto flex-1">
-              <AnimatePresence mode="wait">
-                <motion.div key={step} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
-                  {!isCheckout || step < 3 ? (
-                    <div className="text-center space-y-4">
-                      <div className="flex items-center justify-center gap-3">
-                        <div className="w-16 h-16 rounded-2xl bg-emerald-100 flex items-center justify-center">
-                          <currentStep.icon className="w-8 h-8 text-emerald-700" />
-                        </div>
-                        <span className="text-4xl">{currentStep.emoji}</span>
+          {/* Modal Body */}
+          <div ref={bodyRef} className="p-5 overflow-y-auto flex-1 space-y-4">
+            {!isCheckout && step < 3 ? (
+              <div className="text-center py-6 space-y-4">
+                <span className="text-5xl block">{STEPS[step]?.emoji}</span>
+                <h3 className="text-xl font-black text-gray-900">
+                  {STEPS[step]?.title}
+                </h3>
+                <p className="text-sm text-gray-600 max-w-xs mx-auto">
+                  {STEPS[step]?.text}
+                </p>
+                <div className="inline-flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-full px-4 py-2 text-xs font-semibold text-amber-800">
+                  <BadgeInfo className="w-4 h-4 text-amber-500" />{" "}
+                  {STEPS[step]?.tip}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {isCheckout && (
+                  <div aria-live="polite" className="bg-emerald-50/60 border border-emerald-100 rounded-2xl p-3.5 space-y-2 text-sm">
+                    <div className="flex justify-between"><span>Məhsul cəmi</span><strong>{offer ? money(offer.subtotal) : `${cartTotal.toFixed(2)} ₼`}</strong></div>
+                    {offer && offer.discount > 0 && (
+                      <div className="rounded-xl bg-emerald-950 p-3 text-emerald-50">
+                        <div className="flex justify-between gap-2 text-xs"><span>İlk 3 sifarişə 10% endirim</span><strong>−{money(offer.discount)}</strong></div>
+                        <div className="mt-2 flex justify-between gap-2 text-xs"><span>Endirimli məhsul cəmi</span><strong><del className="mr-2 font-normal text-emerald-200">{money(offer.subtotal)}</del>{money(offer.subtotal - offer.discount)}</strong></div>
                       </div>
-                      <h3 className="text-xl font-black text-slate-900">{currentStep.title}</h3>
-                      <p className="text-sm text-slate-600">{currentStep.text}</p>
-                      <div className="inline-flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-full px-4 py-2 text-xs font-semibold text-amber-800">
-                        <BadgeInfo className="w-4 h-4 text-amber-500" /> {currentStep.tip}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="space-y-4">
-                      <div className="text-center">
-                        <div className="w-16 h-16 rounded-2xl bg-emerald-100 flex items-center justify-center mx-auto">
-                          <PenLine className="w-8 h-8 text-emerald-700" />
-                        </div>
-                        <h3 className="text-xl font-black text-slate-900 mt-2">Əlaqə məlumatlarınız</h3>
-                        <p className="text-sm text-slate-500">Çatdırılma və ya özü götürmə üçün</p>
-                      </div>
+                    )}
+                    {price && <>
+                      <div className="flex justify-between"><span>Çatdırılma</span><strong>{price.delivery ? money(price.delivery) : 'Pulsuz'}</strong></div>
+                      <div className="flex justify-between border-t pt-2"><span>Yekun məbləğ</span><strong>{money(price.total)}</strong></div>
+                    </>}
+                  </div>
+                )}
 
-                      {/* Çatdırılma / Özü götürmə seçimi */}
-                      <div className="grid grid-cols-2 gap-3">
-                        <button onClick={() => setDeliveryMethod('pickup')}
-                          className={`p-3 rounded-xl border-2 text-xs font-bold flex flex-col items-center gap-1 transition-all ${
-                            deliveryMethod === 'pickup' ? 'border-emerald-500 bg-emerald-50 text-emerald-700' : 'border-gray-200 bg-white text-gray-500 hover:border-emerald-200'
-                          }`}>
-                          <Store className="w-5 h-5" /> Özü götürmə <span className="text-[10px]">Pulsuz</span>
-                        </button>
-                        <button onClick={() => setDeliveryMethod('delivery')}
-                          className={`p-3 rounded-xl border-2 text-xs font-bold flex flex-col items-center gap-1 transition-all ${
-                            deliveryMethod === 'delivery' ? 'border-emerald-500 bg-emerald-50 text-emerald-700' : 'border-gray-200 bg-white text-gray-500 hover:border-emerald-200'
-                          }`}>
-                          <Truck className="w-5 h-5" /> Çatdırılma
-                          <span className="text-[10px]">{deliveryFee.toFixed(2)} AZN</span>
-                        </button>
-                      </div>
+                {reviewing ? (
+                  <dl className="space-y-3 rounded-2xl border border-ui-line p-4 text-sm">
+                    <div><dt className="font-bold">Əlaqə</dt><dd>{payload.firstName} {payload.lastName} · {payload.phone}</dd></div>
+                    <div><dt className="font-bold">{deliveryMethod === 'delivery' ? 'Çatdırılma ünvanı' : 'Mağazadan təhvil'}</dt>
+                      <dd>{payload.deliveryAddress ? formatDeliveryAddress(payload.deliveryAddress) : `${pickupDate} · ${payload.pickupTimeSlot?.replace('-', '–')} (Bakı vaxtı)`}</dd></div>
+                    <div><dt className="font-bold">Ödəniş</dt><dd>Təhvil zamanı nağd</dd></div>
+                    {payload.note && <div><dt className="font-bold">Qeyd</dt><dd>{payload.note}</dd></div>}
+                  </dl>
+                ) : <>
+                {/* Çatdırılma Növü */}
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setDeliveryMethod("delivery")}
+                    className={`p-3 rounded-2xl border-2 text-xs font-bold flex flex-col items-center gap-1.5 transition-all ${
+                      deliveryMethod === "delivery"
+                        ? "border-emerald-500 bg-emerald-50/70 text-emerald-800 shadow-sm"
+                        : "border-gray-200 bg-white text-gray-500 hover:border-gray-300"
+                    }`}
+                  >
+                    <Truck className="w-5 h-5 text-emerald-600" />
+                    <span>Ünvana Çatdırılma</span>
+                    <span className="text-[11px] font-semibold text-emerald-600">
+                      {deliveryMethod === "delivery" && price ? (price.delivery ? money(price.delivery) : "Pulsuz") : "Ünvana görə hesablanır"}
+                    </span>
+                  </button>
 
-                      {/* Faiz cədvəli */}
-                      <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3 text-xs text-blue-800">
-                        <div className="flex items-center gap-1 font-bold mb-2"><Percent className="w-3.5 h-3.5" /> Çatdırılma faizləri:</div>
-                        <div className="grid grid-cols-2 gap-x-3 gap-y-1">
-                          {DELIVERY_RATES.map((rate, idx) => (
-                            <div key={idx} className={`flex justify-between ${currentPct === rate.pct ? 'font-black text-blue-900 bg-blue-100/50 rounded px-1 -mx-1' : ''}`}>
-                              <span>{rate.min}{rate.max === Infinity ? '+' : `-${rate.max}`} AZN</span>
-                              <span className="font-bold">{rate.pct}%</span>
-                            </div>
-                          ))}
-                        </div>
-                        <p className="text-[10px] text-blue-600 mt-2 flex items-center gap-1">
-                          <Info className="w-3 h-3" /> Sizin səbətiniz üçün: {currentPct}%
+                  <button
+                    type="button"
+                    onClick={() => setDeliveryMethod("pickup")}
+                    className={`p-3 rounded-2xl border-2 text-xs font-bold flex flex-col items-center gap-1.5 transition-all ${
+                      deliveryMethod === "pickup"
+                        ? "border-emerald-500 bg-emerald-50/70 text-emerald-800 shadow-sm"
+                        : "border-gray-200 bg-white text-gray-500 hover:border-gray-300"
+                    }`}
+                  >
+                    <Store className="w-5 h-5 text-emerald-600" />
+                    <span>Özü Götürmə</span>
+                    <span className="text-[11px] font-semibold text-emerald-600">
+                      Pulsuz
+                    </span>
+                  </button>
+                </div>
+
+                {/* Müştəri Məlumatları */}
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs font-bold text-gray-700 flex items-center gap-1 mb-1">
+                        <User className="w-3.5 h-3.5 text-gray-500" /> Ad *
+                      </label>
+                      <input
+                        type="text"
+                        value={firstName}
+                        onChange={(e) => setFirstName(e.target.value)}
+                        placeholder="Adınız"
+                        className={`w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none transition-colors ${
+                          errors.firstName
+                            ? "border-red-400 bg-red-50/50"
+                            : "border-gray-200 bg-gray-50 focus:bg-white focus:border-emerald-500"
+                        }`}
+                      />
+                      {errors.firstName && (
+                        <p className="text-[10px] text-red-500 mt-1 flex items-center gap-1">
+                          <AlertCircle className="w-3 h-3" /> {errors.firstName}
                         </p>
-                      </div>
-
-                      <div className="space-y-3">
-                        <div className="grid grid-cols-2 gap-3">
-                          <div>
-                            <label className="text-xs font-bold text-gray-600 flex items-center gap-1 mb-1"><User className="w-3.5 h-3.5" /> Ad *</label>
-                            <input type="text" value={firstName} onChange={(e) => setFirstName(e.target.value)} placeholder="Adınız"
-                              className={`w-full px-4 py-2.5 border rounded-xl text-sm focus:outline-none ${errors.firstName ? 'border-red-400 bg-red-50' : 'border-gray-200 bg-gray-50 focus:border-emerald-400'}`} />
-                            {errors.firstName && <p className="text-[10px] text-red-500 mt-0.5 flex items-center gap-1"><AlertCircle className="w-3 h-3" />{errors.firstName}</p>}
-                          </div>
-                          <div>
-                            <label className="text-xs font-bold text-gray-600 flex items-center gap-1 mb-1"><User className="w-3.5 h-3.5" /> Soyad *</label>
-                            <input type="text" value={lastName} onChange={(e) => setLastName(e.target.value)} placeholder="Soyadınız"
-                              className={`w-full px-4 py-2.5 border rounded-xl text-sm focus:outline-none ${errors.lastName ? 'border-red-400 bg-red-50' : 'border-gray-200 bg-gray-50 focus:border-emerald-400'}`} />
-                            {errors.lastName && <p className="text-[10px] text-red-500 mt-0.5 flex items-center gap-1"><AlertCircle className="w-3 h-3" />{errors.lastName}</p>}
-                          </div>
-                        </div>
-                        <div>
-                          <label className="text-xs font-bold text-gray-600 flex items-center gap-1 mb-1"><Phone className="w-3.5 h-3.5" /> Telefon *</label>
-                          <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+994 50 000 00 00"
-                            className={`w-full px-4 py-2.5 border rounded-xl text-sm focus:outline-none ${errors.phone ? 'border-red-400 bg-red-50' : 'border-gray-200 bg-gray-50 focus:border-emerald-400'}`} />
-                          {errors.phone && <p className="text-[10px] text-red-500 mt-0.5 flex items-center gap-1"><AlertCircle className="w-3 h-3" />{errors.phone}</p>}
-                        </div>
-
-                        {deliveryMethod === 'delivery' && (
-                          <div>
-                            <label className="text-xs font-bold text-gray-600 flex items-center gap-1 mb-1"><Home className="w-3.5 h-3.5" /> Çatdırılma ünvanı *</label>
-                            <textarea value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Küçə, bina, mənzil..." rows={2}
-                              className={`w-full px-4 py-2.5 border rounded-xl text-sm focus:outline-none resize-none ${errors.address ? 'border-red-400 bg-red-50' : 'border-gray-200 bg-gray-50 focus:border-emerald-400'}`} />
-                            {errors.address && <p className="text-[10px] text-red-500 mt-0.5 flex items-center gap-1"><AlertCircle className="w-3 h-3" />{errors.address}</p>}
-                          </div>
-                        )}
-
-                        <div>
-                          <label className="text-xs font-bold text-gray-600 flex items-center gap-1 mb-1"><PenLine className="w-3.5 h-3.5" /> Qeyd (istəyə bağlı)</label>
-                          <textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Əlavə qeydlər..." rows={2}
-                            className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:border-emerald-400 outline-none resize-none" />
-                        </div>
-                      </div>
-
-                      {/* Sifariş özeti */}
-                      {cartItems && cartTotal !== undefined && (
-                        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 space-y-2">
-                          <p className="text-xs font-bold text-emerald-800">Sifarişiniz</p>
-                          {cartItems.map((item, i) => (
-                            <div key={i} className="flex justify-between text-xs text-emerald-700">
-                              <span>{item.name} × {item.qty}</span>
-                              <span className="font-bold">{(item.price * item.qty).toFixed(2)} AZN</span>
-                            </div>
-                          ))}
-                          {deliveryFee > 0 && (
-                            <div className="flex justify-between text-xs text-blue-700">
-                              <span>Çatdırılma haqqı</span>
-                              <span className="font-bold">{deliveryFee.toFixed(2)} AZN</span>
-                            </div>
-                          )}
-                          <div className="border-t border-emerald-200 pt-2 flex justify-between font-black text-sm">
-                            <span>Cəmi</span>
-                            <span>{finalTotal.toFixed(2)} AZN</span>
-                          </div>
-                          <p className="text-[11px] text-emerald-600 flex items-center gap-1">
-                            {deliveryMethod === 'pickup' ? <Store className="w-3.5 h-3.5" /> : <Truck className="w-3.5 h-3.5" />}
-                            {deliveryMethod === 'pickup' ? 'Özü götürmə — pulsuz' : 'Çatdırılma ilə'}
-                          </p>
-                        </div>
                       )}
                     </div>
-                  )}
+                    <div>
+                      <label className="text-xs font-bold text-gray-700 flex items-center gap-1 mb-1">
+                        <User className="w-3.5 h-3.5 text-gray-500" /> Soyad *
+                      </label>
+                      <input
+                        type="text"
+                        value={lastName}
+                        onChange={(e) => setLastName(e.target.value)}
+                        placeholder="Soyadınız"
+                        className={`w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none transition-colors ${
+                          errors.lastName
+                            ? "border-red-400 bg-red-50/50"
+                            : "border-gray-200 bg-gray-50 focus:bg-white focus:border-emerald-500"
+                        }`}
+                      />
+                      {errors.lastName && (
+                        <p className="text-[10px] text-red-500 mt-1 flex items-center gap-1">
+                          <AlertCircle className="w-3 h-3" /> {errors.lastName}
+                        </p>
+                      )}
+                    </div>
+                  </div>
 
-                  {isLast && isCheckout && (
-                    <div className="bg-green-50 border border-green-200 rounded-2xl p-4 text-center">
-                      <CheckCircle2 className="w-8 h-8 text-green-600 mx-auto mb-2" />
-                      <p className="text-sm font-bold text-green-800">Hər şey hazırdır!</p>
-                      <p className="text-xs text-green-700">"WhatsApp-da tamamla" düyməsinə basın</p>
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 flex items-center gap-1 mb-1">
+                      <Phone className="w-3.5 h-3.5 text-gray-500" /> Əlaqə
+                      Nömrəsi *
+                    </label>
+                    <input
+                      type="tel"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="+994 (__) ___ __ __"
+                      className={`w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none transition-colors ${
+                        errors.phone
+                          ? "border-red-400 bg-red-50/50"
+                          : "border-gray-200 bg-gray-50 focus:bg-white focus:border-emerald-500"
+                      }`}
+                    />
+                    {errors.phone && (
+                      <p className="text-[10px] text-red-500 mt-1 flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3" /> {errors.phone}
+                      </p>
+                    )}
+                  </div>
+
+                  {deliveryMethod === "delivery" ? (
+                    <fieldset className="space-y-2">
+                      <legend className="text-xs font-bold text-gray-700 mb-2"><Home className="inline w-4 h-4" /> Çatdırılma ünvanı</legend>
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        {[['other', 'Digər bina'], ['mida', 'MİDA'], ['kristal', 'Kristal'], ['house', 'Fərdi ev']].map(([value, label]) => (
+                          <button key={value} type="button" aria-pressed={destination === value}
+                            onClick={() => setDestination(value as typeof destination)}
+                            className={`rounded-xl border px-2 py-2.5 text-xs font-bold ${destination === value ? 'border-emerald-700 bg-emerald-50 text-emerald-950' : 'border-slate-200 text-slate-700'}`}>
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      {knownComplex ? (
+                        <p className="flex items-center gap-1.5 text-xs text-emerald-800"><Home size={14} /> Bakı, Yasamal · {complexLabels[destination]}</p>
+                      ) : (
+                        <label className="block text-xs font-semibold">
+                          Küçə və ərazi *
+                          <input required className="mt-1 w-full rounded-ui-sm border border-ui-line bg-ui-tint p-2.5" value={address.location}
+                            maxLength={350} placeholder="Məs. Bakı, Yasamal, M. Xiyabani küçəsi"
+                            onChange={event => setAddress(current => ({ ...current, location: event.target.value }))} />
+                        </label>
+                      )}
+                      <div className={`grid gap-2 ${destination === 'house' ? 'grid-cols-1' : 'grid-cols-3'}`}>
+                        {numberFields.map(([key, label]) => (
+                          <label key={key} className="block text-xs font-semibold">
+                            {label} *
+                            <input required className="mt-1 w-full rounded-ui-sm border border-ui-line bg-ui-tint p-2.5" value={address[key]}
+                              maxLength={30} onChange={event => setAddress(current => ({ ...current, [key]: event.target.value }))} />
+                          </label>
+                        ))}
+                      </div>
+                      {errors.address && <p role="alert" className="text-xs text-red-600">{errors.address}</p>}
+                    </fieldset>
+                  ) : (
+                    <div className="space-y-3">
+                      <div>
+                        <label className="text-xs font-bold text-gray-700 flex items-center gap-1 mb-1">
+                          <Calendar className="w-3.5 h-3.5 text-gray-500" />{" "}
+                          Təhvil Alma Tarixi *
+                        </label>
+                        <input
+                          type="date"
+                          min={pickupRange.start}
+                          max={pickupRange.end}
+                          value={pickupDate}
+                          onChange={(e) => { setPickupDate(e.target.value); setPickupTimeSlot(''); }}
+                          className={`w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none transition-colors ${
+                            errors.pickupDate
+                              ? "border-red-400 bg-red-50/50"
+                              : "border-gray-200 bg-gray-50 focus:bg-white focus:border-emerald-500"
+                          }`}
+                        />
+                        {errors.pickupDate && (
+                          <p className="text-[10px] text-red-500 mt-1 flex items-center gap-1">
+                            <AlertCircle className="w-3 h-3" />{" "}
+                            {errors.pickupDate}
+                          </p>
+                        )}
+                      </div>
+
+                      {hours && <p className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900">İş saatları · {hours.startTime}–{hours.endTime} (Bakı vaxtı)</p>}
+                      {/* 🔥 YENİ: Vaxt slotu seçimi */}
+                      <div>
+                        <label className="text-xs font-bold text-gray-700 flex items-center gap-1 mb-2">
+                          <Clock className="w-3.5 h-3.5 text-gray-500" />{" "}
+                          Təhvil Alma Vaxtı *
+                        </label>
+                        <div className="grid grid-cols-2 gap-2">
+                          {slotsLoading && <p className="text-xs">Vaxtlar yüklənir…</p>}
+                          {slotsError ? <button type="button" onClick={() => void refetchSlots()} className="col-span-2 text-left text-xs underline">Vaxtları yenidən yüklə</button>
+                            : !slotsLoading && availableSlots.length === 0 && <p className="col-span-2 text-xs">Bu tarixdə boş vaxt yoxdur. Başqa gün seçin.</p>}
+                          {availableSlots.map((slot) => (
+                            <button
+                              key={slot.id}
+                              type="button"
+                              aria-pressed={pickupTimeSlot === slot.id}
+                              onClick={() => {
+                                setPickupTimeSlot(slot.id);
+                                if (errors.pickupTimeSlot) {
+                                  setErrors((prev) => {
+                                    const next = { ...prev };
+                                    delete next.pickupTimeSlot;
+                                    return next;
+                                  });
+                                }
+                              }}
+                              className={`px-3 py-2.5 rounded-xl border-2 text-xs font-bold transition-all ${
+                                pickupTimeSlot === slot.id
+                                  ? "border-emerald-500 bg-emerald-50 text-emerald-800 shadow-sm"
+                                  : "border-gray-200 bg-white text-gray-600 hover:border-gray-300"
+                              } ${
+                                errors.pickupTimeSlot
+                                  ? "ring-2 ring-red-200"
+                                  : ""
+                              }`}
+                            >
+                              {slot.availableFrom ?? slot.startTime.slice(0, 5)}–{slot.endTime.slice(0, 5)}
+                            </button>
+                          ))}
+                        </div>
+                        {errors.pickupTimeSlot && (
+                          <p className="text-[10px] text-red-500 mt-1 flex items-center gap-1">
+                            <AlertCircle className="w-3 h-3" />{" "}
+                            {errors.pickupTimeSlot}
+                          </p>
+                        )}
+                      </div>
                     </div>
                   )}
-                </motion.div>
-              </AnimatePresence>
+
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 flex items-center gap-1 mb-1">
+                      <PenLine className="w-3.5 h-3.5 text-gray-500" /> Əlavə Qeyd
+                      (İstəyə bağlı)
+                    </label>
+                    <textarea
+                      value={note}
+                      onChange={(e) => setNote(e.target.value)}
+                      placeholder="Kuryer üçün qeyd və ya xüsusi istək..."
+                      rows={2}
+                      className="w-full px-3.5 py-2.5 bg-gray-50 border border-ui-line rounded-xl text-sm focus:bg-white focus:border-emerald-500 outline-none resize-none transition-colors"
+                    />
+                  </div>
+                </div>
+                </>}
+
+
+              </div>
+            )}
+          </div>
+
+          {/* Footer */}
+          <div className="p-4 sm:p-5 border-t bg-gray-50/80 flex flex-col gap-3">
+            {submitError && <p role="alert" className="text-sm text-red-600">{submitError}</p>}
+            <div className="flex gap-2.5">
+              {reviewing && <button type="button" disabled={submitting} onClick={() => { setQuote(undefined); setSubmitError(''); }}
+                className="rounded-xl border px-3 py-2 text-sm font-semibold">Məlumatı düzəlt</button>}
+              {!isCheckout && step > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setStep((s) => s - 1)}
+                  className="px-4 py-3 rounded-xl border border-gray-300 font-bold text-gray-600 hover:bg-gray-100 text-sm"
+                >
+                  Geri
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleNext}
+                disabled={submitting}
+                className="flex-1 flex items-center justify-center gap-2 py-3.5 rounded-xl font-black text-white bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] transition-all disabled:opacity-60 shadow-lg shadow-emerald-600/20 text-sm"
+              >
+                {submitting ? (
+                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                ) : isCheckout || step === 3 ? (
+                  <>
+                    <Send className="w-4 h-4" /> {isCheckout ? (price ? "Sifarişi göndər" : "Yekun məbləğə bax") : "Bağla"}
+                  </>
+                ) : (
+                  <>
+                    İrəli <ChevronRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
             </div>
 
-            {/* Footer */}
-            <div className="p-6 border-t bg-gray-50 flex-shrink-0">
-              <div className="flex gap-3">
-                {step > 0 && (
-                  <button onClick={() => setStep((s) => s - 1)}
-                    className="flex items-center gap-2 px-4 py-3 rounded-2xl border-2 border-gray-200 font-bold text-gray-600 hover:border-emerald-300 bg-white">
-                    <ChevronLeft className="w-4 h-4" /> Geri
-                  </button>
-                )}
-                <button onClick={handleNext} disabled={submitting}
-                  className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-2xl font-black text-white transition-all ${
-                    isLast
-                      ? "bg-green-600 hover:bg-green-700 shadow-xl shadow-green-500/20"
-                      : "bg-emerald-600 hover:bg-emerald-700 shadow-xl shadow-emerald-500/20"
-                  } disabled:opacity-70`}>
-                  {submitting ? (
-                    <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1 }} className="w-5 h-5 border-2 border-white border-t-transparent rounded-full" />
-                  ) : isLast ? (
-                    isCheckout ? (
-                      <><Send className="w-5 h-5" /> WhatsApp-da tamamla</>
-                    ) : (
-                      <><CheckCircle2 className="w-5 h-5" /> Başa düşdüm!</>
-                    )
-                  ) : (
-                    <>İrəli <ChevronRight className="w-5 h-5" /></>
-                  )}
+            {!isCheckout && (
+              <div className="flex items-center justify-between text-xs text-gray-500 pt-1">
+                <button onClick={onClose} className="hover:underline">
+                  Keç
                 </button>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(e) => setChecked(e.target.checked)}
+                    className="rounded text-emerald-600"
+                  />
+                  <span>Bir daha göstərmə</span>
+                </label>
               </div>
-              <div className="flex items-center justify-between mt-3">
-                <button onClick={handleSkip} className="text-xs font-semibold text-gray-400 hover:text-gray-600">Keç →</button>
-                {!isCheckout && (
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)}
-                      className="w-4 h-4 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500" />
-                    <span className="text-xs text-gray-500">Bir daha göstərmə</span>
-                  </label>
-                )}
-              </div>
-            </div>
-          </motion.div>
+            )}
+          </div>
         </motion.div>
-      )}
+      </motion.div>
     </AnimatePresence>
   );
 }

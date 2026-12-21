@@ -1,4 +1,4 @@
-import { motion } from "framer-motion";
+import { motion } from "@/lib/motion";
 
 export  function FloatingFruit({ emoji, delay = 0 }: { emoji: string; delay?: number }) {
   return (
@@ -17,3 +17,4 @@ export  function FloatingFruit({ emoji, delay = 0 }: { emoji: string; delay?: nu
     </motion.span>
   )
 }
+ 

@@ -1,5 +1,6 @@
-import * as React from 'react'
-export const Table: React.FC<{ headers: string[]; children: React.ReactNode }> = ({ headers, children }) => (
+import type { FC, ReactNode } from 'react'
+
+export const Table: FC<{ headers: string[]; children: ReactNode }> = ({ headers, children }) => (
 <div className="overflow-x-auto">
 <table className="min-w-full border-separate border-spacing-y-2">
 <thead>

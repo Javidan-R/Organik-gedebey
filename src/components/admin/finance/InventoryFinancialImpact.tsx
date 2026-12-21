@@ -2,8 +2,8 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { Package, TrendingUp, TrendingDown, DollarSign } from 'lucide-react';
-import type { InventoryFinancialStats } from '@/types/finance';
+import { Package, TrendingUp, TrendingDown } from 'lucide-react';
+
 
 interface InventoryFinancialImpactProps {
   totalCost: number;
@@ -20,13 +20,13 @@ export default function InventoryFinancialImpact({
 }: InventoryFinancialImpactProps) {
   const turnoverRatio = totalCost > 0 ? potentialRevenue / totalCost : 0;
   const daysInventoryOutstanding = turnoverRatio > 0 ? 365 / turnoverRatio : 0;
-
+ 
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.4, delay: 0.12 }}
-      className="p-5 rounded-2xl bg-white shadow-sm border border-slate-200"
+      className="p-5 rounded-ui bg-ui-surface shadow-ui border border-ui-line"
     >
       <h3 className="text-md font-bold text-slate-800 flex items-center gap-2 mb-4">
         <Package className="w-4 h-4 text-emerald-600" />

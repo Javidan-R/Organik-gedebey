@@ -1,101 +1,105 @@
-// app/api/auth/signup/route.ts
-import { NextRequest, NextResponse } from 'next/server'
+import { isTrustedMutationOrigin } from '@/lib/auth/request-origin';
+// src/app/api/auth/signup/route.ts
+import { NextRequest, NextResponse } from 'next/server';
+import bcrypt from 'bcryptjs';
+import { signupSchema, validationFields } from '@/lib/auth/schemas';
+import { customerSession } from '@/lib/auth/contracts';
+import { getSecret, signCustomerToken, COOKIE_CUSTOMER } from '@/lib/auth/jwt';
+import { customerCookieOptions } from '@/lib/auth/server';
+import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
+import { logger } from '@/lib/logger';
 
 export async function POST(req: NextRequest) {
+  if (!isTrustedMutationOrigin(req)) return NextResponse.json({ error: 'Sorğunun mənbəyi etibarsızdır' }, { status: 403 });
+  const ip = getClientIp(req);
+  const limit = checkRateLimit('auth:customer-signup', ip, 5, 15 * 60 * 1000);
+  if (!limit.allowed) {
+    const { body, status, headers } = rateLimitResponse(
+      'Çox sayda uğursuz cəhd. 15 dəqiqə sonra yenidən cəhd edin.',
+      limit.retryAfterSec
+    );
+    return NextResponse.json(body, { status, headers });
+  }
+
+  const body = await req.json().catch(() => null);
+  const parsed = signupSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: 'Validasiya xətası', details: parsed.error.issues, fields: validationFields(parsed.error.issues) },
+      { status: 400 }
+    );
+  }
+
+  const { email, password, firstName, lastName, phone } = parsed.data;
+
   try {
-    const { email, password, name, phone } = await req.json()
+    const { db } = await import('@/lib/db');
+    const { users } = await import('@/lib/db/schema');
+    const { eq } = await import('drizzle-orm');
 
-    // Validation
-    if (!email || !password || !name) {
-      return NextResponse.json({ error: 'Bütün xanaları doldurun' }, { status: 400 })
+    const [existingUser] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, email))
+      .limit(1);
+
+    if (existingUser) {
+      return NextResponse.json(
+        { error: 'Bu email artıq qeydiyyatdan keçib' },
+        { status: 409 }
+      );
     }
 
-    if (password.length < 6) {
-      return NextResponse.json({ error: 'Şifrə ən azı 6 simvol olmalıdır' }, { status: 400 })
+    getSecret();
+    const passwordHash = await bcrypt.hash(password, 12); // Consistent salt rounds
+    const [newUser] = await db
+      .insert(users)
+      .values({
+        email,
+        firstName,
+        lastName,
+        phone: phone || null,
+        passwordHash,
+        role: 'CUSTOMER',
+        isActive: true,
+        isBlocked: false,
+        loyaltyPoints: 0,
+        totalOrders: 0,
+      })
+      .returning();
+
+    if (!newUser) {
+      return NextResponse.json(
+        { error: 'İstifadəçi yaradıla bilmədi' },
+        { status: 500 }
+      );
     }
 
-    // Mock: Check if user exists
-    // In production: Check database
+    const name = `${newUser.firstName} ${newUser.lastName}`.trim();
+    const token = await signCustomerToken({
+      sub: newUser.id,
+      email: newUser.email,
+      name,
+      role: 'CUSTOMER',
+      tokenVersion: newUser.tokenVersion,
+    });
 
-    const userId = Math.random().toString(36).slice(2)
-    
     const response = NextResponse.json({
-      user: { id: userId, email, name, role: 'customer' },
-      message: 'Qeydiyyat uğurlu oldu'
-    })
+      success: true,
+      user: customerSession({ ...newUser, role: 'CUSTOMER' }),
+    });
 
-    response.cookies.set('og_auth', JSON.stringify({ email, role: 'customer' }), {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 60 * 60 * 24 * 7,
-    })
-
-    return response
-  } catch (error) {
-    return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
+    response.headers.set('Cache-Control', 'private, no-store');
+    response.cookies.set(COOKIE_CUSTOMER, token, customerCookieOptions);
+    return response;
+  } catch (err) {
+    if (err && typeof err === 'object' && ('code' in err || 'cause' in err)) {
+      const dbError = err as { code?: string; cause?: { code?: string } };
+      if ((dbError.code || dbError.cause?.code) === '23505') {
+        return NextResponse.json({ error: 'Email və ya telefon artıq istifadə olunur' }, { status: 409 });
+      }
+    }
+    logger.error('[customer/signup] error:', { error: err });
+    return NextResponse.json({ error: 'Server xətası baş verdi' }, { status: 500 });
   }
 }
-
-// ═══════════════════════════════════════════════════════════════════════════
-// app/api/auth/logout/route.ts
-// ═══════════════════════════════════════════════════════════════════════════
-// import { NextResponse } from 'next/server'
-// 
-// export async function POST() {
-//   const response = NextResponse.json({ message: 'Uğurla çıxış edildi' })
-//   response.cookies.delete('og_auth')
-//   return response
-// }
-
-// ═══════════════════════════════════════════════════════════════════════════
-// app/api/auth/me/route.ts
-// ═══════════════════════════════════════════════════════════════════════════
-// import { NextRequest, NextResponse } from 'next/server'
-// 
-// export async function GET(req: NextRequest) {
-//   const cookie = req.cookies.get('og_auth')
-//   
-//   if (!cookie) {
-//     return NextResponse.json({ user: null }, { status: 401 })
-//   }
-// 
-//   try {
-//     const auth = JSON.parse(cookie.value)
-//     return NextResponse.json({
-//       user: {
-//         id: Math.random().toString(36).slice(2),
-//         email: auth.email,
-//         role: auth.role,
-//         name: auth.email.split('@')[0],
-//       }
-//     })
-//   } catch {
-//     return NextResponse.json({ user: null }, { status: 401 })
-//   }
-// }
-
-// ═══════════════════════════════════════════════════════════════════════════
-// app/api/auth/forgot-password/route.ts
-// ═══════════════════════════════════════════════════════════════════════════
-// import { NextRequest, NextResponse } from 'next/server'
-// 
-// export async function POST(req: NextRequest) {
-//   try {
-//     const { email } = await req.json()
-// 
-//     if (!email) {
-//       return NextResponse.json({ error: 'Email tələb olunur' }, { status: 400 })
-//     }
-// 
-//     // Mock: Send reset email
-//     // In production: Generate token, send email with reset link
-//     
-//     return NextResponse.json({
-//       message: 'Şifrə bərpası linki emailinizə göndərildi'
-//     })
-//   } catch (error) {
-//     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
-//   }
-// }

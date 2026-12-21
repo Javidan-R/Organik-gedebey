@@ -1,99 +1,105 @@
-'use client';
+import { motion } from '@/lib/motion';
+import { Sparkles, Snowflake, Sun, Flower, Leaf } from 'lucide-react';
 
-import { motion } from 'framer-motion';
-import { FC, useMemo } from 'react';
-
-export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
-
-export interface SeasonConfig {
-  emoji: string;
-  label: string;
-  description: string;
-  gradientFrom: string;
-  gradientTo: string;
-  borderColor: string;
+interface SeasonBannerProps {
+  season?: 'spring' | 'summer' | 'autumn' | 'winter';
+  title?: string;
+  subtitle?: string;
+  ctaText?: string;
+  onCTAClick?: () => void;
 }
 
-export interface SeasonBannerProps {
-  /** İstəyə bağlı olaraq mövsümü kənardan təyin etmək (əgər verilməzsə, avtomatik) */
-  season?: Season;
-  /** Mövsüm konfiqurasiyalarını override etmək üçün map */
-  configMap?: Partial<Record<Season, Partial<SeasonConfig>>>;
-  /** Banner-a klik hadisəsi */
-  onClick?: () => void;
-}
-
-const DEFAULT_CONFIG: Record<Season, SeasonConfig> = {
+const seasonConfig = {
   spring: {
-    emoji: '🌸',
-    label: 'Bahar məhsulları gəldi!',
-    description: 'Təzə yığılmış sebzə və meyvələr',
-    gradientFrom: 'from-pink-50',
-    gradientTo: 'to-rose-50',
-    borderColor: 'border-rose-200',
+    icon: Flower,
+    gradient: 'from-pink-400 to-rose-400',
+    bgColor: 'bg-pink-50',
+    defaultTitle: 'Bahar Məhsulları',
+    defaultSubtitle: 'Təzə çiçək və meyvələr',
   },
   summer: {
-    emoji: '☀️',
-    label: 'Yay təravəti',
-    description: 'Sərinlədici təbii içkilər & meyvələr',
-    gradientFrom: 'from-amber-50',
-    gradientTo: 'to-orange-50',
-    borderColor: 'border-orange-200',
+    icon: Sun,
+    gradient: 'from-amber-400 to-orange-400',
+    bgColor: 'bg-amber-50',
+    defaultTitle: 'Yay Kənd Təsirleri',
+    defaultSubtitle: 'Günəş və təzəlik',
   },
   autumn: {
-    emoji: '🍂',
-    label: 'Payız bolluğu',
-    description: 'Bal, alma, heyva & qaymaq',
-    gradientFrom: 'from-orange-50',
-    gradientTo: 'to-amber-50',
-    borderColor: 'border-amber-200',
+    icon: Leaf,
+    gradient: 'from-orange-500 to-red-500',
+    bgColor: 'bg-orange-50',
+    defaultTitle: 'Payız Məhsulları',
+    defaultSubtitle: 'Mövsümün dadı',
   },
   winter: {
-    emoji: '❄️',
-    label: 'Qış ləzzətləri',
-    description: 'İsti tutan ev məhsulları',
-    gradientFrom: 'from-blue-50',
-    gradientTo: 'to-indigo-50',
-    borderColor: 'border-blue-200',
+    icon: Snowflake,
+    gradient: 'from-blue-400 to-cyan-400',
+    bgColor: 'bg-blue-50',
+    defaultTitle: 'Qış İstiqləri',
+    defaultSubtitle: 'Sıcacq məhsullar',
   },
 };
 
-export const SeasonBanner: FC<SeasonBannerProps> = ({ season: forcedSeason, configMap, onClick }) => {
-  const season = useMemo(() => {
-    if (forcedSeason) return forcedSeason;
-    const month = new Date().getMonth();
-    if (month >= 2 && month <= 4) return 'spring';
-    if (month >= 5 && month <= 7) return 'summer';
-    if (month >= 8 && month <= 10) return 'autumn';
-    return 'winter';
-  }, [forcedSeason]);
-
-  const config = useMemo(() => {
-    const base = DEFAULT_CONFIG[season];
-    const overrides = configMap?.[season] || {};
-    return { ...base, ...overrides };
-  }, [season, configMap]);
+export function SeasonBanner({
+  season = 'spring',
+  title,
+  subtitle,
+  ctaText = 'Sifariş Ver',
+  onCTAClick,
+}: SeasonBannerProps) {
+  const config = seasonConfig[season];
+  const Icon = config.icon;
 
   return (
-    <motion.div
-      initial={{ opacity: 0, scale: 0.96 }}
-      animate={{ opacity: 1, scale: 1 }}
-      whileHover={{ scale: 1.01 }}
-      transition={{ duration: 0.3 }}
-      onClick={onClick}
-      className={`flex cursor-pointer items-center gap-3 rounded-2xl border bg-gradient-to-r ${config.gradientFrom} ${config.gradientTo} ${config.borderColor} px-4 py-3 shadow-sm transition-all hover:shadow-md`}
+    <motion.section
+      initial={{ opacity: 0, y: 20 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true }}
+      className={`${config.bgColor} rounded-3xl p-6 md:p-8 overflow-hidden relative`}
     >
-      <motion.span
-        animate={{ rotate: [0, 10, -10, 0] }}
-        transition={{ repeat: Infinity, duration: 3, repeatDelay: 1 }}
-        className="text-2xl shrink-0"
-      >
-        {config.emoji}
-      </motion.span>
-      <div>
-        <p className="text-xs font-black text-slate-800">{config.label}</p>
-        <p className="text-[11px] text-slate-500">{config.description}</p>
+      {/* Background Decorations */}
+      <div className="absolute top-0 right-0 w-64 h-64 bg-gradient-to-br from-white/20 to-transparent rounded-full -translate-y-1/2 translate-x-1/2" />
+      <div className="absolute bottom-0 left-0 w-48 h-48 bg-gradient-to-tr from-white/20 to-transparent rounded-full translate-y-1/2 -translate-x-1/2" />
+
+      <div className="relative z-10">
+        <div className="flex items-start justify-between">
+          <div className="flex-1">
+            <motion.div
+              initial={{ scale: 0, rotate: -180 }}
+              animate={{ scale: 1, rotate: 0 }}
+              transition={{ type: 'spring', delay: 0.2 }}
+              className={`w-14 h-14 rounded-2xl bg-gradient-to-r ${config.gradient} flex items-center justify-center mb-4 shadow-lg`}
+            >
+              <Icon className="w-7 h-7 text-white" />
+            </motion.div>
+
+            <h2 className="text-2xl md:text-3xl font-black text-slate-800 mb-2">
+              {title || config.defaultTitle}
+            </h2>
+            <p className="text-slate-600 mb-6">{subtitle || config.defaultSubtitle}</p>
+
+            <motion.button
+              whileHover={{ scale: 1.05 }}
+              whileTap={{ scale: 0.95 }}
+              onClick={onCTAClick}
+              className={`bg-gradient-to-r ${config.gradient} text-white px-6 py-3 rounded-xl font-bold shadow-lg hover:shadow-xl transition-shadow flex items-center gap-2`}
+            >
+              <Sparkles className="w-4 h-4" />
+              {ctaText}
+            </motion.button>
+          </div>
+
+          {/* Decorative Icon */}
+          <motion.div
+            initial={{ opacity: 0, scale: 0.5 }}
+            animate={{ opacity: 0.15, scale: 1 }}
+            transition={{ delay: 0.3 }}
+            className="hidden md:block"
+          >
+            <Icon className="w-32 h-32 text-slate-400" />
+          </motion.div>
+        </div>
       </div>
-    </motion.div>
+    </motion.section>
   );
-};
+}

@@ -1,6 +1,6 @@
 // src/utils/orders/printReceipt.ts
 "use client";
-
+ 
 import type { OrderWithTotal } from "@/types/orders";
 
 export function printOrderReceipt(order: OrderWithTotal) {
@@ -15,11 +15,9 @@ export function printOrderReceipt(order: OrderWithTotal) {
       <tr>
         <td style="padding:2px 0;">${i.productName ?? i.productId ?? "Məhsul"}</td>
         <td style="padding:2px 0; text-align:center;">${i.qty}</td>
-        <td style="padding:2px 0; text-align:right;">${i.priceAtOrder.toFixed(
-          2
-        )}</td>
+        <td style="padding:2px 0; text-align:right;">${Number(i.priceAtOrder).toFixed(2)}</td>
         <td style="padding:2px 0; text-align:right;">${(
-          i.qty * i.priceAtOrder
+          i.qty * Number(i.priceAtOrder)
         ).toFixed(2)}</td>
       </tr>
     `
@@ -42,7 +40,7 @@ export function printOrderReceipt(order: OrderWithTotal) {
         </style>
       </head>
       <body>
-        <h1>Organik Gədəbəy</h1>
+        <h1>Yaylaq</h1>
         <div class="meta">
           Çek ID: #${order.id.slice(0, 8).toUpperCase()}<br/>
           Tarix: ${new Date(order.createdAt).toLocaleString("az-AZ")}<br/>
@@ -62,7 +60,7 @@ export function printOrderReceipt(order: OrderWithTotal) {
           </tbody>
         </table>
         <div class="totals">
-          Yekun məbləğ: ${order.total.toFixed(2)} ₼
+          Yekun məbləğ: ${Number(order.total).toFixed(2)} ₼
         </div>
         <p style="margin-top:10px;text-align:center;">Təşəkkürlər! Yenidən gözləyirik 🌿</p>
         <script>

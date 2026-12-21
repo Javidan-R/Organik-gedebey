@@ -1,0 +1,75 @@
+@theme inline {
+  --color-store-canvas: var(--sf-canvas);
+  --color-store-surface: var(--sf-surface);
+  --color-store-tint: var(--sf-tint);
+  --color-store-dark: var(--sf-dark);
+  --color-store-on-dark: var(--sf-light-ink);
+  --color-store-ink: var(--sf-ink);
+  --color-store-muted: var(--sf-muted);
+  --color-store-line: var(--sf-line);
+  --color-store-brand: var(--sf-primary);
+  --color-store-on-brand: var(--sf-on-primary);
+  --color-store-accent: var(--sf-accent);
+  --color-store-on-accent: var(--sf-on-accent);
+  --radius-store: var(--sf-radius);
+  --shadow-store: var(--sf-card-shadow);
+  --spacing-store: var(--sf-space);
+  --container-store: var(--sf-content-width);
+}
+
+.storefront-palette {
+  --sf-canvas: var(--color-yaylaq-linen);
+  --sf-tint: color-mix(in srgb, var(--sf-primary) 8%, var(--sf-surface));
+  --sf-line: color-mix(in srgb, var(--sf-secondary) 28%, var(--sf-canvas));
+  --sf-dark: color-mix(in srgb, var(--sf-primary) 38%, #0a1711);
+  --sf-light-ink: #fff9ed;
+  --sf-dark-raised: color-mix(in srgb, var(--sf-primary) 42%, #101c15);
+  --sf-accent-soft: color-mix(in srgb, var(--sf-accent) 27%, var(--sf-surface));
+  --color-organic-950: var(--sf-ink);
+  --font-sans: var(--sf-body);
+}
+
+.storefront-palette ::selection {
+  background: var(--sf-accent);
+  color: var(--sf-on-accent);
+}
+
+.storefront-palette :is(a, button, input, select, textarea):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.storefront-palette :is(.storefront-buy-button, .storefront-accent-button) {
+  min-block-size: 44px;
+  border-radius: var(--sf-radius);
+  box-shadow: var(--sf-card-shadow);
+  transition: filter var(--sf-duration) ease-out;
+}
+
+.storefront-palette .storefront-accent-button {
+  background: var(--sf-accent);
+  color: var(--sf-on-accent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .storefront-palette[data-hover-effects="true"] :is(.storefront-buy-button, .storefront-accent-button):not(:disabled):hover {
+    filter: brightness(1.09);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .storefront-palette :is(.storefront-buy-button, .storefront-accent-button) {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .storefront-palette[data-page-transitions="true"] #catalog-mobile-filters[open] {
+    animation: catalog-filter-sheet-in var(--sf-transition-duration) ease-out both;
+  }
+}
+
+@keyframes catalog-filter-sheet-in {
+  from { opacity: .65; transform: translateY(1rem); }
+  to { opacity: 1; transform: translateY(0); }
+}

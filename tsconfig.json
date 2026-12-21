@@ -1,6 +1,6 @@
 {
   "compilerOptions": {
-    "target": "ES2017",
+    "target": "ES2022",
     "lib": [
       "dom",
       "dom.iterable",
@@ -17,39 +17,50 @@
     "isolatedModules": true,
     "jsx": "react-jsx",
     "incremental": true,
-    "baseUrl": "src",
     "paths": {
       "@/*": [
-        "*"
-      ],
-      "@/lib/*": [
-        "lib/*"
-      ],
-      "@/data/*": [
-        "data/*"
-      ],
-      "@/components/*": [
-        "components/*"
-      ],
-      "@/app/*": [
-        "app/*"
+        "./src/*"
       ]
     },
     "plugins": [
       {
         "name": "next"
       }
-    ]
+    ],
+    "types": ["node", "jest"],
+    "ignoreDeprecations": "5.0",
+    // ── Performans üçün ciddi yoxlamaları səhv bildirişə çevirək ─────
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedIndexedAccess": false,
+    "noImplicitOverride": true,
+    "noPropertyAccessFromIndexSignature": false,
+    "forceConsistentCasingInFileNames": true,
+    // Əlavə performans
+    "skipDefaultLibCheck": true,
+    "useDefineForClassFields": true
   },
   "include": [
     "next-env.d.ts",
-    "**/*.ts",
-    "**/*.tsx",
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "next.config.ts",
+    "drizzle.config.ts",
+    "tailwind.config.ts",
+    "sentry.*.config.ts",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts",
-    "**/*.mts"
-, "src/components/admin/finance/FinancialHealthScore.tsx"  ],
+    "src/**/*.mts"
+  ],
   "exclude": [
-    "node_modules"
+    "node_modules",
+    "node_modules.*",
+    ".next-*",
+    ".next",
+    "out",
+    "dist",
+    "build"
   ]
 }

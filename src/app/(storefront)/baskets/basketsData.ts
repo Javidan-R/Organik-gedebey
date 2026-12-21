@@ -32,11 +32,11 @@ interface BasketItem {
 
 export  const BASKETS: BasketItem[] = [
   {
-    id: "sahar-2",
+    id: "gence-2",
     name: "Səhər Süfrəsi",
     tagline: "Günə təbii və sağlam başlanğıc",
     description: "2 nəfər üçün təbii kənd məhsullarından hazırlanmış balanslı səhər süfrəsi.",
-    type: "sahar",
+    type: "gence",
     servings: "2 nəfər",
     unit: "səbət",
     bestseller: true,
@@ -109,11 +109,11 @@ export  const BASKETS: BasketItem[] = [
     highlights: ["100% təbii", "Sürətli çatdırılma", "Uşaqlar üçün uyğun"],
   },
   {
-    id: "sahar-4",
+    id: "gence-4",
     name: "Səhər Süfrəsi Ailə",
     tagline: "Bütün ailə üçün enerji dolu səhər",
     description: "4 nəfərlik ailə üçün zəngin və sağlam səhər yeməyi səbəti.",
-    type: "sahar",
+    type: "gence",
     servings: "4 nəfər",
     unit: "səbət",
     trending: true,

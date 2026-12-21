@@ -1,16 +1,16 @@
 "use client";
 
 import { useMemo, useState, useCallback } from "react";
-import { OrderWithTotal, OrderStatus, SortKey, SortDirection } from "@/types/orders";
-
-type GetProductNameFn = (item: any) => string;
+import { OrderFull, OrderStatusDisplay, SortKey, SortDirection } from "@/types/orders";
+ 
+type GetProductNameFn = (item: OrderFull['items'][number]) => string;
 
 export function useOrderFilters(
-  orders: OrderWithTotal[],
+  orders: OrderFull[],
   getProductName: GetProductNameFn,
 ) {
   const [searchTerm, setSearchTerm] = useState("");
-  const [filterStatus, setFilterStatus] = useState<OrderStatus | "all">("all");
+  const [filterStatus, setFilterStatus] = useState<OrderStatusDisplay | "all">("all");
   const [sortKey, setSortKey] = useState<SortKey>("createdAt");
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
   const [dateFilterStart, setDateFilterStart] = useState("");
@@ -37,15 +37,17 @@ export function useOrderFilters(
     setOnlyProblematic(false);
   }, []);
 
-  const filteredOrders = useMemo<OrderWithTotal[]>(() => {
+  const filteredOrders = useMemo<OrderFull[]>(() => {
     let list = orders;
 
     const q = searchTerm.trim().toLowerCase();
-    const startDate = dateFilterStart ? new Date(dateFilterStart) : null;
-    const endDate = dateFilterEnd ? new Date(dateFilterEnd) : null;
+    const startDate = dateFilterStart ? new Date(`${dateFilterStart}T00:00:00+04:00`) : null;
+    const endDate = dateFilterEnd ? new Date(`${dateFilterEnd}T23:59:59.999+04:00`) : null;
 
     list = list.filter((o) => {
-      const statusMatch = filterStatus === "all" || o.status === filterStatus;
+      // Normalize status to lowercase for comparison
+      const normalizedStatus = o.status.toLowerCase();
+      const statusMatch = filterStatus === "all" || normalizedStatus === filterStatus;
 
       const searchMatch =
         !q ||
@@ -62,7 +64,7 @@ export function useOrderFilters(
 
       const problematicMatch = !onlyProblematic
         ? true
-        : o.status === "cancelled" || o.status === "pending";
+        : normalizedStatus === "cancelled" || normalizedStatus === "pending";
 
       return statusMatch && searchMatch && dateMatch && problematicMatch;
     });
@@ -72,8 +74,8 @@ export function useOrderFilters(
       let bVal: number;
 
       if (sortKey === "total") {
-        aVal = a.total;
-        bVal = b.total;
+        aVal = Number(a.total);
+        bVal = Number(b.total);
       } else if (sortKey === "itemCount") {
         aVal = a.itemCount;
         bVal = b.itemCount;

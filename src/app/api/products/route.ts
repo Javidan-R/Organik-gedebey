@@ -1,132 +1,38 @@
-import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
-import { products, categories, productImages, productTags, productVariants } from '@/lib/db/schema'
-import { eq, and, or, like, ilike, desc, exists } from 'drizzle-orm';
+import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { getPublicCatalog, getPublicCategory } from '@/lib/data/catalog';
+import { logger } from '@/lib/logger';
 
-export async function GET(req: NextRequest) {
-  const { searchParams } = new URL(req.url)
-  const search = searchParams.get('search') || ''
-  const categorySlug = searchParams.get('categorySlug') || ''
-  const showArchived = searchParams.get('showArchived') === 'true'
+const querySchema = z.object({
+  page: z.coerce.number().int().min(1).max(10000).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(100),
+  search: z.string().trim().max(100).optional(),
+  categoryId: z.string().uuid().optional(),
+  categorySlug: z.string().trim().min(1).max(180).optional(),
+  ids: z.string().transform(value => value.split(',')).pipe(z.array(z.string().uuid()).min(1).max(50)).optional(),
+  featured: z.enum(['true', 'false']).optional(),
+  includeCategories: z.enum(['true', 'false']).optional(),
+});
+export async function GET(request: NextRequest) {
+  const parsed = querySchema.safeParse(Object.fromEntries(request.nextUrl.searchParams));
+  if (!parsed.success) return NextResponse.json({ error: 'Sorğu parametrləri düzgün deyil', details: parsed.error.issues }, { status: 400 });
   try {
-    const whereClause = []
-    
-    // Arxivlənmiş məhsullar üçün filtr
-    if (!showArchived) whereClause.push(eq(products.archived, false))
-    
+    const { categorySlug, ...options } = parsed.data;
+    let categoryId = options.categoryId;
     if (categorySlug) {
-      const cat = await db.query.categories.findFirst({
-        where: eq(categories.slug, categorySlug)
-      })
-      if (cat) {
-        whereClause.push(eq(products.categoryId, cat.id))
-      } else {
-        return NextResponse.json({ products: [], pagination: { total: 0 } })
-      }
+      const category = await getPublicCategory(categorySlug);
+      if (!category || (categoryId && categoryId !== category.id)) return NextResponse.json({ error: 'Kateqoriya tapılmadı' }, { status: 404 });
+      categoryId = category.id;
     }
-
-    if (search) {
-      whereClause.push(
-        or(
-          like(products.name, `%${search}%`),
-          like(products.description, `%${search}%`),
-          exists(
-            db.select()
-              .from(productTags)
-              .where(
-                and(
-                  eq(productTags.productId, products.id),
-                  ilike(productTags.tag, `%${search}%`)
-                )
-              )
-          )
-        )
-      )
-    }
-
-    const list = await db.query.products.findMany({
-      where: and(...whereClause),
-      with: {
-        category: true,
-        reviews: true,
-        images: true, // productImages cədvəli ilə əlaqə
-        tags: true,   // productTags cədvəli ilə əlaqə
-      },
-      orderBy: [desc(products.createdAt)],
-    })
-
-    return NextResponse.json({ products: list, pagination: { total: list.length } })
+    const data = await getPublicCatalog({ ...options, categoryId, includeAllCategories: !categorySlug, featured: parsed.data.featured === 'true', includeCategories: parsed.data.includeCategories !== 'false' });
+    return NextResponse.json({ success: true, ...data }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
-    console.error('GET /api/products error:', error)
-    return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
+    logger.error('Public catalogue failed', { error });
+    return NextResponse.json({ error: 'Məhsullar yüklənmədi' }, { status: 500 });
   }
 }
-// app/api/products/route.ts daxilində POST funksiyasının sonu
-
-export async function POST(req: NextRequest) {
-  try {
-    const body = await req.json()
-
-    const newProduct = await db.transaction(async (tx) => {
-      // 1. Əsas məhsulu yaradın
-      const [insertedProduct] = await tx.insert(products).values({
-        name: body.name,
-        slug: body.slug || body.name.toLowerCase().replace(/\s+/g, '-'),
-        description: body.description || '',
-        basePrice: body.basePrice?.toString() || "0",
-        unit: body.unit || 'ədəd',
-        categoryId: body.categoryId || null,
-        // ... digər sahələr
-        basePrice: body.basePrice?.toString() || "0",
-      }).returning()
-
-      // 2. Şəkilləri əlavə edin
-      if (body.images && body.images.length > 0) {
-        await tx.insert(productImages).values(
-          body.images.map((url: string, index: number) => ({
-            productId: insertedProduct.id,
-            url,
-            displayOrder: index,
-          }))
-        )
-      }
-
-      // 3. Taqları əlavə edin
-      if (body.tags && body.tags.length > 0) {
-        await tx.insert(productTags).values(
-          body.tags.map((tag: string) => ({
-            productId: insertedProduct.id,
-            tag,
-          }))
-        )
-      }
-
-      // 4. Default variant yaradın (stock üçün)
-      await tx.insert(productVariants).values({
-        productId: insertedProduct.id,
-        name: 'Standart',
-        stock: body.stock || 0,
-        basePrice: body.basePrice?.toString() || "0",
-        isDefault: true
-      })
-
-      return insertedProduct
-    })
-
-    // --- Sizin istədiyiniz hissə: Tam məlumatı geri qaytarmaq ---
-    const completeProduct = await db.query.products.findFirst({
-      where: eq(products.id, newProduct.id),
-      with: {
-        images: true,
-        tags: true,
-        variants: true,
-        category: true
-      }
-    })
-
-    return NextResponse.json(completeProduct, { status: 201 })
-  } catch (error) {
-    console.error('POST /api/products error:', error)
-    return NextResponse.json({ error: 'Xəta baş verdi' }, { status: 500 })
-  }
+// Preserve the legacy write URL while using the protected, canonical implementation.
+export async function POST(request: NextRequest) {
+  const { POST: createProduct } = await import('@/app/api/admin/products/route');
+  return createProduct(request);
 }

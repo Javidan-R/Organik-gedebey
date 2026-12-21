@@ -14,7 +14,7 @@ export  default function FinanceSelect({
       </label>
       <select
         {...props}
-        className="w-full h-10 rounded-xl border border-slate-200 px-3 shadow-inner focus:border-emerald-400 outline-none text-sm"
+        className="w-full h-10 rounded-xl border border-ui-line px-3 shadow-inner focus:border-emerald-400 outline-none text-sm"
       >
         {children}
       </select>

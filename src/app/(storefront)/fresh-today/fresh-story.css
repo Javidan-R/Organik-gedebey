@@ -1,0 +1,45 @@
+.fresh-story-viewer {
+  position: fixed;
+  inset: 0;
+  width: min(450px, 100vw);
+  height: min(820px, 100dvh);
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  background: #101810;
+  color: white;
+  touch-action: pan-y;
+}
+
+.fresh-story-viewer::backdrop { background: #0b160eed; }
+.fresh-story-top { padding-top: max(16px, env(safe-area-inset-top)); }
+.fresh-story-bottom { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+
+@media (min-width: 640px) {
+  .fresh-story-viewer { border-radius: 24px; height: min(820px, 94dvh); }
+}
+
+.fresh-story-progress-active {
+  display: block;
+  height: 100%;
+  background: white;
+  transform: scaleX(0);
+  transform-origin: left;
+  animation: fresh-story-progress 5s linear forwards;
+}
+
+@keyframes fresh-story-progress { to { transform: scaleX(1); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .fresh-story-photo { animation: fresh-story-arrive 340ms ease-out both; }
+  .fresh-story-ring { transition: transform 360ms ease-out; }
+  .fresh-story-trigger:active .fresh-story-ring,
+  .fresh-story-trigger:is(:focus-visible, :hover) .fresh-story-ring { transform: rotate(75deg) scale(1.05); }
+}
+
+@keyframes fresh-story-arrive {
+  from { opacity: .6; transform: scale(1.025); }
+  to { opacity: 1; transform: scale(1); }
+}

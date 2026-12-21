@@ -1,30 +1,41 @@
-import { useState, useRef, useEffect } from "react";
+import { motion, useInView, useMotionValue, useSpring, useTransform } from '@/lib/motion';
+import { useRef, useEffect } from 'react';
 
-export function AnimatedCounter({ target, duration = 1.5 }: { target: number; duration?: number }) {
-  const [count, setCount] = useState(0)
-  const ref = useRef<HTMLSpanElement>(null)
-  const inViewRef = useRef(false)
+interface AnimatedCounterProps {
+  value: number;
+  suffix?: string;
+  prefix?: string;
+  duration?: number;
+}
+
+export function AnimatedCounter({
+  value,
+  suffix = '',
+  prefix = '',
+  duration = 2000,
+}: AnimatedCounterProps) {
+  const ref = useRef(null);
+  const isInView = useInView(ref, { once: true });
+  const motionValue = useMotionValue(0);
+  const springValue = useSpring(motionValue, { duration });
+  const displayValue = useTransform(springValue, (latest) => {
+    if (value % 1 !== 0) {
+      return latest.toFixed(1);
+    }
+    return Math.floor(latest).toLocaleString();
+  });
 
   useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting && !inViewRef.current) {
-        inViewRef.current = true
-        const start = Date.now()
-        const tick = () => {
-          const elapsed = (Date.now() - start) / 1000
-          const progress = Math.min(elapsed / duration, 1)
-          const eased = 1 - Math.pow(1 - progress, 3)
-          setCount(Math.floor(eased * target))
-          if (progress < 1) requestAnimationFrame(tick)
-        }
-        requestAnimationFrame(tick)
-      }
-    }, { threshold: 0.5 })
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [target, duration])
+    if (isInView) {
+      motionValue.set(value);
+    }
+  }, [isInView, motionValue, value]);
 
-  return <span ref={ref}>{count.toLocaleString()}</span>
+  return (
+    <span ref={ref} className="font-black">
+      {prefix}
+      <motion.span>{displayValue}</motion.span>
+      {suffix}
+    </span>
+  );
 }
