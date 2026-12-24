@@ -361,7 +361,7 @@ export function ProductsPageClient({
       const mapped: Record<string, FilterState["sortKey"]> = {
         "price-asc": "price_asc",
         "price-desc": "price_desc",
-        popular: "rating",
+        popular: "popular",
         "name-asc": "newest",
         newest: "newest",
       };
@@ -683,6 +683,17 @@ export function ProductsPageClient({
             icon={ArrowUpDown}
             label="Əvvəlcə Ucuz"
           />
+          <FilterChip
+            active={filters.sortKey === "popular"}
+            onClick={() =>
+              handleFilterChange({
+                ...filters,
+                sortKey: filters.sortKey === "popular" ? "newest" : "popular",
+              })
+            }
+            icon={TrendingUp}
+            label="Ən Çox Satılan"
+          />
         </div>
 
         {/* Pending & Filter Nəticə Barı */}
@@ -829,6 +840,7 @@ export function ProductsPageClient({
                     className="w-full rounded-ui border border-ui-line bg-ui-surface p-3 text-xs font-bold text-ui-ink focus:outline-none"
                   >
                     <option value="newest">Ən Yenilər</option>
+                    <option value="popular">Ən Çox Satılan</option>
                     <option value="price_asc">Qiymət: Ucuzdan Bahaya</option>
                     <option value="price_desc">Qiymət: Bahadan Ucuza</option>
                     <option value="rating">Reytinqə Görə</option>

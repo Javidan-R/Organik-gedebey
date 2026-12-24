@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { SectionTitle } from '@/components/atoms/section-title';
-import { CheckCircle2, Share2, ChevronRight } from 'lucide-react';
+import { CheckCircle2, Share2, ArrowRight } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 export function SectionBlock({ id, title, subtitle, href, badge, children }: {
@@ -34,24 +34,30 @@ export function SectionBlock({ id, title, subtitle, href, badge, children }: {
   }
 
   return (
-    <section id={id} aria-labelledby={`${id}-heading`} className="ui-section-stack ui-defer-paint scroll-mt-28">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0 space-y-1.5">
-          {badge && <p className="w-fit rounded-ui-sm bg-ui-tint px-2.5 py-1 text-xs font-semibold text-ui-ink">{badge}</p>}
-          <SectionTitle id={`${id}-heading`}>{title}</SectionTitle>
-          {subtitle && <p className="ui-section-intro">{subtitle}</p>}
+    <section id={id} aria-labelledby={`${id}-heading`} className="sb ui-section-stack ui-defer-paint scroll-mt-28">
+      <header className="sb-head">
+        <div className="sb-titles">
+          <p className="sb-kicker">
+            <span className="sb-kicker-line" aria-hidden="true" />
+            {badge ?? 'Yaylaq'}
+          </p>
+          <SectionTitle id={`${id}-heading`} className="sb-title">{title}</SectionTitle>
+          {subtitle && <p className="sb-sub">{subtitle}</p>}
         </div>
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={() => void share()} className="ui-icon-button"
+        <div className="sb-actions">
+          <button type="button" onClick={() => void share()} className="sb-icon"
             aria-label={shared ? 'Bölmə paylaşıldı' : 'Bölməni paylaş'}>
-            {shared ? <CheckCircle2 size={17} aria-hidden="true" /> : <Share2 size={17} aria-hidden="true" />}
+            {shared ? <CheckCircle2 size={16} aria-hidden="true" /> : <Share2 size={16} aria-hidden="true" />}
           </button>
-          {href && <Link href={href} className="inline-flex min-h-11 items-center gap-1 rounded-ui-sm bg-ui-brand px-3 text-xs font-bold text-ui-on-brand">
-            Hamısına bax <ChevronRight size={16} aria-hidden="true" />
-          </Link>}
+          {href && (
+            <Link href={href} className="sb-more">
+              Hamısı <ArrowRight size={15} aria-hidden="true" />
+            </Link>
+          )}
         </div>
       </header>
-      {children}
+      <div className="sb-rule" aria-hidden="true" />
+      <div className="sb-body">{children}</div>
     </section>
   );
 }

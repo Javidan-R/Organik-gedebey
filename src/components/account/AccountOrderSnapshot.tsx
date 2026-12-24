@@ -10,14 +10,16 @@ import { fulfillmentSummary, isPickupOrder, orderStatusLabel, type OrderOverview
 export function AccountOrderSnapshot({ userId }: { userId: string }) {
   const query = useQuery({
     queryKey: ['account-orders', userId, 'overview'],
-    queryFn: ({ signal }) => requestJson<{ orders: OrderOverview[]; pagination: { total: number } }>('/api/account/orders?limit=1', { signal, cache: 'no-store' }),
+    queryFn: ({ signal }) => requestJson<{ orders: OrderOverview[]; deliveredTotal?: number; pagination: { total: number } }>('/api/account/orders?limit=1', { signal, cache: 'no-store' }),
     staleTime: 15_000,
     retry: false,
   });
   if (query.isPending) return <p role="status" className="account-panel">Sifariş məlumatları yüklənir…</p>;
   if (query.isError) return <div role="alert" className="account-alert error">Sifariş məlumatları yüklənmədi.<button type="button" onClick={() => void query.refetch()}>Yenilə</button></div>;
 
-  const offer = introductoryOffer(query.data.pagination.total);
+  /* Yalnız çatdırılmış sifarişlər imtiyaz sayğacını azaldır —
+     deliveredTotal API tərəfindən DELIVERED status ilə hesablanır. */
+  const offer = introductoryOffer(query.data.deliveredTotal ?? 0);
   const latest = query.data.orders[0];
   const fulfillment = latest && fulfillmentSummary(latest);
   return (

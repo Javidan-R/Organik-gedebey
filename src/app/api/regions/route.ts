@@ -5,10 +5,11 @@ import { db } from '@/lib/db';
 import { aboutUsRegions } from '@/lib/db/schema';
 import { eq, asc } from 'drizzle-orm';
 import { logger } from '@/lib/logger';
+import { withDbRetry } from '@/lib/db/retry';
 
 const getRegions = unstable_cache(
   async () => {
-    return db
+    return withDbRetry(() => db
       .select({
         id: aboutUsRegions.id,
         name: aboutUsRegions.name,
@@ -18,7 +19,8 @@ const getRegions = unstable_cache(
       })
       .from(aboutUsRegions)
       .where(eq(aboutUsRegions.isActive, true))
-      .orderBy(asc(aboutUsRegions.displayOrder), asc(aboutUsRegions.name));
+      .orderBy(asc(aboutUsRegions.displayOrder), asc(aboutUsRegions.name)),
+    { retries: 3, baseDelayMs: 200, maxDelayMs: 2200 });
   },
   ['public-regions'],
   { revalidate: 300, tags: ['regions'] }

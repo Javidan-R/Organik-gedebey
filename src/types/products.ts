@@ -244,6 +244,11 @@ export type ProductCardProps = {
   archiveProduct: (id: ID) => void;
   unarchiveProduct: (id: ID) => void;
   deleteProduct: (id: ID) => void;
+  /** Məhsulun tam surətini yeni məhsul kimi açmaq üçün (opsional) */
+  onDuplicate?: (p: Product) => void;
+  /** Toplu əməliyyatlar üçün seçim (opsional) */
+  selected?: boolean;
+  onToggleSelect?: (p: Product) => void;
   viewMode?: ProductCardViewMode;
   index?: number;
 };

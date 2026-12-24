@@ -351,6 +351,7 @@ export function ProductFilter({
                   }
                 >
                   <option value="newest">Ən yenilər</option>
+                  <option value="popular">Ən çox satılan</option>
                   <option value="price_asc">Qiymət: artan</option>
                   <option value="price_desc">Qiymət: azalan</option>
                   <option value="rating">Reytinq</option>

@@ -67,17 +67,45 @@ export type CheckoutPrice = z.infer<typeof checkoutPriceSchema>;
 export const INTRO_ORDER_LIMIT = 3;
 export const INTRO_DISCOUNT_PERCENT = 10;
 
-export function introductoryOffer(orderCount: number) {
-  return {
-    remaining: Math.max(0, INTRO_ORDER_LIMIT - orderCount),
-    limit: INTRO_ORDER_LIMIT,
-    percent: INTRO_DISCOUNT_PERCENT,
-  };
+/* ─── İlk-müştəri kampaniyasının tam konfiqurasiyası ─────────────────
+   Admin /admin/settings → "Kampaniyalar" bölməsindən idarə olunur.
+   Qaydalar: yalnız giriş etmiş müştərilər; "sifariş" sayı yalnız
+   DELIVERED statuslu sifarişlərdir; pulsuz çatdırılma minimum
+   sifariş məbləğindən yuxarı səbətlərə şamil olunur. */
+export const introOfferSchema = z.object({
+  enabled: z.boolean(),
+  orderLimit: z.number().int().min(1).max(20),
+  discountPercent: z.number().min(0).max(90),
+  /* Pulsuz çatdırılma minimumu —(manat). 0 = minimum yoxdur. */
+  freeDeliveryMin: z.number().min(0).max(10000),
+});
+export type IntroOfferSettings = z.infer<typeof introOfferSchema>;
+export const defaultIntroOffer: IntroOfferSettings = {
+  enabled: true,
+  orderLimit: INTRO_ORDER_LIMIT,
+  discountPercent: INTRO_DISCOUNT_PERCENT,
+  freeDeliveryMin: 10,
+};
+
+export function introductoryOffer(orderCount: number, config: IntroOfferSettings = defaultIntroOffer) {
+  const remaining = config.enabled ? Math.max(0, config.orderLimit - orderCount) : 0;
+  return { remaining, limit: config.orderLimit, percent: config.discountPercent };
 }
 
-export function checkoutPrice(subtotal: number, previousOrders: number, policy: DeliveryPolicy, address?: DeliveryAddress, now = new Date()): CheckoutPrice {
-  const discount = introductoryOffer(previousOrders).remaining > 0 ? Math.round(subtotal * INTRO_DISCOUNT_PERCENT / 100) : 0;
+export function checkoutPrice(
+  subtotal: number,
+  previousOrders: number,
+  policy: DeliveryPolicy,
+  address?: DeliveryAddress,
+  now = new Date(),
+  intro: IntroOfferSettings = defaultIntroOffer,
+): CheckoutPrice {
+  const offer = introductoryOffer(previousOrders, intro);
+  const discount = offer.remaining > 0 ? Math.round(subtotal * offer.percent / 100) : 0;
+  const introDeliveryFree = offer.remaining > 0
+    && subtotal >= moneyCents(intro.freeDeliveryMin);
   const free = subtotal === 0 || !address || subtotal > moneyCents(FREE_DELIVERY_THRESHOLD)
+    || introDeliveryFree
     || (address.kind === 'apartment' && address.complex !== 'other' && campaignIsActive(policy.campaignStart, now));
   const delivery = free ? 0 : policy.mode === 'fixed'
     ? moneyCents(policy.amount)

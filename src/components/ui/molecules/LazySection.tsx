@@ -1,7 +1,7 @@
 'use client';
 
 import { useIntersectionObserver } from '@/hooks/useIntersectionObserver';
-import type { CSSProperties, ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 /**
  * LazySection — aşağıda qalan ağır bölmələri viewport-a yaxınlaşana qədər mount etmir.
@@ -23,14 +23,44 @@ export function LazySection({ children, minHeight = 340, className, rootMargin =
 }) {
   const { ref, isVisible } = useIntersectionObserver({ rootMargin, threshold: 0 });
 
+  /* Təhlükəsizlik: IntersectionObserver mobil kənar hallarda
+     (dayandırılmış tab-dan qayıtma, sürətli/momentum scroll, Compose
+     üçün level-5 container) entry göndərməyə bilər və bölmə boş
+     placeholder kimi ilişib qalır. Scroll olanda elementin mövqeyini
+     birbaşa yoxlayıb viewport+margin daxilindədirsə mount edirik —
+     IO-nun qaçırdığı halı əllə tuturuq. */
+  const [fallbackVisible, setFallbackVisible] = useState(false);
+  const nodeRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (isVisible || fallbackVisible) return;
+    const margin = Math.max(0, parseFloat(rootMargin) || 0);
+    const check = () => {
+      const el = nodeRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.top < window.innerHeight + margin && rect.bottom > -margin) {
+        setFallbackVisible(true);
+      }
+    };
+    window.addEventListener('scroll', check, { passive: true });
+    window.addEventListener('resize', check, { passive: true });
+    check();
+    return () => {
+      window.removeEventListener('scroll', check);
+      window.removeEventListener('resize', check);
+    };
+  }, [isVisible, fallbackVisible, rootMargin]);
+
+  const mounted = isVisible || fallbackVisible;
+
   return (
     <div
-      ref={ref}
+      ref={node => { nodeRef.current = node; ref(node); }}
       className={className}
-      style={isVisible ? undefined : ({ minHeight, contentVisibility: 'auto' } as CSSProperties)}
-      aria-hidden={isVisible ? undefined : true}
+      style={mounted ? undefined : ({ minHeight, contentVisibility: 'auto' } as CSSProperties)}
+      aria-hidden={mounted ? undefined : true}
     >
-      {isVisible ? children : null}
+      {mounted ? children : null}
     </div>
   );
 }

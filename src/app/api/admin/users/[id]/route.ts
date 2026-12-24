@@ -43,6 +43,7 @@ export async function GET(
       columns: { passwordHash: false, tokenVersion: false },
       extras: {
         orderCount: sql<number>`(select count(*)::int from orders o where o.user_id = "users"."id")`.as('order_count'),
+        deliveredOrderCount: sql<number>`(select count(*)::int from orders o where o.user_id = "users"."id" and o.status = 'DELIVERED')`.as('delivered_order_count'),
         notificationCount: sql<number>`(select count(*)::int from notifications n where n.user_id = "users"."id")`.as('notification_count'),
       },
 
@@ -64,7 +65,7 @@ export async function GET(
       user: {
         ...user,
         _count: { orders: user.orderCount, notifications: user.notificationCount },
-        introductoryOffer: introductoryOffer(user.orderCount),
+        introductoryOffer: introductoryOffer(user.deliveredOrderCount ?? 0),
         recentOrders,
       },
     }, { headers: { 'Cache-Control': 'private, no-store' } })

@@ -4,7 +4,7 @@ import { PalettePresetPicker } from '@/components/admin/PalettePresetPicker';
 import { storefrontPalettePresets } from '@/lib/storefront/palette-presets';
 import { storefrontFontOptions } from '@/lib/storefront/appearance';
 import { defaultStorefrontPalette } from '@/lib/storefront/palette';
-import { defaultDeliveryPolicy } from '@/lib/commerce/delivery';
+import { defaultDeliveryPolicy, defaultIntroOffer, type IntroOfferSettings } from '@/lib/commerce/delivery';
 import { adminRequest, adminFetch } from "@/lib/fetch-admin";
 import { StorefrontAppearancePreview } from '@/components/admin/StorefrontAppearancePreview';
 import { PendingChangesGuard } from "@/components/common/PendingChangesGuard";
@@ -447,7 +447,56 @@ function DeliverySettings({ policy, onChange }: {
         </label>
       </div>
       <p className="text-sm text-slate-600">Tarix seçildikdə MİDA və Kristal ünvanlarına Bakı vaxtı ilə bir təqvim ayı pulsuz çatdırılır. Tarix boş olduqda kampaniya deaktivdir.</p>
-      <p className="text-sm text-slate-600">Məhsul cəmi 50 ₼-dən çox olan sifarişlərə çatdırılma pulsuzdur. Hesab üzrə ilk 3 sifarişə 10% endirim tətbiq edilir.</p>
+      <p className="text-sm text-slate-600">Məhsul cəmi 50 ₼-dən çox olan sifarişlərə çatdırılma pulsuzdur. İlk-müştəri kampaniyası aşağıdakı bölmədən idarə olunur.</p>
+    </fieldset>
+  );
+}
+
+function IntroOfferSettings({ offer, onChange }: {
+  offer: IntroOfferSettings;
+  onChange: (offer: IntroOfferSettings) => void;
+}) {
+  const fieldClass = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2";
+  return (
+    <fieldset className="space-y-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
+      <legend className="px-2 font-semibold">İlk-müştəri kampaniyası</legend>
+      <div className="grid gap-4 md:grid-cols-3">
+        <label className="flex items-center gap-3 text-sm md:col-span-3">
+          <input
+            type="checkbox"
+            className="h-4 w-4 accent-emerald-700"
+            checked={offer.enabled}
+            onChange={event => onChange({ ...offer, enabled: event.target.checked })}
+          />
+          <span>Kampaniya aktivdir</span>
+        </label>
+        <label className="space-y-1 text-sm">
+          <span>Endirimli sifariş sayı</span>
+          <input className={fieldClass} type="number" min={1} max={20}
+            value={offer.orderLimit}
+            onChange={event => onChange({ ...offer, orderLimit: Math.max(1, Math.min(20, Math.round(Number(event.target.value) || 1))) })} />
+          <small className="text-[11px] text-slate-400">Neçə çatdırılmış sifarişə endirim+pulsuz çatdırılma verilsin</small>
+        </label>
+        <label className="space-y-1 text-sm">
+          <span>Endirim faizi (%)</span>
+          <input className={fieldClass} type="number" min={0} max={90} step={1}
+            value={offer.discountPercent}
+            onChange={event => onChange({ ...offer, discountPercent: Math.max(0, Math.min(90, Number(event.target.value) || 0)) })} />
+        </label>
+        <label className="space-y-1 text-sm">
+          <span>Pulsuz çatdırılma minimumu (₼)</span>
+          <input className={fieldClass} type="number" min={0} max={10000} step={0.5}
+            value={offer.freeDeliveryMin}
+            onChange={event => onChange({ ...offer, freeDeliveryMin: Math.max(0, Number(event.target.value) || 0) })} />
+          <small className="text-[11px] text-slate-400">0 = minimum yoxdur; səbət məbləği buna ≥ olmalıdır</small>
+        </label>
+      </div>
+      <ul className="list-disc space-y-1 pl-5 text-xs leading-5 text-slate-600">
+        <li>Yalnız <strong>giriş etmiş müştərilər</strong> üçün keçərlidir — qonaq sifarişlərə şamil olunmur.</li>
+        <li>“Sifariş” sayı yalnız <strong>DELIVERED (çatdırılmış)</strong> statuslu sifarişləri sayır.</li>
+        <li>Pulsuz çatdırılma yalnız səbət məbləği minimum həddi keçdikdə aktivləşir.</li>
+        <li>Endirim səbətin məhsul cəminə (subtotal) tətbiq olunur; çatdırılma ayrıca hesablanır.</li>
+      </ul>
     </fieldset>
   );
 }
@@ -620,12 +669,26 @@ const StoreFinanceSettings: SettingTab["component"] = ({
       policy={localStorefrontConfig.deliveryPolicy ?? defaultDeliveryPolicy}
       onChange={(deliveryPolicy) => setLocalStorefrontConfig(config => ({ ...config, deliveryPolicy }))}
     />
+    <IntroOfferSettings
+      offer={localStorefrontConfig.introOffer ?? defaultIntroOffer}
+      onChange={(introOffer) => setLocalStorefrontConfig(config => ({ ...config, introOffer }))}
+    />
     <Input
       label="Mağazadan təhvil üçün iş saatları"
       value={localStorefrontConfig.working_hours ?? ''}
-      onChange={(working_hours) => setLocalStorefrontConfig(config => ({ ...config, working_hours }))}
+      onChange={(working_hours) => setLocalStorefrontConfig(config => {
+        const next = { ...config, working_hours };
+        // "HH:MM-HH:MM" formatındadırsa storefront/footer saatlarını da sinxronlaşdır
+        const openMatch = /^\s*([01]\d|2[0-3]):([0-5]\d)\s*-\s*([01]\d|2[0-3]):([0-5]\d)\s*$/.exec(working_hours);
+        if (openMatch) {
+          const o = `${openMatch[1]}:${openMatch[2]}`;
+          const c = `${openMatch[3]}:${openMatch[4]}`;
+          if (o < c) next.businessHours = { ...(config.businessHours ?? {}), open: o, close: c };
+        }
+        return next;
+      })}
       placeholder="09:00-18:00"
-      helper="Hər gün üçün saat aralığı. Məsələn, 09:00-18:00."
+      helper="Hər gün üçün saat aralığı. Məsələn, 09:00-18:00. Footer və mağaza saatları ilə sinxronlaşır."
       icon={<Clock className="h-4 w-4" />}
     />
 
@@ -2573,6 +2636,19 @@ const StorefrontFeaturesSettings: SettingTab["component"] = ({
     nest("socialSharing", { platforms: next });
   };
 
+  /* businessHours.open/close dəyişəndə working_hours-i ("HH:MM-HH:MM")
+     sinxronlaşdırır — təhvil slotları və header eyni mənbəni oxuyur. */
+  const setBusinessHour = (key: 'open' | 'close', value: string) => {
+    const open = key === 'open' ? value : cfg.businessHours?.open;
+    const close = key === 'close' ? value : cfg.businessHours?.close;
+    const timeOk = (v?: string): v is string => !!v && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+    setCfg(s => ({
+      ...s,
+      businessHours: { ...(s.businessHours ?? {}), open, close },
+      working_hours: timeOk(open) && timeOk(close) && open < close ? `${open}-${close}` : s.working_hours,
+    }));
+  };
+
   const fieldGrid = "grid grid-cols-1 gap-4 md:grid-cols-2";
   const card = "rounded-2xl border border-slate-100 bg-white/90 p-4 shadow-sm";
   const cardTitle = "flex items-center gap-2 text-sm font-bold text-slate-800 mb-4";
@@ -2650,7 +2726,7 @@ const StorefrontFeaturesSettings: SettingTab["component"] = ({
               { value: "newest", label: "Ən yenilər" },
               { value: "price-asc", label: "Qiymət: ucuz → baha" },
               { value: "price-desc", label: "Qiymət: baha → ucuz" },
-              { value: "popular", label: "Populyar (reyting)" },
+              { value: "popular", label: "Ən çox satılan" },
               { value: "name-asc", label: "Ad: A → Z" },
             ]} />
           <Select label="Grid sütunları" name="gridColumns" value={cfg.gridColumns || "4"}
@@ -2758,12 +2834,13 @@ const StorefrontFeaturesSettings: SettingTab["component"] = ({
         <div className="space-y-4">
           <div className={fieldGrid}>
             <Input label="İş saatı açılışı" value={cfg.businessHours?.open || ""} placeholder="09:00"
-              onChange={(v) => nest("businessHours", { open: v })} />
+              onChange={(v) => setBusinessHour('open', v)} />
             <Input label="İş saatı bağlanması" value={cfg.businessHours?.close || ""} placeholder="21:00"
-              onChange={(v) => nest("businessHours", { close: v })} />
+              onChange={(v) => setBusinessHour('close', v)} />
           </div>
           <Input label="İş saatı etiketi" value={cfg.businessHours?.label || ""} placeholder="Hər gün"
             onChange={(v) => nest("businessHours", { label: v })} />
+          <p className="text-[11px] text-slate-400 -mt-2">Açılış/bağlanma saatları mağaza saatları (təhvil slotları, header) ilə sinxronlaşır.</p>
           <div className={fieldGrid}>
             <Input label="Ünvan" value={cfg.contactAddress || ""} placeholder="Bakı, Azərbaycan"
               onChange={(v) => set({ contactAddress: v })} />
@@ -3197,7 +3274,25 @@ export default function AdminSettingsPage() {
     setSaveError("");
     setSaveSuccess(false);
     try {
-      const changes = settingChanges(defaultStorefrontConfig, localStorefrontConfig);
+      /* İş saatları vahid mənbəyə salınır: businessHours.open/close etibarlıdırsa
+         working_hours ondan törəyir ("HH:MM-HH:MM") — əks halda tərs istiqamət. */
+      const syncedConfig: typeof localStorefrontConfig = { ...localStorefrontConfig };
+      {
+        const bh = syncedConfig.businessHours;
+        const timeOk = (v?: string) => !!v && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+        if (timeOk(bh?.open) && timeOk(bh?.close) && bh!.open! < bh!.close!) {
+          syncedConfig.working_hours = `${bh!.open}-${bh!.close}`;
+        } else {
+          const m = /^\s*([01]\d|2[0-3]):([0-5]\d)\s*-\s*([01]\d|2[0-3]):([0-5]\d)\s*$/.exec(syncedConfig.working_hours ?? '');
+          if (m) {
+            const open = `${m[1]}:${m[2]}`;
+            const close = `${m[3]}:${m[4]}`;
+            if (open < close) syncedConfig.businessHours = { ...(bh ?? {}), open, close };
+          }
+        }
+      }
+      setLocalStorefrontConfig(syncedConfig);
+      const changes = settingChanges(defaultStorefrontConfig, syncedConfig);
       if (changes.length && !canEditStore) throw new Error("Mağaza ayarlarını yalnız admin dəyişə bilər");
       if (changes.length) {
         const check = settingsPatchSchema.safeParse(Object.fromEntries(changes.map(change => [change.key, change.after ?? null])));
@@ -3211,7 +3306,7 @@ export default function AdminSettingsPage() {
           throw new Error(errorData.error || `Ayarlar saxlanmadı (${response.status})`);
         }
       }
-      updateStorefrontConfig(localStorefrontConfig);
+      updateStorefrontConfig(syncedConfig);
       setAdminUIState(localUIState);
     } catch (error) {
       console.error("Failed to save settings:", error); // Client-side error, acceptable

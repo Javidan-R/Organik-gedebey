@@ -22,7 +22,9 @@ export default function StorefrontImage({ src, alt, fallback = defaultPhoto, onE
   const useFallback = !valid || failed === src;
   const photo = useFallback ? fallback : valid;
   const remote = typeof photo === 'string' && photo.startsWith('https:') ? new URL(photo) : null;
-  return <Image {...props} src={photo} alt={useFallback ? '' : alt}
+  /* decoding="async" + default lazy: bütün storefront şəkilləri
+     mənbə yüklənməsini bloklamır; caller-lar prop ilə üstələyə bilər. */
+  return <Image decoding="async" {...props} src={photo} alt={useFallback ? '' : alt}
     unoptimized={props.unoptimized || Boolean(remote && !optimizedHosts.has(remote.hostname))}
     onError={event => { if (!useFallback) setFailed(src); onError?.(event); }} />;
 }

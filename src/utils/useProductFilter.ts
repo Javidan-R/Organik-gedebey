@@ -12,7 +12,7 @@ export interface FilterState {
   minPrice: string;
   maxPrice: string;
   minRating: string;
-  sortKey: 'newest' | 'price_asc' | 'price_desc' | 'rating';
+  sortKey: 'newest' | 'price_asc' | 'price_desc' | 'rating' | 'popular';
 }
 
 interface ProductMetrics {
@@ -22,6 +22,7 @@ interface ProductMetrics {
   stock: number;
   discountActive: boolean;
   createdAt: number;
+  soldCount: number;
 }
 
 /**
@@ -46,6 +47,7 @@ function getMetrics(products: Product[]): Map<string, ProductMetrics> {
         stock: productTotalStock(p),
         discountActive: isDiscountActive(p),
         createdAt: new Date(p.createdAt).getTime() || 0,
+        soldCount: p.soldCount ?? 0,
       });
     }
     metricsCache.set(products, map);
@@ -130,6 +132,9 @@ export function useProductFilters(products: Product[], filters: FilterState): Pr
         break;
       case 'rating':
         sorted.sort((a, b) => metric(b).rating - metric(a).rating || metric(b).createdAt - metric(a).createdAt);
+        break;
+      case 'popular':
+        sorted.sort((a, b) => metric(b).soldCount - metric(a).soldCount || metric(b).rating - metric(a).rating || metric(b).createdAt - metric(a).createdAt);
         break;
       default:
         break;

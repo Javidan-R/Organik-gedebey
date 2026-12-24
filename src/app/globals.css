@@ -75,6 +75,21 @@
     font-family: var(--heading-font);
   }
 
+  /* Storefront tipografiyası — admin-in seçdiyi --sf-display/--sf-body
+     todaThroughout saytda vahid tətbiq olunur; heading-lər 800 əvəzinə
+     700 çəkilir (editorial serif-də daha incə, peşəkar görünüş). */
+  .storefront-palette :is(h1, h2, h3, h4, h5, h6) {
+    font-family: var(--sf-display);
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+
+  .storefront-palette {
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
   ::selection {
     background-color: var(--color-organic-200);
     color: var(--color-organic-950);
@@ -258,4 +273,203 @@
 @keyframes yaylaq-basket-float {
   0%,100% { transform:translateY(0); opacity:.08; }
   50% { transform:translateY(-36px) rotate(12deg); opacity:.28; }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   Unique UI touches — scrollbar, selection, focus, micro-interactions
+   ═══════════════════════════════════════════════════════════════ */
+
+.storefront-palette {
+  /* çəngəlvari scrollbar — nazik, palıd-tonlu */
+  scrollbar-width: thin;
+  scrollbar-color: #8fae97 transparent;
+}
+.storefront-palette ::-webkit-scrollbar { width: 9px; height: 9px; }
+.storefront-palette ::-webkit-scrollbar-track { background: transparent; }
+.storefront-palette ::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #2e5c42, #8fae97);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.storefront-palette ::-webkit-scrollbar-thumb:hover { background: #2e5c42; background-clip: padding-box; }
+.storefront-palette ::-webkit-scrollbar-corner { background: transparent; }
+
+/* seçim rəngi — bal-krem */
+.storefront-palette ::selection {
+  background: #e7d9a4;
+  color: #1d3a29;
+}
+
+/* fokus halqası — qızıl, storefront daxilində */
+.storefront-palette :focus-visible {
+  outline: 2px solid #b98637;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ── Micro-interaction utilities ─────────────────────────────── */
+@media (prefers-reduced-motion: no-preference) {
+  .ui-lift {
+    transition: transform .28s cubic-bezier(.22,1,.36,1), box-shadow .28s ease;
+  }
+  .ui-lift:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 14px 34px rgba(20, 45, 32, .14);
+  }
+  .ui-press {
+    transition: transform .16s ease;
+  }
+  .ui-press:active { transform: scale(.965); }
+  /* şəkil zoom — kart daxili şəkillər üçün */
+  .ui-zoom { overflow: hidden; }
+  .ui-zoom img {
+    transition: transform .6s cubic-bezier(.22,1,.36,1);
+  }
+  .ui-zoom:hover img { transform: scale(1.06); }
+  /* skeleton shimmer */
+  .ui-shimmer {
+    position: relative;
+    overflow: hidden;
+    background: #ece4d0;
+  }
+  .ui-shimmer::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,.65), transparent);
+    animation: ui-shimmer 1.6s infinite;
+  }
+  @keyframes ui-shimmer { to { transform: translateX(100%); } }
+}
+
+/* ── Mobil: toxunuş feedback + skeleton ──────────────────────── */
+@media (hover: none) and (pointer: coarse) {
+  .storefront-palette a, .storefront-palette button {
+    -webkit-tap-highlight-color: transparent;
+  }
+  .storefront-palette .rpc-card:active,
+  .storefront-palette .home-product-reveal:active {
+    transform: scale(.985);
+    transition: transform .12s ease;
+  }
+}
+
+/* səhifə keçidlərində incə giriş (artıq var — mobil üçün də aktiv) */
+@media (prefers-reduced-motion: no-preference) {
+  .storefront-palette .home-product-reveal {
+    will-change: opacity, transform;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   SECTION BLOCK — editorial başlıq sistemi (yeni quruluş)
+   Kicker + serif başlıq + hairline + mətn-link CTA
+   ═══════════════════════════════════════════════════════════════ */
+.sb-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem 1.5rem;
+  flex-wrap: wrap;
+}
+.sb-titles { min-width: 0; }
+.sb-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: .55rem;
+  margin: 0 0 .55rem;
+  font-size: .66rem;
+  font-weight: 800;
+  letter-spacing: .22em;
+  text-transform: uppercase;
+  color: var(--sf-primary, #2e5c42);
+}
+.sb-kicker-line {
+  width: 26px;
+  height: 1px;
+  background: linear-gradient(90deg, #c8a86a, transparent);
+}
+.sb-title {
+  font-family: var(--sf-display, Georgia, serif);
+  font-size: clamp(1.55rem, 3vw, 2.15rem);
+  font-weight: 700;
+  letter-spacing: -.02em;
+  line-height: 1.12;
+  margin: 0;
+}
+.sb-sub {
+  margin: .5rem 0 0;
+  font-size: .86rem;
+  line-height: 1.65;
+  color: var(--sf-muted, #5d6b58);
+  max-width: 34rem;
+}
+.sb-actions {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex: none;
+}
+.sb-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid var(--sf-line, #ddd3b8);
+  background: transparent;
+  color: var(--sf-muted, #5d6b58);
+  cursor: pointer;
+  transition: color .2s ease, border-color .2s ease, transform .2s ease, background .2s ease;
+}
+.sb-icon:hover {
+  color: var(--sf-primary, #2e5c42);
+  border-color: var(--sf-primary, #2e5c42);
+  background: rgba(46, 92, 66, .06);
+  transform: translateY(-1px);
+}
+.sb-icon:active { transform: scale(.92); }
+.sb-more {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 38px;
+  padding: 0 .4rem;
+  font-size: .8rem;
+  font-weight: 750;
+  color: var(--sf-primary, #2e5c42);
+  text-decoration: none;
+  border-bottom: 1.5px solid transparent;
+  transition: border-color .25s ease, gap .25s ease;
+}
+.sb-more svg { transition: transform .25s ease; }
+.sb-more:hover { border-color: var(--sf-primary, #2e5c42); gap: .65rem; }
+.sb-rule {
+  height: 1px;
+  margin: 1rem 0 1.4rem;
+  background: linear-gradient(90deg, var(--sf-line, #ddd3b8) 0%, rgba(200,168,106,.55) 30%, rgba(200,168,106,.55) 70%, var(--sf-line, #ddd3b8) 100%);
+}
+.sb-body { min-width: 0; }
+@media (max-width: 640px) {
+  .sb-head { align-items: flex-start; }
+  .sb-actions { width: 100%; justify-content: flex-end; }
+  .sb-rule { margin: .85rem 0 1.1rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sb-icon, .sb-more, .sb-more svg { transition: none; }
+}
+
+/* ── editorial ritm: bölmələr arasında hairline + giriş animasiyası ── */
+.home-page-content .ui-section-stack + .ui-section-stack {
+  border-top: 1px solid #e7dcc0;
+  padding-top: 2rem;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sb { animation: sb-rise .55s cubic-bezier(.22,1,.36,1) both; }
+  @keyframes sb-rise {
+    from { opacity: 0; transform: translateY(18px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
 }

@@ -27,6 +27,8 @@ import {
   Heart,
   Trash2,
   MoreVertical,
+  Copy,
+  Check,
 } from 'lucide-react';
 
 import {
@@ -111,10 +113,11 @@ interface MobileMenuProps {
   onEdit: () => void;
   onArchive: () => void;
   onDelete: () => void;
+  onDuplicate?: () => void;
 }
 
 const MobileActionMenu = memo<MobileMenuProps>(({
-  isOpen, onClose, isArchived, hasSlug, slug, onEdit, onArchive, onDelete,
+  isOpen, onClose, isArchived, hasSlug, slug, onEdit, onArchive, onDelete, onDuplicate,
 }) => (
   <AnimatePresence>
     {isOpen && (
@@ -159,6 +162,14 @@ const MobileActionMenu = memo<MobileMenuProps>(({
             {isArchived ? <RotateCcw className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
             {isArchived ? 'Arxivdən çıxar' : 'Arxivə sal'}
           </button>
+          {onDuplicate && (
+            <button
+              onClick={() => { onDuplicate(); onClose(); }}
+              className="flex w-full items-center gap-3 px-4 py-3 text-sm text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 transition-colors"
+            >
+              <Copy className="h-4 w-4" /> Kopyasını yarat
+            </button>
+          )}
           <div className="h-px bg-slate-100 mx-3" />
           <button
             onClick={() => { onDelete(); onClose(); }}
@@ -173,6 +184,24 @@ const MobileActionMenu = memo<MobileMenuProps>(({
 ));
 MobileActionMenu.displayName = 'MobileActionMenu';
 
+// ─── SELECTION CHECKBOX (toplu əməliyyatlar) ─────────────────────
+const SelectCheckbox = ({ checked, onToggle, label }: { checked: boolean; onToggle: () => void; label: string }) => (
+  <button
+    type="button"
+    role="checkbox"
+    aria-checked={checked}
+    aria-label={label}
+    onClick={(e) => { e.preventDefault(); e.stopPropagation(); onToggle(); }}
+    className={`absolute top-2 right-2 z-30 flex h-6 w-6 items-center justify-center rounded-md border-2 shadow-sm transition-all ${
+      checked
+        ? 'border-emerald-600 bg-emerald-600 text-white scale-105'
+        : 'border-white/90 bg-black/30 text-transparent backdrop-blur-sm hover:bg-black/50'
+    }`}
+  >
+    <Check className="h-4 w-4" strokeWidth={3} />
+  </button>
+);
+
 // ─── MAIN COMPONENT ──────────────────────────────────────────────
 const EnhancedProductCardBase = ({
   p,
@@ -181,6 +210,9 @@ const EnhancedProductCardBase = ({
   archiveProduct,
   unarchiveProduct,
   deleteProduct,
+  onDuplicate,
+  selected = false,
+  onToggleSelect,
   viewMode = 'grid',
   index = 0,
 }: ProductCardProps) => {
@@ -394,6 +426,9 @@ const EnhancedProductCardBase = ({
                   sizes="80px" className="object-cover"
                 />
                 {renderBadges()}
+                {onToggleSelect && (
+                  <SelectCheckbox checked={selected} onToggle={() => onToggleSelect(p)} label={`${p.name ?? 'Məhsul'} — seç`} />
+                )}
               </div>
 
               {/* Info */}
@@ -419,6 +454,7 @@ const EnhancedProductCardBase = ({
                       onEdit={() => setEditingProduct(p)}
                       onArchive={() => isArchived ? unarchiveProduct(p.id) : archiveProduct(p.id)}
                       onDelete={requestDelete}
+                      onDuplicate={onDuplicate ? () => onDuplicate(p) : undefined}
                     />
                   </div>
                 </div>
@@ -461,6 +497,9 @@ const EnhancedProductCardBase = ({
                 sizes="144px" className="object-cover transition-transform duration-300 group-hover:scale-105"
               />
               {renderBadges()}
+              {onToggleSelect && (
+                <SelectCheckbox checked={selected} onToggle={() => onToggleSelect(p)} label={`${p.name ?? 'Məhsul'} — seç`} />
+              )}
             </div>
 
             {/* Middle info */}
@@ -530,6 +569,15 @@ const EnhancedProductCardBase = ({
               >
                 {isArchived ? <RotateCcw className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
               </button>
+              {onDuplicate && (
+                <button
+                  onClick={() => onDuplicate(p)}
+                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-600 hover:bg-emerald-600 hover:text-white transition shadow-sm"
+                  title="Kopyasını yarat"
+                >
+                  <Copy className="h-4 w-4" />
+                </button>
+              )}
               {/* ── DELETE BUTTON ── */}
               <motion.button
                 whileHover={{ scale: 1.08 }}
@@ -601,9 +649,13 @@ const EnhancedProductCardBase = ({
                 onEdit={() => setEditingProduct(p)}
                 onArchive={() => isArchived ? unarchiveProduct(p.id) : archiveProduct(p.id)}
                 onDelete={requestDelete}
+                onDuplicate={onDuplicate ? () => onDuplicate(p) : undefined}
               />
             </div>
           </div>
+          {onToggleSelect && (
+            <SelectCheckbox checked={selected} onToggle={() => onToggleSelect(p)} label={`${p.name ?? 'Məhsul'} — seç`} />
+          )}
         </div>
 
         {/* Body */}
@@ -680,6 +732,17 @@ const EnhancedProductCardBase = ({
             >
               {isArchived ? <RotateCcw className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
             </button>
+
+            {/* Duplicate */}
+            {onDuplicate && (
+              <button
+                onClick={() => onDuplicate(p)}
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-600 hover:bg-emerald-600 hover:text-white transition shadow-sm"
+                title="Kopyasını yarat"
+              >
+                <Copy className="h-3.5 w-3.5" />
+              </button>
+            )}
 
             {/* ── DELETE ── */}
             <motion.button

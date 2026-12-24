@@ -7,6 +7,8 @@ import { useOperations } from '@/hooks/useOperations';
 import { bakuToday, OPEN_STAGES, operationRange, operationsMoney as money, orderAge, shiftDate, type OperationsReport } from '@/lib/operations/contracts';
 import { ORDER_LABELS } from '@/lib/commerce/rules';
 import { ChecklistRow, exportOperations, Metric, OperationsNav, OperationsRange, ProgressLine, ReportStatus } from './OperationsShared';
+import { WhatsAppShareButton } from '@/components/admin/WhatsAppShareButton';
+import { operationsWhatsappText } from '@/lib/whatsapp-share';
 import './operations.css';
 
 function DailyChart({ data }: { data: OperationsReport['daily'] }) {
@@ -44,7 +46,12 @@ export default function OperationsWorkspace({ mode = 'dashboard', children }: { 
   const data = query.data;
   const scoped = (extra: Record<string, string> = {}) => `/admin/orders?${new URLSearchParams({ ...range, ...extra })}`;
   const exportReport = () => { if (data) exportOperations(range.from, range.to, [['Dövr', 'Göstərici', 'Dəyər'], ...Object.entries(data.summary).map(([key,value]) => [`${range.from} — ${range.to}`, key, value]), [], ['Tarix', 'Təhvil gəliri', 'Təhvil sayı'], ...data.daily.map(row => [row.date, row.revenue, row.orders])]); };
-  return <div className="ops-workspace admin-page-enter"><OperationsNav {...range}/><header className="ops-hero"><div><span className="ops-kicker">YAYLAQ / {mode === 'dashboard' ? 'ƏMƏLİYYAT MƏRKƏZİ' : 'BİZNES STATİSTİKASI'}</span><h1>{mode === 'dashboard' ? <>İşin gedişi,<br/><em>bir baxışda.</em></> : <>Rəqəmlərlə görün.<br/><em>Daha dəqiq idarə edin.</em></>}</h1><p>Sifarişdən təhvilə — satışın, komandanın iş növbəsinin və pulun gedişini izləyin.</p></div><div className="ops-hero-aside"><span className="ops-date-stamp">{new Date(`${range.to}T12:00:00+04:00`).toLocaleDateString('az-AZ', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Baku' })}<small>BAKI VAXTI · UTC+4</small></span><ReportStatus fetching={query.isFetching} error={query.isError} measuredAt={data?.measuredAt}/><label className="ops-live-check"><input type="checkbox" checked={live} onChange={event => setLive(event.target.checked)}/>60 saniyədə avtomatik yenilə</label></div></header>
+  return <div className="ops-workspace admin-page-enter"><OperationsNav {...range}/><header className="ops-hero"><div><span className="ops-kicker">YAYLAQ / {mode === 'dashboard' ? 'ƏMƏLİYYAT MƏRKƏZİ' : 'BİZNES STATİSTİKASI'}</span><h1>{mode === 'dashboard' ? <>İşin gedişi,<br/><em>bir baxışda.</em></> : <>Rəqəmlərlə görün.<br/><em>Daha dəqiq idarə edin.</em></>}</h1><p>Sifarişdən təhvilə — satışın, komandanın iş növbəsinin və pulun gedişini izləyin.</p></div><div className="ops-hero-aside"><span className="ops-date-stamp">{new Date(`${range.to}T12:00:00+04:00`).toLocaleDateString('az-AZ', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Baku' })}<small>BAKI VAXTI · UTC+4</small></span><ReportStatus fetching={query.isFetching} error={query.isError} measuredAt={data?.measuredAt}/>{data && <WhatsAppShareButton size="sm" label="Xülasəni paylaş" text={operationsWhatsappText({
+        from: range.from, to: range.to,
+        revenue: data.summary.revenue, orders: data.summary.orders, customers: data.summary.customers,
+        profit: data.summary.profit, costOfGoods: data.summary.costOfGoods, expenses: data.summary.expenses,
+        avgTicket: data.summary.avgTicket, completion: data.summary.completion,
+      })} />}<label className="ops-live-check"><input type="checkbox" checked={live} onChange={event => setLive(event.target.checked)}/>60 saniyədə avtomatik yenilə</label></div></header>
     <OperationsRange {...range} onChange={changeRange} busy={query.isFetching} onRefresh={() => void query.refetch()} onExport={data ? exportReport : undefined}/>
     {displayedRangeError && <p role="alert" className="ops-alert">{displayedRangeError}</p>}
     {query.isError && <div role="alert" className="ops-alert">{query.error instanceof Error ? query.error.message : 'Hesabat yüklənmədi.'} {data && 'Aşağıda əvvəlki ölçmə göstərilir.'}<button type="button" onClick={() => void query.refetch()}>Yenidən cəhd et</button></div>}

@@ -7,7 +7,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Plus, Search, AlertTriangle, Archive, PackageSearch,
   Filter, LayoutGrid, Rows3, SlidersHorizontal,
-  X, Percent, Layers, Star, BadgeDollarSign,
+  X, Percent, Layers, Star, BadgeDollarSign, Download,
 } from 'lucide-react';
 
 import toast from 'react-hot-toast';
@@ -27,13 +27,19 @@ import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { ProductStatistic } from '@/components/admin/products/ProductStatistic';
 import { ID, Product, ProductCardViewMode } from '@/types/products';
 import { FilterState, useProductFilters } from '@/utils/useProductFilter';
+import { productTotalStock, productDisplayPrice } from '@/lib/calc';
+import { adminFetch } from '@/lib/fetch-admin';
 
-type ProductEditor = { mode: 'create' } | { mode: 'edit'; product: Product };
+type ProductEditor =
+  | { mode: 'create'; duplicateOf?: Product | null }
+  | { mode: 'edit'; product: Product };
 
 export default function AdminProducts() {
   const [viewMode, setViewMode]         = useState<ProductCardViewMode>('grid');
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [editor, setEditor] = useState<ProductEditor | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const [filters, setFilters] = useState<FilterState>({
     searchTerm: '', categoryId: '', showArchived: false,
@@ -73,6 +79,44 @@ export default function AdminProducts() {
     }));
   }, []);
 
+  // ── Toplu seçim ──────────────────────────────────────────────
+  const toggleSelect = useCallback((p: Product) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(p.id)) next.delete(p.id); else next.add(p.id);
+      return next;
+    });
+  }, []);
+
+  const selectAllFiltered = useCallback(() => {
+    setSelectedIds(new Set(filteredProducts.map(p => p.id)));
+  }, [filteredProducts]);
+
+  const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
+
+  // Yalnız cari filtr nəticəsində görünən seçimlər sayılır/tətbiq olunur
+  const visibleSelectedIds = useMemo(() => {
+    const visible = new Set(filteredProducts.map(p => p.id));
+    return new Set([...selectedIds].filter(id => visible.has(id)));
+  }, [selectedIds, filteredProducts]);
+
+  const bulkArchive = useCallback(async () => {
+    const ids = [...visibleSelectedIds];
+    if (ids.length === 0 || bulkBusy) return;
+    if (!window.confirm(`${ids.length} məhsul arxivləşdirilsin? Bu əməliyyatı geri qaytarmaq olar (arxivdən çıxarma ilə).`)) return;
+    setBulkBusy(true);
+    let ok = 0;
+    let failed = 0;
+    for (const id of ids) {
+      try { await archiveProduct(id); ok++; }
+      catch { failed++; }
+    }
+    setBulkBusy(false);
+    setSelectedIds(new Set());
+    if (failed === 0) toast.success(`${ok} məhsul arxivləşdirildi`);
+    else toast.error(`${ok} məhsul arxivləşdirildi, ${failed} xəta verdi`);
+  }, [visibleSelectedIds, bulkBusy, archiveProduct]);
+
   // ── Actions ───────────────────────────────────────────────────
   // NOTE: Delete confirmation is now handled INSIDE ProductCard.
   // The page just passes the raw deleteProduct function.
@@ -87,6 +131,68 @@ export default function AdminProducts() {
   const handleDeleteProduct = useCallback((id: ID) => deleteProduct(id), [deleteProduct]);
 
   const handleCreateNew = useCallback(() => setEditor({ mode: 'create' }), []);
+
+  // ── Məhsul kopyalama — tam məlumatla yeni məhsul redaktoru açır ──
+  const [duplicating, setDuplicating] = useState(false);
+  const handleDuplicate = useCallback(async (p: Product) => {
+    if (duplicating) return;
+    setDuplicating(true);
+    try {
+      const data = await adminFetch<{ product: Product }>(`/api/admin/products/${p.id}`);
+      const full = data.product;
+      if (!full) throw new Error('Məhsul məlumatı alınmadı');
+      const now = new Date().toISOString();
+      const copy: Product = {
+        ...full,
+        id: crypto.randomUUID(),
+        name: `${full.name} (kopya)`.slice(0, 200),
+        slug: '',
+        soldCount: 0,
+        isFeatured: false,
+        archived: false,
+        createdAt: now,
+        updatedAt: now,
+        reviews: [],
+        variants: (full.variants ?? []).map(v => ({ ...v, id: '', stock: 0 })),
+        images: full.images ?? [],
+      };
+      setEditor({ mode: 'create', duplicateOf: copy });
+      toast.success('Məhsul surəti redaktorda açıldı — stok sıfırlandı');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Məhsul kopyalanmadı');
+    } finally {
+      setDuplicating(false);
+    }
+  }, [duplicating]);
+
+  // ── CSV Export — filtrlanmış məhsulları endir ─────────────────
+  const handleExportCsv = useCallback(() => {
+    const esc = (v: unknown) => {
+      const s = v == null ? '' : String(v);
+      return /[",;\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const header = ['Ad', 'Slug', 'Kateqoriya', 'Qiymət (AZN)', 'Stok', 'Vəziyyət', 'Endirimli', 'Seçilmiş', 'Yaradılma'];
+    const rows = filteredProducts.map(p => [
+      p.name,
+      p.slug ?? '',
+      categoryMap[p.categoryId as ID] ?? '',
+      productDisplayPrice(p).toFixed(2),
+      productTotalStock(p),
+      p.archived ? 'Arxiv' : 'Aktiv',
+      p.discountType && p.discountValue ? 'Bəli' : 'Xeyr',
+      p.isFeatured ? 'Bəli' : 'Xeyr',
+      p.createdAt ? new Date(p.createdAt).toISOString().slice(0, 10) : '',
+    ]);
+    const csv = '﻿' + [header, ...rows].map(r => r.map(esc).join(';')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `mehsullar-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success(`${rows.length} məhsul CSV olaraq yükləndi`);
+  }, [filteredProducts, categoryMap]);
   const handleEdit = useCallback((product: Product | null) => {
     setEditor(product ? { mode: 'edit', product } : null);
   }, []);
@@ -117,6 +223,12 @@ export default function AdminProducts() {
               <span className="font-bold">{activeProductCount}</span> · Arxiv:{' '}
               <span className="font-bold">{archivedProductCount}</span>
             </div>
+            <Button type="button" variant="ghost" onClick={handleExportCsv}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3"
+              title="Filtrlənmiş məhsulları CSV endir"
+            >
+              <Download className="h-4 w-4" /> <span className="hidden md:inline">CSV</span>
+            </Button>
             <Button type="button" variant="primary" onClick={handleCreateNew} className="px-3 sm:px-4">
               <Plus className="h-4 w-4" /> <span className="hidden sm:inline">Yeni məhsul</span><span className="sm:hidden">Yeni</span>
             </Button>
@@ -319,6 +431,7 @@ export default function AdminProducts() {
                         onChange={e => handleFilterChange('sortKey', e.target.value as FilterState['sortKey'])}
                       >
                         <option value="newest">Ən yenilər</option>
+                        <option value="popular">Ən çox satılan</option>
                         <option value="price_asc">Qiymət: artan</option>
                         <option value="price_desc">Qiymət: azalan</option>
                         <option value="rating">Reytinq</option>
@@ -353,6 +466,46 @@ export default function AdminProducts() {
           </Button>
         </div>
 
+        {/* ── Toplu əməliyyat paneli ──────────────────────────── */}
+        {visibleSelectedIds.size > 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="sticky top-[64px] z-20 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-emerald-800/60 bg-emerald-950 px-4 py-2.5 text-white shadow-xl"
+          >
+            <span className="flex items-center gap-2 text-sm font-bold">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500 text-[11px] font-black">
+                {visibleSelectedIds.size}
+              </span>
+              məhsul seçildi
+            </span>
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={selectAllFiltered}
+                className="rounded-xl bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-emerald-100 hover:bg-white/20 transition"
+              >
+                Hamısını seç ({filteredProducts.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => void bulkArchive()}
+                disabled={bulkBusy}
+                className="rounded-xl bg-amber-500 px-3 py-1.5 text-[11px] font-bold text-amber-950 hover:bg-amber-400 transition disabled:opacity-50"
+              >
+                {bulkBusy ? 'Gözləyin…' : 'Arxivə sal'}
+              </button>
+              <button
+                type="button"
+                onClick={clearSelection}
+                className="rounded-xl bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-emerald-100 hover:bg-white/20 transition"
+              >
+                Seçimi təmizlə
+              </button>
+            </div>
+          </motion.div>
+        )}
+
         {/* ── PRODUCT GRID / LIST ───────────────────────────────── */}
         <section className="min-h-80">
           {showSkeleton ? (
@@ -384,6 +537,9 @@ export default function AdminProducts() {
                           archiveProduct={handleArchiveProduct}
                           unarchiveProduct={handleUnarchiveProduct}
                           deleteProduct={handleDeleteProduct}
+                          onDuplicate={handleDuplicate}
+                          selected={visibleSelectedIds.has(p.id)}
+                          onToggleSelect={toggleSelect}
                           viewMode={viewMode}
                         />
                       ))}
@@ -427,8 +583,8 @@ export default function AdminProducts() {
         <AnimatePresence>
           {editor && (
             <ProductEditModal
-              key={editor.mode === 'edit' ? editor.product.id : 'create'}
-              initial={editor.mode === 'edit' ? editor.product : null}
+              key={editor.mode === 'edit' ? editor.product.id : editor.duplicateOf ? `dup-${editor.duplicateOf.id}` : 'create'}
+              initial={editor.mode === 'edit' ? editor.product : editor.duplicateOf ?? null}
               mode={editor.mode}
               open
               onClose={() => setEditor(null)}

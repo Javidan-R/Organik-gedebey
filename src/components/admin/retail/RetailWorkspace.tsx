@@ -11,6 +11,9 @@ import { EntryEditor, type Send } from './EntryEditor';
 import { Alerts, Budget, Metrics, Statistics, StockTable, Summary } from './Reports';
 import { entryCategory, exportLedger } from './export';
 import { formatMoney, formatPercent, formatQuantity, type Entry, type Ledger } from './types';
+import { WhatsAppShareButton } from '@/components/admin/WhatsAppShareButton';
+import { retailSummaryWhatsappText } from '@/lib/whatsapp-share';
+import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 
 const endpoint = '/api/admin/retail';
 const tabMeta: Record<Tab, { label: string; icon: typeof Wallet }> = {
@@ -122,6 +125,7 @@ export default function RetailWorkspace() {
     queryFn: ({ signal }) => adminFetch<Ledger>(endpoint + '?' + params, { signal }),
   });
   const data = query.data;
+  const pull = usePullToRefresh(async () => { await query.refetch(); });
   const send: Send = async command => {
     const key = JSON.stringify(command);
     const requestId = pendingRequests.current.get(key) ?? crypto.randomUUID();
@@ -166,6 +170,7 @@ export default function RetailWorkspace() {
   const locked = Boolean(data?.lockedThrough && to <= data.lockedThrough);
   const s = data?.summary;
   return <div className="retail-workspace">
+    {pull.element}
     <header className="retail-hero">
       <div className="retail-hero-copy">
         <p><BookOpen size={17} aria-hidden="true" /> Organik Yaylaq · pərakəndə uçot</p>
@@ -177,6 +182,12 @@ export default function RetailWorkspace() {
         </div>}
       </div>
       <div className="retail-exports">
+        {s && <WhatsAppShareButton size="sm" label="Xülasə paylaş" text={retailSummaryWhatsappText({
+          from, to,
+          revenue: Number(s.revenue) / 100, net: Number(s.net) / 100, margin: s.margin,
+          expenses: Number(s.expenses) / 100, damage: Number(s.damage) / 100,
+          entriesCount: data.entries.length,
+        })} />}
         <button disabled={!data || exporting} onClick={() => download('csv')}><Download size={16} /> CSV</button>
         <button disabled={!data || exporting} onClick={() => download('xlsx')}><Download size={16} /> Excel</button>
       </div>

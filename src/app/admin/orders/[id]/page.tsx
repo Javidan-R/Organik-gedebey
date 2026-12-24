@@ -11,6 +11,8 @@ import { analyticsMoney } from '@/lib/analytics/contracts';
 import { invalidateCommerce } from '@/lib/commerce/query-invalidation';
 import { adminFetch, HttpError } from '@/lib/fetch-admin';
 import { allowedOrderTransitions, fulfillmentSummary, orderActionLabel, orderHasPayment, isPickupOrder, orderDate, orderStatusLabel, paymentLabels, pickupWindowEnded, type OrderOverview } from '@/lib/commerce/order-view';
+import { WhatsAppShareButton } from '@/components/admin/WhatsAppShareButton';
+import { orderShareLink } from '@/lib/whatsapp-share';
 
 type OrderDetail = OrderOverview & {
   userId: string | null;
@@ -66,9 +68,23 @@ export default function AdminOrderDetailPage() {
         <header className="rounded-[1.75rem] bg-gradient-to-br from-[#294c39] to-[#142d21] p-5 text-white sm:p-7">
           <p className="text-sm text-emerald-200">{orderDate(order.createdAt, true)} · Bakı vaxtı</p>
           <h1 className="mt-1 text-2xl font-bold">{order.orderNumber}</h1>
-          <div className="mt-3 flex flex-wrap gap-2 text-xs font-semibold">
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-semibold">
             <span className="rounded-full bg-[#f1dfa9] px-3 py-1.5 text-[#233b2e]">{order.pickupStatus === 'EXPIRED' ? 'Təhvil müddəti bitib' : orderStatusLabel(order.status, pickup)}</span>
             <span className="rounded-full border border-white/30 px-3 py-1.5">{paymentLabels[order.paymentStatus] ?? order.paymentStatus}</span>
+            {order && (
+              <WhatsAppShareButton size="sm" label="Müştəriyə paylaş" className="!bg-white/15 !text-white !border-white/30 !shadow-none"
+                href={orderShareLink({
+                  orderNumber: order.orderNumber,
+                  customerName: order.customerName,
+                  customerPhone: order.customerPhone,
+                  statusLabel: orderStatusLabel(order.status, pickup),
+                  paymentLabel: paymentLabels[order.paymentStatus] ?? order.paymentStatus,
+                  total: order.total,
+                  items: order.items.map(i => ({ productName: i.productName, variantName: i.variantName, qty: i.qty, lineTotal: Number(i.subtotal) })),
+                  deliveryAddress: order.deliveryAddressText,
+                  note: order.customerNotes ?? undefined,
+                }, order.customerPhone?.replace(/\D/g, '').startsWith('0') ? `994${order.customerPhone.replace(/\D/g, '').slice(1)}` : order.customerPhone?.replace(/\D/g, ''))} />
+            )}
           </div>
         </header>
         {!order.orderNumber.startsWith('POS-') && <OrderProgress dates={order} status={order.status} pickup={pickup} expired={order.pickupStatus === 'EXPIRED'} />}

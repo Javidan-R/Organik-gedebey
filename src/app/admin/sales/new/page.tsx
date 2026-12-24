@@ -80,9 +80,10 @@ export default function NewSalePage() {
 
   return (
     <div className="space-y-5">
-      <header className="rounded-2xl bg-emerald-950 p-5 text-white">
+      <header className="admin-movement-hero rounded-2xl bg-emerald-950 p-4 text-white sm:p-6">
         <p className="text-sm font-semibold text-emerald-200">Mağaza kassası</p>
-        <h1 className="mt-1 text-2xl font-bold">Satış qeydiyyatı</h1>
+        <h1 className="mt-1 text-xl font-bold sm:text-2xl">Satış qeydiyyatı</h1>
+        <p className="mt-1 hidden text-xs text-emerald-200/80 sm:block">Məhsul seçin, ödəniş üsulunu təyin edin və satışı saniyələr içində qeydə alın.</p>
       </header>
       {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-900">{error}</p>}
       {receipt && <section className="space-y-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-4" aria-label="Satış qəbzi">
@@ -90,43 +91,45 @@ export default function NewSalePage() {
         <ul>{receipt.items.map((item, index) => <li key={index} className="text-sm">{item.qty} × {item.productName} · {item.variantName} · {analyticsMoney(item.lineTotal)}</li>)}</ul>
         <p className="text-sm">Cəmi <strong>{analyticsMoney(receipt.total)}</strong> · Alınan {analyticsMoney(receipt.paid)} · Qalıq {analyticsMoney(receipt.change)}</p>
       </section>}
-      <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
-        <section className="space-y-3 rounded-ui border border-ui-line bg-ui-surface p-4">
+      <div className="admin-sale-layout">
+        <section className="space-y-3 rounded-ui border border-ui-line bg-ui-surface p-3 sm:p-4">
           <label className="flex items-center gap-2 rounded-ui-sm bg-ui-tint px-3"><Search size={17} /><span className="sr-only">Məhsul axtar</span><input className="w-full py-3 text-sm outline-none" placeholder="Məhsul axtar" value={search} onChange={event => setSearch(event.target.value)} /></label>
           {catalog.isFetching && !products.length && <p role="status" className="text-sm">Kataloq yüklənir…</p>}
           {catalog.isError && <button type="button" className="text-sm underline" onClick={() => void catalog.refetch()}>Kataloqu yenidən yüklə</button>}
-          {availableProducts.map(product => <div key={product.id} className="border-b border-slate-100 pb-3">
+          {availableProducts.map(product => <div key={product.id} className="admin-sale-product">
             <h2 className="mb-2 text-sm font-bold">{product.name}</h2>
             <div className="flex flex-wrap gap-2">
               {product.variants?.map(variant => {
                 const offer = productOffer(product, variant.id);
-                return <button type="button" key={variant.id} disabled={!offer.available || pending} onClick={() => change({ productId: product.id, variantId: variant.id, qty: 1 }, 1, offer.stock)}
-                  className="rounded-lg border border-ui-line px-2.5 py-1.5 text-xs hover:bg-emerald-50 disabled:opacity-50">{variant.name} · {analyticsMoney(offer.price)}</button>;
+                const inCart = lines.some(l => l.variantId === variant.id);
+                return <button type="button" key={variant.id} disabled={!offer.available || pending} data-on={inCart || undefined}
+                  onClick={() => change({ productId: product.id, variantId: variant.id, qty: 1 }, 1, offer.stock)}
+                  className="admin-sale-variant">{variant.name} · {analyticsMoney(offer.price)}</button>;
               })}
             </div>
           </div>)}
         </section>
-        <section className="h-fit space-y-3 rounded-ui border border-ui-line bg-ui-surface p-4">
+        <section className="admin-sale-cart h-fit space-y-3 rounded-ui border border-ui-line bg-ui-surface p-4">
           <h2 className="font-bold">Cari satış</h2>
           {!lines.length && <p className="text-sm text-slate-600">Məhsul seçin.</p>}
           {lines.map(line => <div key={line.variantId} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2 text-sm">
-            <div><strong>{line.label}</strong><p className="text-xs text-slate-600">{line.variant} · {analyticsMoney(line.price)} · stok {line.stock}</p></div>
+            <div className="min-w-0"><strong>{line.label}</strong><p className="text-xs text-slate-600">{line.variant} · {analyticsMoney(line.price)} · stok {line.stock}</p></div>
             <div className="flex items-center gap-2">
-              <button type="button" aria-label="Miqdarı azalt" disabled={pending} onClick={() => change(line, -1, line.stock)}><Minus size={15} /></button>
-              <span>{line.qty}</span>
-              <button type="button" aria-label="Miqdarı artır" disabled={pending || line.qty >= line.stock} onClick={() => change(line, 1, line.stock)}><Plus size={15} /></button>
-              <button type="button" aria-label="Məhsulu çıxar" disabled={pending} onClick={() => change(line, -line.qty, line.stock)}><Trash2 size={15} /></button>
+              <button type="button" aria-label="Miqdarı azalt" disabled={pending} onClick={() => change(line, -1, line.stock)} className="admin-sale-qty-btn"><Minus size={15} /></button>
+              <span className="min-w-6 text-center font-bold">{line.qty}</span>
+              <button type="button" aria-label="Miqdarı artır" disabled={pending || line.qty >= line.stock} onClick={() => change(line, 1, line.stock)} className="admin-sale-qty-btn"><Plus size={15} /></button>
+              <button type="button" aria-label="Məhsulu çıxar" disabled={pending} onClick={() => change(line, -line.qty, line.stock)} className="admin-sale-qty-btn !border-red-200 !text-red-500"><Trash2 size={15} /></button>
             </div>
           </div>)}
           <p className="flex justify-between font-bold"><span>Cəmi</span><span>{analyticsMoney(subtotal)}</span></p>
           <form className="space-y-2" onSubmit={event => { event.preventDefault(); void submit(); }}>
-            <label className="block text-sm">Ödəniş üsulu <select disabled={pending} value={method} onChange={event => { setMethod(event.target.value as Method); setCash(''); setCard(''); }} className="ml-2 rounded-lg border p-2">
+            <label className="block text-sm">Ödəniş üsulu <select disabled={pending} value={method} onChange={event => { setMethod(event.target.value as Method); setCash(''); setCard(''); }} className="mt-1 w-full rounded-lg border p-2.5 sm:ml-2 sm:mt-0 sm:w-auto">
               <option value="cash">Nağd</option><option value="card">Kart</option><option value="mixed">Nağd və kart</option>
             </select></label>
             {method !== 'card' && <label className="flex items-center gap-2 text-sm"><Banknote size={16} /> Nağd <input type="number" min="0" step="0.01" value={cash} disabled={pending} onChange={event => setCash(event.target.value)} placeholder={method === 'cash' ? subtotal.toFixed(2) : '0.00'} className="w-28 rounded-lg border p-2" /></label>}
             {method !== 'cash' && <label className="flex items-center gap-2 text-sm"><CreditCard size={16} /> Kart <input type="number" min="0" step="0.01" value={card} disabled={pending} onChange={event => setCard(event.target.value)} placeholder={method === 'card' ? subtotal.toFixed(2) : '0.00'} className="w-28 rounded-lg border p-2" /></label>}
             {soldOut && <p className="text-sm text-red-800">Məhsul miqdarı stokdan çoxdur.</p>}
-            <button type="submit" disabled={!lines.length || soldOut || pending} className="w-full rounded-xl bg-emerald-800 px-4 py-3 font-semibold text-white disabled:opacity-50">{pending ? 'Qeydə alınır…' : 'Satışı qeydə al'}</button>
+            <button type="submit" disabled={!lines.length || soldOut || pending} className="admin-sale-submit w-full px-4 py-3.5 font-semibold text-white disabled:opacity-50">{pending ? 'Qeydə alınır…' : 'Satışı qeydə al'}</button>
           </form>
         </section>
       </div>
