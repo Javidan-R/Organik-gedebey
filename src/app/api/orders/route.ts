@@ -22,7 +22,7 @@ import {
 import { count, eq, and, desc, isNull, isNotNull, notLike, notInArray, gte, lt, lte, sql, like, inArray, or, ilike, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { assertStock, lineTotal, CUSTOM_SIZES, customExtrasPrice, ORDER_TRANSITIONS } from '@/lib/commerce/rules';
-import { checkoutPrice, checkoutPriceSchema, defaultDeliveryPolicy, deliveryAddressSchema, deliveryPolicySchema, formatDeliveryAddress, type DeliveryAddress } from '@/lib/commerce/delivery';
+import { checkoutPrice, checkoutPriceSchema, defaultDeliveryPolicy, defaultIntroOffer, deliveryAddressSchema, deliveryPolicySchema, formatDeliveryAddress, introductoryOffer, introOfferSchema, type CheckoutPrice, type DeliveryAddress } from '@/lib/commerce/delivery';
 import { groupBy } from '@/lib/utils/groupBy';
 import { loadVariantResolver } from '@/lib/utils/variant-utils';
 import { fromDisplayStatus } from '@/lib/utils/order-utils';
@@ -620,11 +620,27 @@ async function resolveCheckoutItems(items: z.infer<typeof checkoutItems>, databa
 }
 
 async function priceOrder(database: Pick<DB, 'select'>, userId: string, subtotal: number, address?: DeliveryAddress) {
-  const [[history], [policy]] = await Promise.all([
-    database.select({ value: count() }).from(orders).where(eq(orders.userId, userId)),
+  const [[history], [policy], [introRow]] = await Promise.all([
+    /* "İlk N sifariş" yalnız DELIVERED (çatdırılmış) sifarişləri sayır —
+       ləğv edilən və yarımçıq sifarişlər imtiyazı bağlamır. */
+    database.select({ value: count() }).from(orders).where(and(eq(orders.userId, userId), eq(orders.status, 'DELIVERED'))),
     database.select({ value: settings.value }).from(settings).where(eq(settings.key, 'deliveryPolicy')),
+    database.select({ value: settings.value }).from(settings).where(eq(settings.key, 'introOffer')),
   ]);
-  return checkoutPrice(subtotal, history?.value ?? 0, deliveryPolicySchema.parse(policy ? policy.value : defaultDeliveryPolicy), address);
+  /* Kampaniya admin paneldən tam konfiqurasiya olunur; minimum
+     çatdırılma məbləği introOffer.freeDeliveryMin-ə tabedir. */
+  const intro = introOfferSchema.safeParse(introRow?.value);
+  const introConfig = intro.success ? intro.data : defaultIntroOffer;
+  const deliveredCount = history?.value ?? 0;
+  const price = checkoutPrice(
+    subtotal,
+    deliveredCount,
+    deliveryPolicySchema.parse(policy ? policy.value : defaultDeliveryPolicy),
+    address,
+    new Date(),
+    introConfig,
+  );
+  return { price, introConfig, deliveredCount };
 }
 
 export async function POST(request: NextRequest) {
@@ -641,8 +657,13 @@ export async function POST(request: NextRequest) {
       const items = checkoutItems.parse(body?.items);
       const resolved = await resolveCheckoutItems(items);
       const subtotal = resolved.reduce((sum, item) => sum + lineTotal(item.price, item.qty), 0);
-      const price = await priceOrder(db, authenticatedUserId, subtotal);
-      return NextResponse.json({ subtotal: price.subtotal, discount: price.discount }, { headers: { 'Cache-Control': 'private, no-store' } });
+      const { price, introConfig, deliveredCount } = await priceOrder(db, authenticatedUserId, subtotal);
+      const offer = introductoryOffer(deliveredCount, introConfig);
+      return NextResponse.json({
+        subtotal: price.subtotal,
+        discount: price.discount,
+        introOffer: { remaining: offer.remaining, limit: offer.limit, percent: offer.percent, freeDeliveryMin: introConfig.freeDeliveryMin },
+      }, { headers: { 'Cache-Control': 'private, no-store' } });
     }
     const quoteOnly = quote === '1';
 
@@ -711,7 +732,7 @@ export async function POST(request: NextRequest) {
     // ─── Hesablamalar ────────────────────────────────────────────────
     const subtotalCents = resolvedItems.reduce((sum, item) => sum + lineTotal(item.price, item.qty), 0);
     if (quoteOnly) {
-      const price = await priceOrder(db, authenticatedUserId, subtotalCents, deliveryAddress);
+      const { price } = await priceOrder(db, authenticatedUserId, subtotalCents, deliveryAddress);
       return NextResponse.json({ price }, { headers: { 'Cache-Control': 'private, no-store' } });
     }
 
@@ -727,7 +748,7 @@ export async function POST(request: NextRequest) {
     // ═══════════════════════════════════════════════════════════════════
     let reused = false;
     let checkoutItemsSnapshot: ResolvedOrderItem[] = [];
-    let updatedPrice: Awaited<ReturnType<typeof priceOrder>> | undefined;
+    let updatedPrice: CheckoutPrice | undefined;
     const result = await db.transaction(async (tx) => {
       if (validatedData.id) {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${validatedData.id}))`);
@@ -744,7 +765,7 @@ export async function POST(request: NextRequest) {
       await tx.execute(sql`select pg_advisory_xact_lock(1, hashtext(${authenticatedUserId}))`);
       const resolvedItems = await resolveCheckoutItems(validatedData.items, tx);
       const subtotalCents = resolvedItems.reduce((sum, item) => sum + lineTotal(item.price, item.qty), 0);
-      const price = await priceOrder(tx, authenticatedUserId, subtotalCents, deliveryAddress);
+      const { price } = await priceOrder(tx, authenticatedUserId, subtotalCents, deliveryAddress);
       checkoutItemsSnapshot = resolvedItems;
       const expected = validatedData.expectedPrice;
       if (expected && (price.subtotal !== expected.subtotal || price.discount !== expected.discount ||

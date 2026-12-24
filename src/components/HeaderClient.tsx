@@ -31,7 +31,6 @@ import {
   Grid2X2,
   Phone,
   MessageCircle,
-  Sparkles,
   Store,
   MapPin,
   Clock,
@@ -46,7 +45,7 @@ import {
 import { useApp } from '@/lib/store';
 import { useBasketStore } from '@/stores/basketStore';
 import { useBelowBreakpoint } from '@/hooks/useIsMobile';
-import dynamic from 'next/dynamic';
+import { openCommandPalette } from '@/lib/command-palette';
 import { MAIN_NAV_ITEMS } from '@/const/navigation';
 import { storefrontContacts } from '@/lib/storefront-contact';
 import { pickupOpeningHours } from '@/lib/commerce/pickup';
@@ -54,7 +53,7 @@ import './storefront-header.css';
 import { MobileStoreMenu } from './MobileStoreMenu';
 import type { Category } from '@/lib/types';
 
-const SearchOverlay = dynamic(() => import('@/components/ui/molecules/SearchOverlay').then(module => module.SearchOverlay));
+// Axtarış indi qlobal CommandPalette-lə işləyir (⌘K) — `yaylaq:open-cmdk` event-i onu açır
 
 // ──────────────────────────────────────────────────────────────────
 // Sub-komponentlər (təkmilləşdirilmiş)
@@ -65,67 +64,6 @@ const HEADER_NAV_ICONS: Record<string, typeof Home> = {
   account: User, user: User, search: Search, heart: Heart, wishlist: Heart,
   package: Package, tag: Tag, sale: Tag, menu: MenuIcon,
 };
-
-/** Promo Banner – autoplay, pause on hover, accessibility */
-type HeaderPromotion = { text?: string; color?: string; link?: string };
-
-const promotionColors: Record<string, string> = {
-  'from-emerald-600 to-teal-600': 'emerald',
-  'from-orange-500 to-red-500': 'harvest',
-};
-
-function PromotionContent({ banner }: { banner: HeaderPromotion }) {
-  const text = banner.text;
-  const href = banner.link?.trim();
-  return href && /^\/(?![/\\])/.test(href) && !/[\u0000-\u001f\\]/.test(href)
-    ? <Link href={href} className="truncate underline underline-offset-2">{text}</Link>
-    : <span className="truncate">{text}</span>;
-}
-
-const PromoBanner = ({
-  banners,
-  activeIndex,
-}: {
-  banners?: HeaderPromotion[];
-  activeIndex?: number;
-}) => {
-  if (!banners?.length || activeIndex == null) return null;
-
-  const banner = banners[activeIndex % banners.length];
-  return (
-    <div className="relative overflow-hidden">
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={activeIndex}
-          initial={{ y: -40, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          exit={{ y: 40, opacity: 0 }}
-          transition={{ duration: 0.5, ease: 'easeInOut' }}
-          className="yaylaq-header-promo"
-          data-promotion-palette={promotionColors[banner.color ?? '']}
-        >
-          <div className="container-page flex items-center justify-center py-1.5 text-[11px] font-semibold tracking-wide">
-            <Sparkles className="w-3.5 h-3.5 mr-2 animate-pulse" />
-            <PromotionContent banner={banner} />
-          </div>
-        </motion.div>
-      </AnimatePresence>
-    </div>
-  );
-};
-
-const MobilePromotions = ({ banners }: { banners: HeaderPromotion[] }) => (
-  <div className="lg:hidden">
-    {banners.slice(0, 2).map((banner, index) => (
-      <div key={`${banner.text}-${index}`} className="yaylaq-header-promo" data-promotion-palette={promotionColors[banner.color ?? '']}>
-        <div className="flex items-center justify-center px-4 py-1 text-center text-[11px] font-semibold leading-tight">
-          <Sparkles className="mr-1.5 size-3 shrink-0" aria-hidden="true" />
-          <PromotionContent banner={banner} />
-        </div>
-      </div>
-    ))}
-  </div>
-);
 
 /** Kateqoriya Dropdown – təkmilləşdirilmiş, scrollable, responsive */
 const CategoryDropdown = ({
@@ -169,10 +107,10 @@ const CategoryDropdown = ({
     <div className="relative" ref={dropdownRef}>
       <button
         onClick={onToggle}
-        className={`relative px-4 py-2 text-[13px] font-semibold transition-all duration-200 rounded-xl flex items-center gap-1.5 group focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:ring-offset-2 ${
+        className={`relative px-4 py-2 text-[13px] font-semibold transition-all duration-200 rounded-xl flex items-center gap-1.5 group focus:outline-none focus:ring-2 focus:ring-[#e7d9a4] focus:ring-offset-2 focus:ring-offset-[#0d2719] ${
           isOpen
-            ? 'text-white bg-gradient-to-r from-emerald-600 to-green-600 shadow-lg'
-            : 'text-gray-600 hover:text-emerald-700 hover:bg-emerald-50/50'
+            ? 'text-[#22392a] bg-gradient-to-r from-[#e7d9a4] to-[#d4b96a] shadow-lg'
+            : 'text-[#e9dfc6] hover:text-[#f3e5bd] hover:bg-white/10'
         }`}
         aria-expanded={isOpen}
         aria-controls="header-category-panel"
@@ -287,11 +225,10 @@ function HeaderBrand({ brand, compact = false }: {
 interface HeaderClientProps {
   categories: Category[];
   brand: { name: string; logo: string };
-  initialPromoBanners: HeaderPromotion[];
   navItems?: { label: string; href: string; icon?: string }[];
 }
 
-export function HeaderClient({ categories, brand, initialPromoBanners, navItems: customNavItems }: HeaderClientProps) {
+export function HeaderClient({ categories, brand, navItems: customNavItems }: HeaderClientProps) {
   const pathname = usePathname();
   const isMobile = useBelowBreakpoint(1024);
   const reduceMotion = useReducedMotion();
@@ -327,23 +264,9 @@ export function HeaderClient({ categories, brand, initialPromoBanners, navItems:
 
   // UI state
   const [scrolled, setScrolled] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
-  const [activePromoIndex, setActivePromoIndex] = useState(0);
   const scrollRef = useRef<HTMLElement>(null);
-
-  // Promo banner rotasiyası (pause on hover ilə)
-  const [isPromoPaused, setIsPromoPaused] = useState(false);
-
-  useEffect(() => {
-    if (isMobile || reduceMotion || isPromoPaused || initialPromoBanners.length <= 1) return;
-    const interval = setInterval(
-      () => setActivePromoIndex((prev) => (prev + 1) % initialPromoBanners.length),
-      5000
-    );
-    return () => clearInterval(interval);
-  }, [initialPromoBanners.length, isPromoPaused, isMobile, reduceMotion]);
 
   // Scroll effekti
   useEffect(() => {
@@ -376,56 +299,48 @@ export function HeaderClient({ categories, brand, initialPromoBanners, navItems:
           initial={false}
           className="yaylaq-header sticky top-0 z-50" data-scrolled={scrolled}
         >
-          {/* Promo banner – pause on hover */}
-          <div
-            onMouseEnter={() => setIsPromoPaused(true)}
-            onMouseLeave={() => setIsPromoPaused(false)}
-            onFocus={() => setIsPromoPaused(true)}
-            onBlur={() => setIsPromoPaused(false)}
-          >
-            <PromoBanner banners={initialPromoBanners} activeIndex={activePromoIndex} />
-          </div>
-
-          <div
-            className={`border-b backdrop-blur-xl transition-all duration-300 ${
-              scrolled
-                ? 'bg-white/95 shadow-lg shadow-emerald-500/5'
-                : 'bg-white/80'
-            }`}
-          >
-            {/* Top bar (yalnız desktop) */}
+          <div className="yaylaq-header-bar border-b transition-colors duration-300">
+            {/* Top bar (yalnız desktop) — meşə zolağı + qızıl aksent */}
             <div className="yaylaq-header-top hidden lg:flex items-center justify-between text-[11px] px-6 py-1.5">
-              <div className="flex items-center gap-4 text-gray-600">
+              <div className="flex items-center gap-4 text-emerald-100/75">
                 <div className="flex items-center gap-1.5">
-                  <Store className="w-3 h-3 text-emerald-600" />
-                  <Link href="/about-us">Azərbaycanın kənd nemətləri</Link>
+                  <Store className="w-3 h-3 text-amber-300/90" />
+                  <Link href="/about-us" className="hover:text-amber-200 transition-colors">Azərbaycanın kənd nemətləri</Link>
                 </div>
+                <span className="yaylaq-top-divider" aria-hidden="true" />
                 <div className="flex items-center gap-1.5">
-                  <MapPin className="w-3 h-3 text-emerald-600" />
-                  <Link href="/delivery">Çatdırılma və təhvil</Link>
+                  <MapPin className="w-3 h-3 text-amber-300/90" />
+                  <Link href="/delivery" className="hover:text-amber-200 transition-colors">Çatdırılma və təhvil</Link>
                 </div>
-                {pickupHours && <div className="flex items-center gap-1.5">
-                  <Clock className="w-3 h-3 text-emerald-600" />
-                  <span>Mağaza · {pickupHours.startTime}–{pickupHours.endTime}</span>
-                </div>}
+                {pickupHours && <>
+                  <span className="yaylaq-top-divider" aria-hidden="true" />
+                  <div className="flex items-center gap-1.5">
+                    <Clock className="w-3 h-3 text-amber-300/90" />
+                    <span className="flex items-center gap-1.5">
+                      Mağaza · {pickupHours.startTime}–{pickupHours.endTime}
+                      <span className="yaylaq-open-dot" aria-hidden="true" />
+                    </span>
+                  </div>
+                </>}
               </div>
-              <div className="flex items-center gap-4 text-gray-600">
+              <div className="flex items-center gap-4 text-emerald-100/75">
                 <div className="flex items-center gap-1.5">
-                  <Phone className="w-3 h-3 text-emerald-600" />
-                  <a href={`tel:${phone}`} className="font-semibold hover:text-emerald-700">
+                  <Phone className="w-3 h-3 text-amber-300/90" />
+                  <a href={`tel:${phone}`} className="font-semibold text-amber-100/95 hover:text-amber-200 transition-colors">
                     {phone}
                   </a>
                 </div>
+                <span className="yaylaq-top-divider" aria-hidden="true" />
                 <div className="flex items-center gap-1.5">
-                  <MessageCircle className="w-3 h-3 text-emerald-600" />
-                  <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="hover:text-emerald-700">
+                  <MessageCircle className="w-3 h-3 text-amber-300/90" />
+                  <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="hover:text-amber-200 transition-colors">
                     WhatsApp
                   </a>
                 </div>
-                <div className="h-4 w-px bg-gray-200" />
+                <span className="yaylaq-top-divider" aria-hidden="true" />
                 <Link
                   href="/products?sale=1"
-                  className="flex items-center gap-1 text-red-600 font-semibold hover:text-red-700"
+                  className="yaylaq-sale-chip"
                 >
                   <BadgePercent className="w-3 h-3" /> Endirimlər
                 </Link>
@@ -456,7 +371,7 @@ export function HeaderClient({ categories, brand, initialPromoBanners, navItems:
                         key={item.key}
                         href={item.href ?? '/'}
                         aria-current={isActive ? 'page' : undefined}
-                        className="relative px-4 py-2 text-[13px] font-semibold transition-all duration-200 rounded-xl flex items-center gap-1.5 group focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:ring-offset-2"
+                        className="relative px-4 py-2 text-[13px] font-semibold transition-all duration-200 rounded-xl flex items-center gap-1.5 group focus:outline-none focus:ring-2 focus:ring-[#e7d9a4]/70 focus:ring-offset-2 focus:ring-offset-[#0d2719]"
                       >
                         <span className="relative z-10 flex items-center gap-1.5">
                           {item.icon && (
@@ -487,7 +402,7 @@ export function HeaderClient({ categories, brand, initialPromoBanners, navItems:
                         )}
                         {!isActive && (
                           <motion.div
-                            className="absolute bottom-0 left-1/2 -translate-x-1/2 w-0 h-0.5 bg-emerald-500 rounded-full group-hover:w-8 transition-all duration-300"
+                            className="absolute bottom-0 left-1/2 -translate-x-1/2 w-0 h-0.5 bg-[#e7d9a4] rounded-full group-hover:w-8 transition-all duration-300"
                             transition={{ type: 'spring', stiffness: 300 }}
                           />
                         )}
@@ -509,24 +424,24 @@ export function HeaderClient({ categories, brand, initialPromoBanners, navItems:
                   <motion.button
                     whileHover={{ scale: 1.05 }}
                     whileTap={{ scale: 0.95 }}
-                    onClick={() => setSearchOpen(true)}
-                    className="relative p-2.5 rounded-xl bg-gray-50 hover:bg-gray-100 transition-all"
+                    onClick={openCommandPalette}
+                    className="relative p-2.5 rounded-xl bg-white/10 border border-white/10 hover:bg-white/15 transition-all"
                     aria-label="Axtarış"
                   >
-                    <Search className="w-5 h-5 text-gray-600 hover:text-emerald-600 transition-colors" />
+                    <Search className="w-5 h-5 text-[#e9dfc6] transition-colors" />
                   </motion.button>
                   <Link href="/cart" aria-label={`Səbət, ${cartCount} məhsul`} className="relative">
                     <motion.div
                       whileHover={{ scale: 1.05 }}
                       whileTap={{ scale: 0.95 }}
-                      className="relative p-2.5 rounded-xl bg-store-tint hover:shadow-md transition-all"
+                      className="relative p-2.5 rounded-xl bg-white/10 border border-white/10 hover:bg-white/15 hover:shadow-md transition-all"
                     >
-                      <ShoppingCart className="w-5 h-5 text-store-ink" />
+                      <ShoppingCart className="w-5 h-5 text-[#f0dfae]" />
                       {cartCount > 0 && (
                         <motion.span
                           initial={{ scale: 0 }}
                           animate={{ scale: 1 }}
-                          className="absolute -top-1.5 -right-1.5 bg-red-500 text-white text-[10px] font-black min-w-[20px] h-5 px-1 rounded-full flex items-center justify-center border-2 border-white shadow-lg"
+                          className="absolute -top-1.5 -right-1.5 bg-[#e7d9a4] text-[#22392a] text-[10px] font-black min-w-[20px] h-5 px-1 rounded-full flex items-center justify-center border-2 border-[#122f22] shadow-lg"
                         >
                           {cartCount > 99 ? '99+' : cartCount}
                         </motion.span>
@@ -537,9 +452,9 @@ export function HeaderClient({ categories, brand, initialPromoBanners, navItems:
                     <motion.div
                       whileHover={{ scale: 1.05 }}
                       whileTap={{ scale: 0.95 }}
-                      className="p-2.5 rounded-xl bg-gray-50 hover:bg-gray-100 transition-all"
+                      className="p-2.5 rounded-xl bg-white/10 border border-white/10 hover:bg-white/15 transition-all"
                     >
-                      <User className="w-5 h-5 text-gray-600 hover:text-emerald-600" />
+                      <User className="w-5 h-5 text-[#e9dfc6]" />
                     </motion.div>
                   </Link>
                 </div>
@@ -555,8 +470,6 @@ export function HeaderClient({ categories, brand, initialPromoBanners, navItems:
     <MotionConfig reducedMotion="user">
       {desktop}
       <div className="storefront-header-phone">
-      <MobilePromotions banners={initialPromoBanners} />
-
       <motion.header
         initial={false}
         className="yaylaq-header yaylaq-header-mobile sticky top-0 z-50" data-scrolled={scrolled}
@@ -569,14 +482,14 @@ export function HeaderClient({ categories, brand, initialPromoBanners, navItems:
           </motion.div>
 
           <div className="yaylaq-mobile-header-actions">
-            <button type="button" onClick={() => setSearchOpen(true)} aria-label="Axtarış">
+            <button type="button" onClick={openCommandPalette} aria-label="Axtarış">
               <Search size={19} />
             </button>
             <Link href="/cart" aria-label={`Səbət, ${cartCount} məhsul`} className="relative">
-              <div className="relative p-2 rounded-full bg-store-tint shadow-sm">
-                <ShoppingCart className="w-4 h-4 text-store-ink" />
+              <div className="relative p-2 rounded-full bg-white/10 border border-white/10 shadow-sm">
+                <ShoppingCart className="w-4 h-4 text-[#f0dfae]" />
                 {cartCount > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 bg-red-500 text-white text-[9px] font-black min-w-[16px] h-4 px-0.5 rounded-full flex items-center justify-center border border-white">
+                  <span className="absolute -top-0.5 -right-0.5 bg-[#e7d9a4] text-[#22392a] text-[9px] font-black min-w-[16px] h-4 px-0.5 rounded-full flex items-center justify-center border border-[#122f22]">
                     {cartCount > 99 ? '99+' : cartCount}
                   </span>
                 )}
@@ -588,7 +501,7 @@ export function HeaderClient({ categories, brand, initialPromoBanners, navItems:
               onClick={() => setMobileOpen(true)}
               aria-controls="yaylaq-mobile-menu"
               aria-expanded={mobileOpen}
-              className="p-2 rounded-full bg-gray-100 hover:bg-gray-200 transition-colors"
+              className="p-2 rounded-full bg-white/10 border border-white/10 hover:bg-white/20 transition-colors"
               aria-label="Menyu"
             >
               <span className="yaylaq-menu-glyph" aria-hidden="true"><i /><i /></span>
@@ -621,8 +534,6 @@ export function HeaderClient({ categories, brand, initialPromoBanners, navItems:
         whatsappUrl={whatsappUrl}
         brandName={brand.name}
       />
-
-      {searchOpen && <SearchOverlay open onClose={() => setSearchOpen(false)} />}
 
 
     </MotionConfig>

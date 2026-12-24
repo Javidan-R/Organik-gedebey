@@ -1,7 +1,7 @@
 import { homeSectionIds } from '@/lib/storefront/home-layout';
 import { editorialSceneIds, homeSceneIds } from '@/data/home-scenes';
 import { pickupOpeningHours } from '@/lib/commerce/pickup';
-import { deliveryPolicySchema } from '@/lib/commerce/delivery';
+import { deliveryPolicySchema, introOfferSchema } from '@/lib/commerce/delivery';
 import { z } from 'zod';
 import { CUSTOMER_SETTINGS_PREFIX } from '@/lib/account/contracts';
 const booleanKeys = new Set(['maintenanceMode','topBannerEnabled','heroTableEnabled','heroSliderEnabled', 'heroCarouselEnabled', 'heroCarouselAutoplay', 'heroSpotlightEnabled', 'heroPhotoStoriesEnabled', 'heroRegionCollectionEnabled','heroTimelineEnabled','heroLiveActivityEnabled','heroWeatherEnabled','enablePageTransitions','enableHoverEffects','enableShadows','enableRoundedCorners','enableGradients','showAddToCartNotification','enableReviews','enableWishlist','showProductDescription','showStockQuantity']);
@@ -19,6 +19,7 @@ const fields: Record<string, z.ZodType> = {
   contactPhone: z.string().max(30), currency: z.string().regex(/^[A-Z]{3}$/, 'Valyuta 3 böyük hərfdən ibarət olmalıdır'),
   working_hours: z.string().refine(value => pickupOpeningHours(value) !== null, 'İş saatını 09:00-18:00 formatında daxil edin'),
   deliveryPolicy: deliveryPolicySchema,
+  introOffer: introOfferSchema,
   shippingFee: z.number().finite().min(0, 'Çatdırılma haqqı mənfi ola bilməz').max(10000),
   vatRate: z.number().finite().min(0).max(1, 'ƏDV 0–100% aralığında olmalıdır'),
   primaryColor: z.string().regex(/^#(?:[a-f\d]{3}|[a-f\d]{6}|[a-f\d]{8})$/i, 'Rəng HEX formatında olmalıdır'),

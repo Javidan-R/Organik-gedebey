@@ -55,6 +55,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBasketStore, type BasketCustomConfig } from '@/stores/basketStore';
 import Image from '@/components/StorefrontImage';
 import { resolveImageUrl } from '@/utils/product';
+import { SocialFollow } from '@/components/storefront/SocialFollow';
 
 const HowItWorksModal = dynamic(
   () =>
@@ -291,18 +292,18 @@ const TrustBadgesRow = () => {
 // 🎯 URGENCY BANNER
 // ═══════════════════════════════════════════════════════════════════
 const UrgencyBanner = () => {
-  const [timeLeft, setTimeLeft] = useState({
-    hours: 0,
-    minutes: 0,
-    seconds: 0,
-  });
+  /* Real iş məntiqi: hər gün 18:00 (Bakı) çevriminə qədər verilən sifarişlər
+     növbəti gün təhvil planına düşür. Geri sayım həmin real cutoff-a gedir —
+     gecə yarısına yox. Vaxt keçibsə countdown sabahkı cutoff-a keçir. */
+  const [timeLeft, setTimeLeft] = useState({ hours: 0, minutes: 0, seconds: 0 });
 
   useEffect(() => {
     const updateTimer = () => {
       const now = new Date();
-      const end = new Date();
-      end.setHours(23, 59, 59, 999);
-      const diff = end.getTime() - now.getTime();
+      const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Baku', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+      let cutoff = new Date(`${day}T18:00:00+04:00`).getTime();
+      if (cutoff <= now.getTime()) cutoff += 86_400_000;
+      const diff = Math.max(0, cutoff - now.getTime());
       setTimeLeft({
         hours: Math.floor(diff / 3600000),
         minutes: Math.floor((diff % 3600000) / 60000),
@@ -338,7 +339,7 @@ const UrgencyBanner = () => {
               Sifariş etməyə tələsin!
             </p>
             <p className="text-[10px] text-white/90 font-semibold">
-              Bu gün sifariş verin, sabah əlinizdə
+              Bu gün 18:00-a qədər sifariş verin, sabah əlinizdə
             </p>
           </div>
         </div>
@@ -356,6 +357,9 @@ const UrgencyBanner = () => {
           </div>
         </div>
       </div>
+      <p className="relative mt-1.5 text-[10px] font-semibold text-white/85">
+        Yeni müştərilər: ilk sifarişlərə endirim + şərt daxilində pulsuz çatdırılma
+      </p>
     </motion.div>
   );
 };
@@ -753,6 +757,7 @@ const BasketItemCard = ({
 // ═══════════════════════════════════════════════════════════════════
 export default function CartPage() {
   const checkoutAttempt = useRef<{ fingerprint: string; id: string } | null>(null);
+  const orderInFlight = useRef(false);
   const hasHydrated = useHasHydrated();
   const cart = useApp(state => state.cart);
   const products = useApp(state => state.products);
@@ -965,7 +970,11 @@ export default function CartPage() {
         body: JSON.stringify({ items: checkoutItems }), signal,
       });
       if (!response.ok) throw new Error('Endirim hesablanmadı');
-      return response.json() as Promise<{ subtotal: number; discount: number }>;
+      return response.json() as Promise<{
+        subtotal: number;
+        discount: number;
+        introOffer?: { remaining: number; limit: number; percent: number; freeDeliveryMin: number };
+      }>;
     },
     staleTime: 15_000,
     retry: false,
@@ -1017,7 +1026,7 @@ export default function CartPage() {
         customerName: customerFullName || 'Anonim Müştəri',
         customerPhone,
         deliveryAddress: customerInfo.deliveryAddress,
-        paymentMethod: 'CASH_ON_DELIVERY',
+        paymentMethod: customerInfo.paymentMethod ?? 'CASH_ON_DELIVERY',
         customerNotes: customerInfo.note || null,
         items: checkoutItems,
         deliveryMethod: customerInfo.deliveryMethod,
@@ -1027,40 +1036,73 @@ export default function CartPage() {
         pickupSlotId: customerInfo.pickupSlotId,
       };
 
-      const fingerprint = JSON.stringify(orderData);
-      if (!checkoutAttempt.current || checkoutAttempt.current.fingerprint !== fingerprint) {
-        checkoutAttempt.current = { fingerprint, id: browserUuid() };
+      if (orderInFlight.current) {
+        throw new Error('Sifariş artıq göndərilir — xahiş edirik gözləyin');
       }
-      const response = await fetch(expectedPrice ? '/api/orders' : '/api/orders?quote=1', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...orderData, id: checkoutAttempt.current.id, expectedPrice }),
-        credentials: 'include',
-      });
-      const data = await response.json();
-      if (data.price && (response.ok || response.status === 409)) {
-        if (!response.ok) toast.error(data.error);
-        return checkoutPriceSchema.parse(data.price);
-      }
-      if (!response.ok) {
-        throw new Error(data.details?.map((issue: { message: string }) => issue.message).join(', ')
-          || data.error || 'Sifariş yaradıla bilmədi');
-      }
-      const createdOrder = data.order;
-      if (!createdOrder) throw new Error('Sifariş qeydə alına bilmədi.');
+      orderInFlight.current = true;
+      try {
+        const fingerprint = JSON.stringify(orderData);
+        if (!checkoutAttempt.current || checkoutAttempt.current.fingerprint !== fingerprint) {
+          checkoutAttempt.current = { fingerprint, id: browserUuid() };
+        }
 
-      checkoutAttempt.current = null;
-      queryClient.invalidateQueries({ queryKey: ['orders'] });
-      queryClient.invalidateQueries({ queryKey: ['basket-price'] });
-      queryClient.invalidateQueries({ queryKey: ['account-orders'] });
-      queryClient.invalidateQueries({ queryKey: ['account-analytics'] });
-      window.dispatchEvent(new Event('orders-updated'));
+        // 30s timeout — asılı qalan sorğu sonsuza qədər "göndərilir" vəziyyətində qalmır
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 30_000);
+        let response: Response;
+        try {
+          response = await fetch(expectedPrice ? '/api/orders' : '/api/orders?quote=1', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...orderData, id: checkoutAttempt.current!.id, expectedPrice }),
+            credentials: 'include',
+            signal: controller.signal,
+          });
+        } catch (fetchError) {
+          if (fetchError instanceof DOMException && fetchError.name === 'AbortError') {
+            throw new Error('Sorğu vaxtı aşdı. İnternet bağlantısını yoxlayıb yenidən cəhd edin — sifariş idempotentdir, dublikat yaranmayacaq.');
+          }
+          throw new Error('Şəbəkə xətası — serverə qoşulmaq mümkün olmadı. Yenidən cəhd edin.');
+        } finally {
+          clearTimeout(timeoutId);
+        }
 
-      setReceipt(createdOrder);
-      clearCart();
-      clearBasketItems();
-      setShowCheckoutModal(false);
-      return undefined;
+        // Non-JSON cavablar (500 HTML, proxy xətası) təhlükəsiz idarə olunur
+        const data = await response.json().catch(() => null);
+        if (!data || typeof data !== 'object') {
+          throw new Error(`Serverdən gözlənilməz cavab (HTTP ${response.status}). Yenidən cəhd edin.`);
+        }
+        if (data.price && (response.ok || response.status === 409)) {
+          if (!response.ok) toast.error(data.error);
+          return checkoutPriceSchema.parse(data.price);
+        }
+        if (!response.ok) {
+          throw new Error(
+            (Array.isArray(data.details)
+              ? data.details.map((issue: { message?: string }) => issue?.message).filter(Boolean).join(', ')
+              : '')
+            || data.error
+            || 'Sifariş yaradıla bilmədi'
+          );
+        }
+        const createdOrder = data.order;
+        if (!createdOrder) throw new Error('Sifariş qeydə alına bilmədi.');
+
+        checkoutAttempt.current = null;
+        queryClient.invalidateQueries({ queryKey: ['orders'] });
+        queryClient.invalidateQueries({ queryKey: ['basket-price'] });
+        queryClient.invalidateQueries({ queryKey: ['account-orders'] });
+        queryClient.invalidateQueries({ queryKey: ['account-analytics'] });
+        window.dispatchEvent(new Event('orders-updated'));
+
+        setReceipt(createdOrder);
+        clearCart();
+        clearBasketItems();
+        setShowCheckoutModal(false);
+        return undefined;
+      } finally {
+        orderInFlight.current = false;
+      }
     },
     [
       checkoutItems,
@@ -1237,6 +1279,7 @@ export default function CartPage() {
         )}
         <FreeDeliveryProgress subtotal={total} threshold={freeShipThreshold} />
         <TrustBadgesRow />
+        <SocialFollow compact />
 
         <div className="grid lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 space-y-4">
@@ -1376,7 +1419,7 @@ export default function CartPage() {
                 {basketPrice && basketPrice.discount > 0 ? (
                   <div className="rounded-2xl bg-store-dark p-4 text-store-on-dark">
                     <div className="flex items-center justify-between gap-3 text-xs font-semibold text-store-on-dark">
-                      <span className="flex items-center gap-2"><Gift size={16} /> İlk 3 sifarişə 10% endirim</span>
+                      <span className="flex items-center gap-2"><Gift size={16} /> İlk {basketPrice.introOffer?.limit ?? 3} sifarişə {basketPrice.introOffer?.percent ?? 10}% endirim{basketPrice.introOffer && basketPrice.introOffer.remaining > 0 ? ` · ${basketPrice.introOffer.remaining} qalıb` : ''}</span>
                       <span>−{money(basketPrice.discount)}</span>
                     </div>
                     <div className="mt-3 flex items-baseline justify-between gap-2 border-t border-store-on-dark/25 pt-3">
@@ -1385,11 +1428,18 @@ export default function CartPage() {
                     </div>
                   </div>
                 ) : !isAuthenticated ? (
-                  <p className="text-xs text-gray-600">İlk 3 sifarişə 10% endirim. Endirimi görmək üçün hesabınıza daxil olun.</p>
+                  <p className="text-xs text-gray-600">İlk sifarişlərinizə endirim və pulsuz çatdırılma imkanı var. Endirimi görmək üçün hesabınıza daxil olun.</p>
                 ) : basketQuote.isFetching ? (
                   <p className="text-xs text-gray-600">Endirim yoxlanılır…</p>
                 ) : basketQuote.isError && (
                   <button type="button" onClick={() => void basketQuote.refetch()} className="text-xs text-emerald-800 underline">Endirimi yenidən yoxla</button>
+                )}
+                {isAuthenticated && basketPrice?.introOffer && basketPrice.introOffer.remaining > 0 && basketPrice.discount === 0 && (
+                  <div className="flex items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-100 px-3 py-2 text-[11px] font-semibold text-emerald-800">
+                    <Gift size={14} className="shrink-0" />
+                    İlk {basketPrice.introOffer.limit} çatdırılmış sifarişinizə {basketPrice.introOffer.percent}% endirim
+                    {basketPrice.introOffer.freeDeliveryMin > 0 ? ` və ${basketPrice.introOffer.freeDeliveryMin} ₼-dən yuxarıda pulsuz çatdırılma` : ' və pulsuz çatdırılma'} qalır
+                  </div>
                 )}
                 <p className="text-xs text-gray-600">Çatdırılma haqqı ünvan və ya təhvil üsulu seçildikdə göstərilir.</p>
 
@@ -1439,6 +1489,33 @@ export default function CartPage() {
               </div>
             </motion.div>
           </div>
+        </div>
+      </div>
+
+      {/* Mobil: yapışqan "Sifarişi Tamamla" paneli — xülasə kartı aşağıda
+          qaldığı üçün CTA mobil-də itirdi; indi həmişə görünür */}
+      <div className="h-[76px] lg:hidden" aria-hidden="true" />
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 px-3 pb-[max(.75rem,env(safe-area-inset-bottom))]">
+        <div className="rounded-2xl border border-store-line bg-store-surface/95 backdrop-blur-xl shadow-[0_-8px_30px_rgba(15,40,25,.14)] px-3.5 py-2.5 flex items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-[10px] font-bold uppercase tracking-wide text-gray-500 leading-none">Yekun məbləğ</p>
+            <p className="text-base font-black text-store-ink leading-tight truncate">
+              {basketPrice ? money(basketPrice.subtotal - basketPrice.discount) : `${total.toFixed(2)} ₼`}
+              {basketPrice && basketPrice.discount > 0 && (
+                <span className="ml-1.5 text-[10px] font-bold text-emerald-700">−{money(basketPrice.discount)}</span>
+              )}
+            </p>
+            <p className="text-[9px] text-gray-500 leading-tight">Çatdırılma ünvan seçiləndə hesablanır</p>
+          </div>
+          <button
+            type="button"
+            onClick={handleOpenCheckout}
+            disabled={belowMinimum}
+            className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[.98] disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-black px-4 py-3 shadow-lg shadow-emerald-600/25 transition-all"
+          >
+            <Lock className="w-3.5 h-3.5" />
+            {belowMinimum ? 'Minimum çatmayıb' : 'Sifarişi Tamamla'}
+          </button>
         </div>
       </div>
 

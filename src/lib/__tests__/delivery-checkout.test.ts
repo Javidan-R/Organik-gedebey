@@ -1,0 +1,77 @@
+import {
+  checkoutPrice,
+  introductoryOffer,
+  defaultDeliveryPolicy,
+  defaultIntroOffer,
+  INTRO_DISCOUNT_PERCENT,
+  INTRO_ORDER_LIMIT,
+} from '@/lib/commerce/delivery';
+import { STANDARD_DELIVERY_FEE, moneyCents } from '@/lib/commerce/rules';
+import type { DeliveryAddress } from '@/lib/commerce/delivery';
+
+const policy = { ...defaultDeliveryPolicy };
+const house: DeliveryAddress = { kind: 'house', houseNumber: '12', location: 'Bakı, Yasamal' };
+const NOW = new Date('2026-06-15T12:00:00+04:00');
+const intro = { ...defaultIntroOffer, freeDeliveryMin: 10 };
+
+describe('introductoryOffer', () => {
+  it('ilk N sifariş üçün endirim göstərir', () => {
+    expect(introductoryOffer(0)).toEqual({ remaining: INTRO_ORDER_LIMIT, limit: INTRO_ORDER_LIMIT, percent: INTRO_DISCOUNT_PERCENT });
+    expect(introductoryOffer(2).remaining).toBe(1);
+    expect(introductoryOffer(INTRO_ORDER_LIMIT).remaining).toBe(0);
+    expect(introductoryOffer(99).remaining).toBe(0);
+  });
+});
+
+describe('checkoutPrice — endirim', () => {
+  it('ilk sifarişlərə faiz endirim tətbiq edir', () => {
+    const price = checkoutPrice(moneyCents(100), 0, policy, house, NOW, intro);
+    expect(price.discount).toBe(moneyCents(10));
+    expect(price.subtotal).toBe(moneyCents(100));
+  });
+  it('limit dolduqda endirim yoxdur', () => {
+    const price = checkoutPrice(moneyCents(100), INTRO_ORDER_LIMIT, policy, house, NOW, intro);
+    expect(price.discount).toBe(0);
+  });
+});
+
+describe('checkoutPrice — pulsuz çatdırılma', () => {
+  it('50 ₼-dən yuxarı hər kəsə pulsuzdur', () => {
+    const price = checkoutPrice(moneyCents(60), 99, policy, house, NOW, intro);
+    expect(price.delivery).toBe(0);
+  });
+  it('50 ₼-dən aşağı normal müştəriyə 3 ₼ haqq', () => {
+    const price = checkoutPrice(moneyCents(30), 99, policy, house, NOW, intro);
+    expect(price.delivery).toBe(moneyCents(STANDARD_DELIVERY_FEE));
+  });
+  it('ilk sifariş: minimum məbləğ (10 ₼) üzərində pulsuz çatdırılma', () => {
+    const price = checkoutPrice(moneyCents(30), 0, policy, house, NOW, intro);
+    expect(price.delivery).toBe(0);
+  });
+  it('ilk sifariş: minimumdan aşağıda pulsuz çatdırılma YOXDUR', () => {
+    const price = checkoutPrice(moneyCents(5), 0, policy, house, NOW, intro);
+    expect(price.delivery).toBe(moneyCents(STANDARD_DELIVERY_FEE));
+  });
+  it('kampaniya söndürülsə endirim və pulsuz çatdırılma yoxdur', () => {
+    const off = { ...defaultIntroOffer, enabled: false };
+    const price = checkoutPrice(moneyCents(30), 0, policy, house, NOW, off);
+    expect(price.discount).toBe(0);
+    expect(price.delivery).toBe(moneyCents(STANDARD_DELIVERY_FEE));
+  });
+  it('ünvan verilməyibsə delivery 0-dır (səbət xülasəsi)', () => {
+    const price = checkoutPrice(moneyCents(30), 0, policy, undefined, NOW, intro);
+    expect(price.delivery).toBe(0);
+  });
+});
+
+describe('checkoutPrice — ümumi', () => {
+  it('total = subtotal − discount + delivery', () => {
+    const price = checkoutPrice(moneyCents(30), 0, policy, house, NOW, intro);
+    expect(price.total).toBe(price.subtotal - price.discount + price.delivery);
+    expect(price.total).toBe(moneyCents(27));
+  });
+  it('sıfır səbət pulsuz və 0-dır', () => {
+    const price = checkoutPrice(0, 0, policy, house, NOW, intro);
+    expect(price).toEqual({ subtotal: 0, discount: 0, delivery: 0, total: 0 });
+  });
+});

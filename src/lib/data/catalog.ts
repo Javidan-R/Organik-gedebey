@@ -4,6 +4,7 @@ import { products, categories, productImages, productVariants, productTags, revi
 import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { formatPublicProducts } from '@/lib/utils/productFormatter';
 import { groupBy } from '@/lib/utils/groupBy';
+import { withDbRetry } from '@/lib/db/retry';
 
 export const getPublicCategory = cache(async (slug: string) => {
   if (!slug || slug.length > 180) return null;
@@ -44,7 +45,10 @@ export async function getPublicCatalog({ page = 1, limit = 100, search, category
       eq(categories.archived, false), eq(categories.isActive, true)))
     .where(filter).orderBy(desc(products.createdAt), asc(products.id)).limit(limit).offset((page - 1) * limit);
 
-  const [rows, categoryResults, [count]] = await Promise.all([
+  /* Neon soyuq başlanğıc timeout-larına qarşı retry —
+     hər iki mərhələ ayrıca protect olunur. */
+  const retry = { retries: 3, baseDelayMs: 200, maxDelayMs: 2200 } as const;
+  const [rows, categoryResults, [count]] = await withDbRetry(() => Promise.all([
     pageQuery,
     includeCategories ? db.select({ category: categories, total: categoryCounts.total }).from(categories)
       .leftJoin(categoryCounts, eq(categoryCounts.categoryId, categories.id))
@@ -52,15 +56,15 @@ export async function getPublicCatalog({ page = 1, limit = 100, search, category
       includeAllCategories ? undefined : categoryId ? eq(categories.id, categoryId) : inArray(categories.id, db.select({ id: products.categoryId }).from(products).where(filter)),
     )).orderBy(asc(categories.displayOrder), asc(categories.name), asc(categories.id)) : Promise.resolve([]),
     id || slug ? Promise.resolve([]) : db.select({ total: sql<number>`count(*)` }).from(products).where(filter),
-  ]);
+  ]), retry);
   const ids = rows.map(({ product }) => product.id);
-  const [images, variants, tags, approvedReviews] = ids.length ? await Promise.all([
+  const [images, variants, tags, approvedReviews] = ids.length ? await withDbRetry(() => Promise.all([
     db.select().from(productImages).where(inArray(productImages.productId, ids)).orderBy(asc(productImages.displayOrder)),
     db.select().from(productVariants).where(inArray(productVariants.productId, ids)).orderBy(desc(productVariants.isDefault), asc(productVariants.createdAt)),
     db.select().from(productTags).where(inArray(productTags.productId, ids)),
     db.select({ id: reviews.id, productId: reviews.productId, rating: reviews.rating, comment: reviews.comment, isApproved: reviews.isApproved, createdAt: reviews.createdAt })
       .from(reviews).where(and(inArray(reviews.productId, ids), eq(reviews.isApproved, true))),
-  ]) : [[], [], [], []];
+  ]), retry) : [[], [], [], []];
   const imageMap = groupBy(images, row => row.productId);
   const variantMap = groupBy(variants, row => row.productId);
   const tagMap = groupBy(tags, row => row.productId);

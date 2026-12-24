@@ -318,3 +318,31 @@
     transition: none !important;
   }
 }
+
+/* ── Mobil genişlik qoruyucuları: kart heç vaxt viewport-dan daşmır ── */
+@media (max-width: 640px) {
+  .rpc-card {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .rpc-card :is(h3, p, span) {
+    overflow-wrap: break-word;
+  }
+  /* Variant zolağı kart daxilində qalır — öz daxili scroll-u var */
+  .rpc-card .rpc-variant {
+    max-width: 100%;
+  }
+}
+
+/* ── Variant "Son N ədəd" alt-mətni ── */
+.rpc-variant[data-out] .rpc-check {
+  border-color: #cbd5e1 !important;
+  color: transparent !important;
+}
+
+/* ── Mobil: quick-view düyməsi tam enli, asan toxunuş ── */
+@media (max-width: 640px) {
+  .rpc-card .rpc-quickview {
+    min-height: 44px;
+  }
+}

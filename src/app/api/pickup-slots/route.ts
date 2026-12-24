@@ -7,7 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { pickupSlots } from '@/lib/db/schema';
 import { eq, and, gte, lte, sql } from 'drizzle-orm';
-import { requireAuth, requireCustomerAuth, AuthError } from '@/lib/auth';
+import { requireAuth, AuthError } from '@/lib/auth';
 import { requireCsrf } from '@/lib/csrf';
 import { logger } from '@/lib/logger';
 
@@ -31,7 +31,10 @@ export async function GET(request: NextRequest) {
     }
  
     if (dateParam && searchParams.get('checkout') === '1') {
-      await requireCustomerAuth(request);
+      // Qonaqlar da checkout-dan istifadə edir (telefon ilə sifariş) —
+      // slot siyahısı ictimai məlumatdır, auth tələb olunmur. Rezerv
+      // yaratmaq /api/orders və /api/pickup-slots/book tərəfdə ayrıca
+      // yoxlanılır.
       const { slots, hours } = await readCheckoutPickupSlots(dateParam);
       return NextResponse.json({
         date: dateParam,

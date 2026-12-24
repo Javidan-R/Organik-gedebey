@@ -680,7 +680,7 @@ export function ProductGrid({
         key={`${viewMode}-${sortKey}`}
         className={
           viewMode === "grid"
-            ? `grid grid-cols-2 gap-2.5 sm:gap-3 ${
+            ? `grid grid-cols-1 min-[430px]:grid-cols-2 gap-2.5 sm:gap-3 ${
                 gridColumns === 2
                   ? "md:grid-cols-2 lg:grid-cols-2 lg:gap-3"
                   : gridColumns === 3

@@ -71,18 +71,25 @@ const VariantStrip = memo(function VariantStrip({ product, selectedIdx, onSelect
     <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-hide">
       {computedVariants.map((v, i) => {
         const isSelected = i === selectedIdx;
+        const isOut = v.stock <= 0;
         return (
           <button
             key={v.id || i}
             type="button"
             aria-pressed={isSelected}
+            aria-disabled={isOut}
             data-selected={isSelected}
-            aria-label={`${v.label}, ${v.price.toFixed(2)} ₼${showStockQuantity ? `, stok ${v.stock}` : ""}`}
-            onClick={() => onSelect(i)}
+            data-out={isOut || undefined}
+            title={isOut ? `${v.label} — tükənib` : undefined}
+            aria-label={`${v.label}, ${v.price.toFixed(2)} ₼${showStockQuantity ? `, stok ${v.stock}` : ""}${isOut ? ", tükənib" : ""}`}
+            disabled={isOut && !isSelected}
+            onClick={() => { if (!isOut) onSelect(i); }}
             className={`rpc-variant shrink-0 flex items-center gap-1.5 px-2.5 py-2 rounded-xl border-2 transition-all min-w-0 min-h-11 ${
-              isSelected
-                ? "border-emerald-600 bg-emerald-50 shadow-sm"
-                : "border-slate-200 bg-white hover:border-emerald-300"
+              isOut
+                ? "border-slate-200 bg-slate-50 opacity-60 cursor-not-allowed"
+                : isSelected
+                  ? "border-emerald-600 bg-emerald-50 shadow-sm"
+                  : "border-slate-200 bg-white hover:border-emerald-300"
             }`}
           >
             <span
@@ -101,14 +108,18 @@ const VariantStrip = memo(function VariantStrip({ product, selectedIdx, onSelect
               >
                 {v.label}
               </p>
-              <p className="text-[10px] text-slate-500 whitespace-nowrap">
+              <p className={`text-[10px] whitespace-nowrap ${isOut ? "text-slate-400 line-through" : "text-slate-500"}`}>
                 {formatCurrency(v.price, currency)}
-                {v.discount > 0 && (
+                {v.discount > 0 && !isOut && (
                   <span className="ml-1 text-red-500 font-bold">
                     -{v.discount}%
                   </span>
                 )}
+                {isOut && <span className="ml-1 text-slate-400 font-semibold no-underline">Tükənib</span>}
               </p>
+              {showStockQuantity && !isOut && v.stock <= 10 && (
+                <p className="text-[9px] font-bold text-amber-600 leading-tight">Son {v.stock} ədəd</p>
+              )}
             </div>
             {v.stock <= 0 ? (
               <span className="w-2 h-2 rounded-full bg-slate-300 shrink-0" />
@@ -343,7 +354,7 @@ export const RusticProductCard = memo(function RusticProductCard({
         <div className="rpc-skeleton absolute inset-0" />
       )}
       <motion.div
-        animate={allowHoverEffects && hovered ? { scale: 1.1 } : { scale: 1 }}
+        animate={allowHoverEffects && hovered ? { scale: 1.12 } : { scale: 1 }}
         transition={{ type: "spring", stiffness: 200, damping: 22 }}
         className="absolute inset-0"
       >
@@ -353,7 +364,7 @@ export const RusticProductCard = memo(function RusticProductCard({
           alt={product.name}
           fill
           className="object-cover rpc-kenburns"
-          sizes={layout === "list" ? "(max-width: 639px) 112px, 25vw" : "(max-width: 639px) calc(50vw - 22px), (max-width: 1023px) 33vw, 25vw"}
+          sizes={layout === "list" ? "(max-width: 639px) 112px, 25vw" : "(max-width: 639px) calc(100vw - 48px), (max-width: 1023px) 33vw, 25vw"}
           onLoad={handleImageLoad}
           loading={priority ? 'eager' : 'lazy'}
           priority={priority}
@@ -524,7 +535,7 @@ export const RusticProductCard = memo(function RusticProductCard({
       type="button"
       aria-haspopup="dialog"
       aria-label={`Sürətli bax · ${product.name}`}
-      className="mt-1 flex min-h-11 w-full items-center justify-center gap-1.5 border-t border-slate-100 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-50 active:bg-emerald-100"
+      className="rpc-quickview mt-1 flex min-h-11 w-full items-center justify-center gap-1.5 border-t border-slate-100 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-50 active:bg-emerald-100"
       onClick={handleOpenQuick}
     >
       <Eye className="size-4" aria-hidden="true" /> Sürətli bax
@@ -549,7 +560,9 @@ export const RusticProductCard = memo(function RusticProductCard({
             transformPerspective: 1200,
             "--rpc-i": index,
           } as React.CSSProperties}
-          className="rpc-card group relative flex flex-row items-stretch rounded-ui sm:rounded-3xl bg-ui-surface border border-ui-line shadow-ui hover:shadow-xl transition-shadow duration-500 overflow-hidden"
+          whileHover={allowHoverEffects ? { y: -5 } : undefined}
+          whileTap={{ scale: 0.98 }}
+          className="rpc-card group relative flex flex-row items-stretch rounded-ui sm:rounded-3xl bg-ui-surface border border-ui-line shadow-ui hover:shadow-2xl transition-shadow duration-500 overflow-hidden"
         >
           <div className="rpc-sheen" aria-hidden="true" />
           <div className="rpc-glow" aria-hidden="true" />
@@ -603,7 +616,9 @@ export const RusticProductCard = memo(function RusticProductCard({
           transformPerspective: 1200,
           "--rpc-i": index,
         } as React.CSSProperties}
-        className="rpc-card group relative rounded-ui sm:rounded-3xl bg-ui-surface border border-ui-line shadow-ui hover:shadow-xl transition-shadow duration-500 overflow-hidden flex flex-col h-full"
+        whileHover={allowHoverEffects ? { y: -5 } : undefined}
+        whileTap={{ scale: 0.98 }}
+        className="rpc-card group relative rounded-ui sm:rounded-3xl bg-ui-surface border border-ui-line shadow-ui hover:shadow-2xl transition-shadow duration-500 overflow-hidden flex flex-col h-full"
       >
         <div className="rpc-sheen" aria-hidden="true" />
         <div className="rpc-glow" aria-hidden="true" />

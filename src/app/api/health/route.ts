@@ -1,20 +1,51 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { databaseHealthCheck } from '@/lib/db/connectionManager';
-import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
+// src/app/api/health/route.ts
+// İctimai health-check: DB bağlantısını ölçür, latency qaytarır.
+// Monitoring/uptime alətləri və manual diaqnostika üçün.
+// Heç bir daxili məlumat sızdırmır — yalnız status + ms.
+import { NextResponse } from 'next/server';
+import { sql } from 'drizzle-orm';
+import { db } from '@/lib/db';
+import { withDbRetry } from '@/lib/db/retry';
 
-export async function GET(request: NextRequest) {
-  const limit = checkRateLimit('health-check', getClientIp(request), 60, 60_000);
-  if (!limit.allowed) {
-    const { body, status, headers } = rateLimitResponse('Too many health checks', limit.retryAfterSec);
-    return NextResponse.json(body, { status, headers });
+export const dynamic = 'force-dynamic';
+
+export async function GET() {
+  const started = Date.now();
+  try {
+    /* Bir sorğu ilə real round-trip ölçülür; retry qoşulub
+       soyuq başlanğıc timeout-u sağlam ölçü verməyə imkan yaradır. */
+    await withDbRetry(() => db.execute(sql`select 1`), {
+      retries: 2,
+      baseDelayMs: 250,
+      maxDelayMs: 1500,
+    });
+    const latencyMs = Date.now() - started;
+    return NextResponse.json(
+      {
+        status: 'ok',
+        db: 'up',
+        latencyMs,
+        timestamp: new Date().toISOString(),
+      },
+      {
+        status: 200,
+        headers: {
+          'Cache-Control': 'no-store, max-age=0',
+          // proxy-lər bir az keşləyə bilər — health-check həmişə canlı qalmalı
+          'CDN-Cache-Control': 'no-store',
+        },
+      },
+    );
+  } catch {
+    const latencyMs = Date.now() - started;
+    return NextResponse.json(
+      {
+        status: 'degraded',
+        db: 'down',
+        latencyMs,
+        timestamp: new Date().toISOString(),
+      },
+      { status: 503, headers: { 'Cache-Control': 'no-store' } },
+    );
   }
-  const health = await databaseHealthCheck();
-  return NextResponse.json({ status: health.status, timestamp: health.timestamp }, {
-    status: health.status === 'healthy' ? 200 : 503, headers: { 'Cache-Control': 'no-store' },
-  });
 }
-export async function HEAD(request: NextRequest) {
-  const response = await GET(request);
-  return new NextResponse(null, { status: response.status, headers: response.headers });
-}
-export function OPTIONS() { return new NextResponse(null, { status: 204 }); }

@@ -209,6 +209,7 @@ export type StorefrontConfig = {
   shippingFee?: number;
   freeShippingThreshold?: number;
   deliveryPolicy?: import('./commerce/delivery').DeliveryPolicy;
+  introOffer?: import('./commerce/delivery').IntroOfferSettings;
   // Layout & Spacing
   containerWidth?: 'narrow' | 'default' | 'wide' | 'full';
   spacingSize?: 'compact' | 'medium' | 'relaxed' | 'spacious';

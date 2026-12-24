@@ -6,6 +6,8 @@ import { financeExpensesKey, useFinanceExpensePage, type ExpenseSummaryRow } fro
 import { useFinance } from '@/lib/finance';
 import { calendarDay } from '@/lib/commerce/pickup';
 import { isBusinessDate } from '@/lib/commerce/reporting';
+import { WhatsAppShareButton } from '@/components/admin/WhatsAppShareButton';
+import { expensesWhatsappText } from '@/lib/whatsapp-share';
 
 const categories: Record<string, string> = {
   SUPPLIES: 'Mal alışı', DELIVERY: 'Nəqliyyat', RENT: 'Kirayə', UTILITIES: 'Kommunal',
@@ -85,12 +87,21 @@ export function ExpenseWorkspace({ canWrite, summary }: { canWrite: boolean; sum
           <h2 id="expenses-heading" className="text-xl font-semibold text-slate-900">Xərclər</h2>
           <p className="mt-1 text-sm tabular-nums text-slate-600">{expensePage.data?.pagination.total ?? 0} qeyd · {currency.format(total)}</p>
         </div>
-        <label className="grid gap-1 text-xs font-medium text-slate-700">Kateqoriya üzrə filtr
-          <select className={fieldClass} value={filter} onChange={event => selectCategory(event.target.value)}>
-            <option value="">Bütün kateqoriyalar</option>
-            {breakdown.map(([value]) => <option key={value} value={value}>{categories[value] ?? value}</option>)}
-          </select>
-        </label>
+        <div className="flex flex-wrap items-end gap-3">
+          {breakdown.length > 0 && (
+            <WhatsAppShareButton size="sm" label="Xülasəni paylaş"
+              text={expensesWhatsappText({
+                total,
+                byCategory: breakdown.map(([key, amount]) => ({ label: categories[key] ?? key, amount })),
+              })} />
+          )}
+          <label className="grid gap-1 text-xs font-medium text-slate-700">Kateqoriya üzrə filtr
+            <select className={fieldClass} value={filter} onChange={event => selectCategory(event.target.value)}>
+              <option value="">Bütün kateqoriyalar</option>
+              {breakdown.map(([value]) => <option key={value} value={value}>{categories[value] ?? value}</option>)}
+            </select>
+          </label>
+        </div>
       </header>
       {canWrite && (
         <form onSubmit={submit} className="mb-6 rounded-ui-sm bg-ui-tint p-4">

@@ -29,6 +29,8 @@ import { buildOrderSearch, settleInBatches } from '@/lib/commerce/admin-orders';
 import { Button } from '@/components/atoms/button';
 import { AdminEmptyState } from '@/components/admin/AdminEmptyState';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
+import { WhatsAppIconButton } from '@/components/admin/WhatsAppShareButton';
+import { orderWhatsappText } from '@/lib/whatsapp-share';
 
 type Order = OrderOverview & {
   userId: string | null;
@@ -48,6 +50,20 @@ type Statistics = {
   cancelled: number;
   totalRevenue: string;
 };
+
+function orderShareText(order: Order): string {
+  return orderWhatsappText({
+    orderNumber: order.orderNumber,
+    customerName: order.customerName,
+    customerPhone: order.customerPhone,
+    statusLabel: orderStatusLabel(order.status, isPickupOrder(order)),
+    paymentLabel: paymentLabels[order.paymentStatus] ?? order.paymentStatus,
+    total: order.total,
+    items: [],
+    deliveryAddress: order.deliveryAddressText,
+    note: `${order._count.items} məhsul · detallar admin paneldə`,
+  });
+}
 
 export default function AdminOrdersPage() {
   return <Suspense fallback={<p role="status">Sifarişlər yüklənir…</p>}><AdminOrders /></Suspense>;
@@ -481,6 +497,7 @@ function AdminOrders() {
                 <Link href={`/admin/orders/${encodeURIComponent(order.id)}`} className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-900">
                   Detallar <ChevronRight size={15} aria-hidden="true" />
                 </Link>
+                <WhatsAppIconButton label={`Sifariş ${order.orderNumber} paylaş`} text={orderShareText(order)} />
               </div>
             </article>
             );

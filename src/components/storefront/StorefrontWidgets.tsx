@@ -6,11 +6,14 @@
 import { useEffect, useRef, useState } from 'react';
 import Script from 'next/script';
 import Link from 'next/link';
-import { ArrowUp, MessageCircle } from 'lucide-react';
+import { ArrowUp, MessageCircle, Phone } from 'lucide-react';
+import { usePathname } from 'next/navigation';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useHydrated } from '@/hooks/useHydrated';
 import { useApp } from '@/lib/store';
 import { storefrontContacts } from '@/lib/storefront-contact';
+import { OfflineBanner } from './OfflineBanner';
+import { CommandPalette } from './CommandPalette';
 import './widgets.css';
 
 const COOKIE_KEY = 'yaylaq-cookie-consent';
@@ -24,6 +27,35 @@ function useScrolled(threshold: number) {
     return () => window.removeEventListener('scroll', onScroll);
   }, [threshold]);
   return scrolled;
+}
+
+function ScrollProgress() {
+  const barRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const el = barRef.current;
+      if (!el) return;
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      const pct = max > 0 ? Math.min(100, (window.scrollY / max) * 100) : 0;
+      el.style.transform = `scaleX(${pct / 100})`;
+    };
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(update); };
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, []);
+  return (
+    <div className="sf-progress" aria-hidden="true">
+      <div ref={barRef} className="sf-progress-bar" />
+    </div>
+  );
 }
 
 function BackToTop() {
@@ -73,19 +105,32 @@ function CookieConsent() {
 
 function WhatsappFloat() {
   const config = useApp(state => state.storefrontConfig);
+  const pathname = usePathname();
   const enabled = config.enableWhatsappButton !== false;
-  const href = storefrontContacts(config).links.find(link => link.label === 'WhatsApp')?.href;
-  if (!enabled || !href) return null;
+  const { links } = storefrontContacts(config);
+  const whatsapp = links.find(link => link.label === 'WhatsApp')?.href;
+  const phone = storefrontContacts(config).phone;
+  const tel = phone ? `tel:${phone.replace(/[^+\d]/g, '')}` : null;
+  if (!enabled || !whatsapp) return null;
+  /* Səhifə sonunda sabit paneli olan routes-da (cart, fresh-today)
+     düymə panelin ÜSTÜNƏ çıxır — kontenti örtmür. */
+  const lift = pathname === '/cart' || pathname === '/fresh-today' ? ' sf-widget-lift' : '';
   return (
-    <a
-      className="sf-widget sf-whatsapp"
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label="WhatsApp ilə əlaqə"
-    >
-      <MessageCircle size={22} aria-hidden="true" />
-    </a>
+    <div className={`sf-widget sf-contact-pill${lift}`} role="group" aria-label="Sürətli əlaqə">
+      <a href={whatsapp} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp ilə yazın" className="sf-contact-wa">
+        <MessageCircle size={17} aria-hidden="true" />
+        <span>Yazın</span>
+      </a>
+      {tel && (
+        <>
+          <span className="sf-contact-divider" aria-hidden="true" />
+          <a href={tel} aria-label="Zəng et" className="sf-contact-call">
+            <Phone size={15} aria-hidden="true" />
+            <span>Zəng</span>
+          </a>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -144,6 +189,9 @@ function AnalyticsScripts() {
 export function StorefrontWidgets() {
   return (
     <>
+      <ScrollProgress />
+      <OfflineBanner />
+      <CommandPalette />
       <BackToTop />
       <CookieConsent />
       <WhatsappFloat />

@@ -10,6 +10,8 @@ import { bakuToday } from '@/lib/operations/contracts';
 import { variantLabels } from '@/lib/commerce/variant-labels';
 import { motion } from 'framer-motion';
 import { PackagePlus, Trash2, PackageCheck, AlertTriangle, ArrowDownRight, ArrowUpRight, CalendarDays } from 'lucide-react';
+import { WhatsAppShareButton } from '@/components/admin/WhatsAppShareButton';
+import { stockMovementWhatsappText } from '@/lib/whatsapp-share';
 
 type Movement = { id: string; productId: string; variantId: string | null; quantity: number; before: number; after: number; notes: string | null; createdAt: string; productName: string | null; variantName: string | null; unit: string | null; totalCost: string | null; previousPrice: string | null; salePrice: string | null };
 
@@ -87,13 +89,13 @@ export function StockMovementPage({ type }: { type: 'PURCHASE' | 'SPOILAGE' }) {
     }
   }
 
-  const field = 'flex flex-col gap-2 text-sm font-semibold [&>input]:rounded-lg [&>input]:border [&>input]:p-2 [&>select]:rounded-lg [&>select]:border [&>select]:p-2';
+  const field = 'admin-movement-field flex flex-col gap-2 text-sm font-semibold [&>input]:rounded-lg [&>input]:border [&>input]:p-2.5 [&>select]:rounded-lg [&>select]:border [&>select]:p-2.5';
 
   const dayStats = history.data?.summary;
 
   return (
     <section className="space-y-6">
-      <header className={`relative overflow-hidden rounded-2xl p-6 text-white shadow-lg ${intake ? 'bg-gradient-to-br from-emerald-800 via-emerald-900 to-teal-950' : 'bg-gradient-to-br from-rose-800 via-rose-900 to-slate-950'}`}>
+      <header className={`admin-movement-hero relative overflow-hidden rounded-2xl p-4 text-white shadow-lg sm:p-6 ${intake ? 'bg-gradient-to-br from-emerald-800 via-emerald-900 to-teal-950' : 'bg-gradient-to-br from-rose-800 via-rose-900 to-slate-950'}`}>
         <div className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/10 blur-2xl" />
         <div className="relative flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -101,7 +103,7 @@ export function StockMovementPage({ type }: { type: 'PURCHASE' | 'SPOILAGE' }) {
               {intake ? <PackagePlus className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5" />}
               {intake ? 'Anbar girişi' : 'Anbar çıxışı'}
             </span>
-            <h1 className="mt-2 text-2xl font-black">{intake ? 'Mal Qəbulu' : 'Xarab Olmuş Məhsullar'}</h1>
+            <h1 className="mt-2 text-xl font-black sm:text-2xl">{intake ? 'Mal Qəbulu' : 'Xarab Olmuş Məhsullar'}</h1>
             <p className="mt-1.5 max-w-xl text-sm text-white/75">{intake ? 'Qəbul etdiyiniz məhsulun variantını, sayını və maya dəyərini qeyd edin — sistem avtomatik stok və tarixçə yeniləyir.' : 'Satışa yararsız məhsulu variant üzrə stokdan çıxarın. Səbəb mütləq yazılmalıdır.'}</p>
           </div>
           <div className="flex flex-wrap gap-2 text-xs">
@@ -128,7 +130,7 @@ export function StockMovementPage({ type }: { type: 'PURCHASE' | 'SPOILAGE' }) {
         </motion.div>
       )}
       {inventory.isError && <p role="alert">Stok yüklənmədi. <button className="underline" onClick={() => void inventory.refetch()}>Yenidən yoxla</button></p>}
-      <form onSubmit={submit} className="rounded-ui border border-ui-line bg-ui-surface p-5 shadow-ui">
+      <form onSubmit={submit} className="admin-movement-form rounded-ui border border-ui-line bg-ui-surface p-4 shadow-ui sm:p-5">
         <div className="mb-4 flex items-center gap-2 border-b border-slate-100 pb-3">
           <span className={`grid h-8 w-8 place-items-center rounded-lg ${intake ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
             {intake ? <PackagePlus className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
@@ -165,12 +167,24 @@ export function StockMovementPage({ type }: { type: 'PURCHASE' | 'SPOILAGE' }) {
           <h2 className="flex items-center gap-2 text-lg font-black text-slate-900">
             <PackageCheck className="h-5 w-5 text-emerald-700" /> Stok tarixçəsi
           </h2>
-          <label className={field}>Bakı tarixi<input type="date" value={date} onChange={event => { if (event.target.value) { setDate(event.target.value); setPage(1); } }} /></label>
+          <div className="flex flex-wrap items-center gap-2">
+            {dayStats && dayStats.count > 0 && (
+              <WhatsAppShareButton size="sm" label="WhatsApp-a göndər" text={stockMovementWhatsappText({
+                title: intake ? 'Mal qəbulu xülasəsi' : 'Xarab olma xülasəsi',
+                date,
+                count: dayStats.count,
+                totalIn: dayStats.totalIn,
+                totalOut: dayStats.totalOut,
+                costSum: dayStats.costSum,
+              })} />
+            )}
+            <label className={field}>Bakı tarixi<input type="date" value={date} onChange={event => { if (event.target.value) { setDate(event.target.value); setPage(1); } }} /></label>
+          </div>
         </div>
         {history.isPending && <p role="status" className="py-6 text-center text-sm text-slate-500">Yüklənir…</p>}
         {history.isError && <p role="alert" className="py-4 text-sm">Tarixçə yüklənmədi. <button className="underline" onClick={() => void history.refetch()}>Yenidən yoxla</button></p>}
         {history.data?.items.length === 0 && <p className="py-6 text-center text-sm text-slate-500">Bu tarixdə əməliyyat qeydə alınmayıb.</p>}
-        <ul className="divide-y divide-slate-100">
+        <ul className="admin-movement-history divide-y divide-slate-100">
           {history.data?.items.map(row => {
             const item = inventory.data?.find(entry => entry.productId === row.productId);
             const packIndex = item?.variants.findIndex(entry => entry.id === row.variantId) ?? -1;

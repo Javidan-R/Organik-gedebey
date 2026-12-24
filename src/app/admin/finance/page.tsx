@@ -835,7 +835,7 @@ export default function FinancePage() {
           </div>
           <Input label="Qeyd" value={dailyForm.note || ''} onChange={(val: string) => setDailyForm({ ...dailyForm, note: val })} placeholder="Məs: POS problemləri, tədarükçü ödənişi" />
           <button onClick={addDailyLog} className="w-full h-11 rounded-xl bg-emerald-600 text-white font-semibold hover:bg-emerald-700 shadow">Gündəlik Qeydi Saxla</button>
-          <div className="border rounded-xl overflow-hidden max-h-[260px]">
+          <div className="border rounded-xl overflow-auto max-h-[260px]">
             <table className="w-full text-xs md:text-sm">
               <thead className="bg-emerald-50 text-emerald-800 font-semibold">
                 <tr><th className="p-2">Tarix</th><th>Gəlir</th><th>Xərc</th><th>Mənfəət</th><th>Qeyd</th></tr>
@@ -887,7 +887,7 @@ export default function FinancePage() {
       <section className="grid lg:grid-cols-[1.4fr_1.2fr] gap-6">
         <div className="p-5 bg-ui-surface border border-ui-line rounded-ui shadow-ui">
           <div className="flex justify-between items-center mb-3"><h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2"><TrendingUp className="w-4 h-4 text-emerald-700" />Ən çox qazanc gətirən məhsullar</h2><span className="text-[11px] text-slate-500">İlk 8 · real satış və maya dəyəri əsasında</span></div>
-          <div className="max-h-[320px] overflow-y-auto border border-ui-line rounded-xl">
+          <div className="max-h-[320px] overflow-auto border border-ui-line rounded-xl">
             <table className="w-full text-xs md:text-sm">
               <thead className="bg-slate-50"><tr><th className="p-2">Məhsul</th><th>Kateqoriya</th><th>Satılan</th><th>Gəlir</th><th>Mənfəət</th><th>Marja</th></tr></thead>
               <tbody>
@@ -916,7 +916,7 @@ export default function FinancePage() {
             <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2"><PackageSearch className="w-5 h-5 text-emerald-600" />Tədarükçülər</h2>
             <button disabled={!canManageFinance} onClick={() => { setEditingSupplier(undefined); setSupplierForm({ name: "", phone: "", email: "", address: "", note: "", paymentTermDays: 7 }); setFinanceActionError(""); setShowSupplierModal(true); }} className="text-xs bg-emerald-50 text-emerald-700 px-3 py-1.5 rounded-lg hover:bg-emerald-100 font-semibold">+ Yeni tədarükçi</button>
           </div>
-          <div className="max-h-[300px] overflow-y-auto border border-ui-line rounded-xl">
+          <div className="max-h-[300px] overflow-auto border border-ui-line rounded-xl">
             <table className="w-full text-xs md:text-sm">
               <thead className="bg-slate-50 sticky top-0"><tr><th className="p-2">Ad</th><th>Telefon</th><th>Ödəniş müddəti</th><th>Borc</th>{canManageFinance && <th>İdarəetmə</th>}</tr></thead>
               <tbody>
@@ -953,7 +953,7 @@ export default function FinancePage() {
             <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2"><Wallet className="w-5 h-5 text-emerald-600" />Hesablar</h2>
             <button disabled={!canManageFinance} onClick={() => setShowAccountModal(true)} className="text-xs bg-emerald-50 text-emerald-700 px-3 py-1.5 rounded-lg hover:bg-emerald-100 font-semibold">+ Yeni hesab</button>
           </div>
-          <div className="max-h-[300px] overflow-y-auto border border-ui-line rounded-xl">
+          <div className="max-h-[300px] overflow-auto border border-ui-line rounded-xl">
             <table className="w-full text-xs md:text-sm">
               <thead className="bg-slate-50 sticky top-0"><tr><th className="p-2">Ad</th><th>Növ</th><th>Balans</th></tr></thead>
               <tbody>
@@ -977,7 +977,7 @@ export default function FinancePage() {
             <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2"><ShoppingBag className="w-5 h-5 text-emerald-600" />Alışlar</h2>
             <button onClick={() => setShowPurchaseModal(true)} className="text-xs bg-emerald-50 text-emerald-700 px-3 py-1.5 rounded-lg hover:bg-emerald-100 font-semibold">+ Yeni alış</button>
           </div>
-          <div className="max-h-[300px] overflow-y-auto border border-ui-line rounded-xl">
+          <div className="max-h-[300px] overflow-auto border border-ui-line rounded-xl">
             <table className="w-full text-xs md:text-sm">
               <thead className="bg-slate-50 sticky top-0"><tr><th className="p-2">Tarix</th><th>Məhsul</th><th>Miqdar</th><th>Maya</th><th>Cəmi</th></tr></thead>
               <tbody>
@@ -1004,7 +1004,7 @@ export default function FinancePage() {
             <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2"><CreditCard className="w-5 h-5 text-emerald-600" />Ödənişlər</h2>
             <button onClick={() => setShowPaymentModal(true)} className="text-xs bg-emerald-50 text-emerald-700 px-3 py-1.5 rounded-lg hover:bg-emerald-100 font-semibold">+ Yeni ödəniş</button>
           </div>
-          <div className="max-h-[300px] overflow-y-auto border border-ui-line rounded-xl">
+          <div className="max-h-[300px] overflow-auto border border-ui-line rounded-xl">
             <table className="w-full text-xs md:text-sm">
               <thead className="bg-slate-50 sticky top-0"><tr><th className="p-2">Tarix</th><th>Tədarükçi</th><th>Hesab</th><th>Məbləğ</th></tr></thead>
               <tbody>

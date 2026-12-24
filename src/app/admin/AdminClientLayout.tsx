@@ -13,7 +13,7 @@ import {
   CreditCard,
   ArrowRight, Info, XCircle, LineChart, UserRoundCheck,
   BookOpen, ClipboardList, PackageSearch, Grid2X2,
-  Calendar,
+  Calendar, CalendarClock,
 } from "lucide-react";
 import Link from "next/link";
 import { useState, useEffect, useRef, useCallback, type RefObject } from "react";
@@ -24,7 +24,9 @@ import type { Notification } from '@/types/notification';
 import { NotificationProvider, useNotifications } from "@/contexts/NotificationContext";
 import { useNavigationCounts } from "@/hooks/useNavigationCounts";
 import type { NavigationCounts } from "@/hooks/useNavigationCounts";
+import { AdminHealthBadge } from "@/components/admin/AdminHealthBadge";
 import "@/components/admin/admin-mobile.css";
+import "@/components/admin/admin-ops-mobile.css";
 
 // ============================================================
 // Types
@@ -56,6 +58,7 @@ type GroupedNavItem = {
 const navItems: NavItem[] = [
   { id: "dash", href: "/admin/dashboard", label: "Dashboard", icon: <LayoutDashboard className="w-4 h-4" />, type: "link" },
   { id: "fresh-today", href: "/admin/fresh-today", label: "Bugün Gələnlər", icon: <Calendar className="w-4 h-4" />, type: "link" },
+  { id: "store-order", href: "/admin/store-order", label: "Sabahkı Sifariş", icon: <CalendarClock className="w-4 h-4" />, type: "link" },
   { id: "sales-group-title", href: "#", label: "Satış & Sifarişlər", icon: <ShoppingCart className="w-4 h-4" />, type: "group-title", groupId: "sales" },
   { id: "orders", href: "/admin/orders", label: "Bütün Sifarişlər", icon: <ClipboardList className="w-4 h-4" />, type: "group-link", groupId: "sales", badgeKey: "pendingOrders" },
   { id: "new-sale", href: "/admin/sales/new", label: "Satış qeydiyyatı", icon: <ClipboardList className="w-4 h-4" />, type: "group-link", groupId: "sales" },
@@ -475,6 +478,7 @@ function TopHeader({ onMenuClick, onSearchTrigger }: { onMenuClick: () => void; 
       </div>
 
       <div className="flex items-center gap-2">
+        <AdminHealthBadge />
         <div className="hidden xl:flex flex-col items-end mr-2">
           <span className="text-[12px] font-mono font-semibold text-slate-800 tabular-nums">{time}</span>
           <span className="text-[10px] text-slate-400 capitalize">{date}</span>
@@ -483,10 +487,10 @@ function TopHeader({ onMenuClick, onSearchTrigger }: { onMenuClick: () => void; 
         <motion.button
           whileTap={{ scale: 0.95 }}
           onClick={onSearchTrigger}
-          className="flex items-center gap-2 pl-3 pr-2 h-9 rounded-xl bg-slate-100/80 border border-transparent text-slate-400 hover:text-slate-700 text-[12px] w-36 md:w-48"
+          className="flex items-center gap-2 pl-3 pr-2 h-9 rounded-xl bg-slate-100/80 border border-transparent text-slate-400 hover:text-slate-700 text-[12px] w-10 sm:w-36 md:w-48"
         >
           <Search className="w-3.5 h-3.5 flex-shrink-0" />
-          <span className="flex-1 text-left">Axtarış...</span>
+          <span className="hidden sm:inline flex-1 text-left">Axtarış...</span>
           <kbd className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-ui-surface border border-ui-line rounded text-[9px] font-mono text-slate-400 shadow-ui">
             <Command className="w-2.5 h-2.5" />K
           </kbd>
@@ -574,7 +578,7 @@ function Sidebar({
         initial={false}
         animate={{ width: collapsed ? 68 : 264 }}
         transition={{ duration: 0.22, ease: [0.4, 0, 0.2, 1] }}
-        className={`fixed top-0 left-0 h-screen z-50 flex flex-col bg-white/95 backdrop-blur-xl border-r border-slate-200/60 shadow-2xl lg:relative lg:translate-x-0 ${
+        className={`admin-sidebar-drawer fixed top-0 left-0 h-screen z-50 flex flex-col bg-white/95 backdrop-blur-xl border-r border-slate-200/60 shadow-2xl lg:relative lg:translate-x-0 ${
           open ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         }`}
       >
@@ -615,11 +619,31 @@ function Sidebar({
           </div>
         </div>
 
-        <nav className="flex-1 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-1 scrollbar-none">
+        {/* Mobil sürətli keçidlər — əsas əməliyyatlar bir toxunuşda */}
+        <div className="admin-sidebar-quick" aria-label="Sürətli keçidlər">
+          {[
+            { href: '/admin/fresh-today', icon: <Calendar className="w-[18px] h-[18px]" />, label: 'Gələnlər' },
+            { href: '/admin/store-order', icon: <CalendarClock className="w-[18px] h-[18px]" />, label: 'Plan' },
+            { href: '/admin/sales/new', icon: <ClipboardList className="w-[18px] h-[18px]" />, label: 'Satış' },
+            { href: '/admin/orders', icon: <ShoppingCart className="w-[18px] h-[18px]" />, label: 'Sifariş' },
+            { href: '/admin/inventory/intake', icon: <Warehouse className="w-[18px] h-[18px]" />, label: 'Qəbul' },
+            { href: '/admin/summary/daily', icon: <TrendingUp className="w-[18px] h-[18px]" />, label: 'Hesabat' },
+            { href: '/admin/whatsapp/inbox', icon: <MessageSquare className="w-[18px] h-[18px]" />, label: 'WhatsApp' },
+            { href: '/admin/retail', icon: <LineChart className="w-[18px] h-[18px]" />, label: 'Uçot' },
+            { href: '/admin/inventory/spoilage', icon: <AlertTriangle className="w-[18px] h-[18px]" />, label: 'Xarab' },
+          ].map(item => (
+            <Link key={item.href} href={item.href} onClick={onClose}>
+              {item.icon}
+              <span>{item.label}</span>
+            </Link>
+          ))}
+        </div>
+
+        <nav className="admin-sidebar-nav flex-1 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-1 scrollbar-none">
           {navGroups.map((group, gIdx) => (
             <div key={gIdx}>
               {!collapsed && (
-                <p className="text-[9px] font-bold text-slate-400 uppercase tracking-[0.18em] px-2 py-1.5 mb-0.5">
+                <p className="admin-sidebar-group-label px-2 py-1.5 mb-0.5">
                   {group.label}
                 </p>
               )}
@@ -630,7 +654,7 @@ function Sidebar({
                   const active = isActive(item.href ?? "");
                   const badgeValue = item.badgeKey ? counts[item.badgeKey] : undefined;
                   return (
-                    <li key={idx}>
+                    <li key={idx} style={{ ['--admin-i' as string]: Math.min(gIdx * 8 + idx, 24) }}>
                       <Link
                         href={item.href ?? "#"}
                         onClick={onClose}

@@ -18,6 +18,7 @@ import {
   Search,
   Filter,
   Sparkles,
+  ChevronLeft,
 } from 'lucide-react'
 
 interface ChatSession {
@@ -133,7 +134,7 @@ export default function AdminChatPage() {
   )
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 p-6">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 p-3 sm:p-6">
       {error && <p role="alert" className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
       <div className="max-w-7xl mx-auto">
         {/* Header */}
@@ -142,13 +143,13 @@ export default function AdminChatPage() {
           animate={{ opacity: 1, y: 0 }}
           className="mb-8"
         >
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-4">
               <div className="w-12 h-12 bg-gradient-to-br from-emerald-500 to-green-600 rounded-2xl flex items-center justify-center shadow-lg">
                 <MessageSquare className="w-6 h-6 text-white" />
               </div>
               <div>
-                <h1 className="text-3xl font-bold text-slate-800">Dəstək Chatı</h1>
+                <h1 className="text-2xl sm:text-3xl font-bold text-slate-800">Dəstək Chatı</h1>
                 <p className="text-slate-500">Müştəri mesajlarını idarə edin</p>
               </div>
             </div>
@@ -160,7 +161,7 @@ export default function AdminChatPage() {
                   placeholder="Axtar..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-10 pr-4 py-2 border border-ui-line rounded-xl text-sm focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/10 w-64"
+                  className="pl-10 pr-4 py-2 border border-ui-line rounded-xl text-sm focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/10 w-full sm:w-64"
                 />
               </div>
               <button className="flex items-center gap-2 bg-ui-surface border border-ui-line px-4 py-2 rounded-ui-sm text-sm text-ui-muted hover:bg-slate-50 transition-colors">
@@ -172,12 +173,12 @@ export default function AdminChatPage() {
         </motion.div>
 
         {/* Main Content */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="chat-workspace grid grid-cols-1 lg:grid-cols-3 gap-6" data-chat-open={Boolean(selectedSession)}>
           {/* Sessions List */}
           <motion.div
             initial={{ opacity: 0, x: -20 }}
             animate={{ opacity: 1, x: 0 }}
-            className="bg-ui-surface rounded-ui-lg shadow-xl border border-ui-line overflow-hidden"
+            className="chat-session-pane bg-ui-surface rounded-ui-lg shadow-xl border border-ui-line overflow-hidden"
           >
             <div className="p-4 border-b border-slate-100 bg-gradient-to-r from-slate-50 to-white">
               <div className="flex items-center justify-between">
@@ -191,7 +192,7 @@ export default function AdminChatPage() {
               </div>
             </div>
 
-            <div className="h-[calc(100vh-300px)] overflow-y-auto">
+            <div className="chat-session-list h-[calc(100vh-300px)] overflow-y-auto">
               {loading ? (
                 <div className="p-8 text-center text-slate-400">
                   <div className="animate-spin w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full mx-auto mb-3" />
@@ -254,7 +255,7 @@ export default function AdminChatPage() {
           <motion.div
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
-            className="lg:col-span-2 bg-ui-surface rounded-ui-lg shadow-xl border border-ui-line overflow-hidden flex flex-col"
+            className="chat-pane lg:col-span-2 bg-ui-surface rounded-ui-lg shadow-xl border border-ui-line overflow-hidden flex flex-col"
           >
             {!selectedSession ? (
               <div className="flex-1 flex items-center justify-center p-12">
@@ -284,9 +285,13 @@ export default function AdminChatPage() {
               <>
                 {/* Chat Header */}
                 <div className="p-4 border-b border-slate-100 bg-gradient-to-r from-slate-50 to-white">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 bg-gradient-to-br from-emerald-500 to-green-600 rounded-xl flex items-center justify-center">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <button type="button" aria-label="Söhbətlərə qayıt" onClick={() => setSelectedSession(null)}
+                        className="lg:hidden w-9 h-9 -ml-1 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <div className="w-10 h-10 bg-gradient-to-br from-emerald-500 to-green-600 rounded-xl flex items-center justify-center shrink-0">
                         <User className="w-5 h-5 text-white" />
                       </div>
                       <div>
@@ -311,7 +316,7 @@ export default function AdminChatPage() {
                 </div>
 
                 {/* Messages */}
-                <div className="flex-1 overflow-y-auto p-6 space-y-4 bg-gradient-to-b from-slate-50 to-white">
+                <div className="flex-1 overflow-y-auto p-3 sm:p-6 space-y-4 bg-gradient-to-b from-slate-50 to-white">
                   <AnimatePresence initial={false}>
                     {messages.map((message) => (
                       <motion.div
@@ -355,7 +360,7 @@ export default function AdminChatPage() {
                 </div>
 
                 {/* Input */}
-                <div className="p-4 border-t border-ui-line bg-ui-surface">
+                <div className="p-3 sm:p-4 border-t border-ui-line bg-ui-surface">
                   <div className="flex items-end gap-3">
                     <div className="flex-1 relative">
                       <textarea

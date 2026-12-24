@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, memo, type ReactNode, useDeferredValue, useMemo, useState } from 'react';
+import { Fragment, memo, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MotionConfig } from '@/lib/motion';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -33,6 +33,7 @@ import { HomeShoppingGuide } from './HomeShoppingGuide';
 import { HomePastureCallToAction, HomeTestimonials, HomeValues } from '@/components/ui/organisms/HomePastureSections';
 import { RegionCollection } from '@/components/ui/organisms/RegionCollection';
 import { LazySection, RevealItem } from '@/components/ui/molecules/LazySection';
+import { SocialFollow } from '@/components/storefront/SocialFollow';
 
 const HowItWorksModal = dynamic(() => import('@/components/ui/molecules/HowItWorksModal').then(m => m.HowItWorksModal), { ssr: false });
 const FreshTodayStoryModal = dynamic(() => import('@/components/ui/molecules/FreshTodayStoryModal').then(m => m.FreshTodayStoryModal), { ssr: false });
@@ -98,6 +99,26 @@ export function HomePageClient({ initialData, settings, referenceTime, initialLo
   ).slice(0, 8), [collections, activeTab, deferredSearch, inStockOnly]);
 
   const newArrivals = useMemo(() => selectFreshArrivals(products, referenceTime).slice(0, 10), [products, referenceTime]);
+
+  /* "Bu gün gələnlər" auto-modal: istifadəçi bir neçə saat ərzində
+     sayta qayıdıbsa, ilk yeni məhsul story modalı kimi açılır.
+     Gündə bir dəfə-ish (3 saatlıq pəncərə) avtomatik göstərilir. */
+  const autoStoryOpened = useRef(false);
+  useEffect(() => {
+    if (autoStoryOpened.current || newArrivals.length === 0) return;
+    autoStoryOpened.current = true;
+    const KEY = 'yaylaq-fresh-autopen-at';
+    const LAST_OPEN_GAP = 3 * 60 * 60 * 1000; // 3 saat
+    try {
+      const last = Number(window.localStorage.getItem(KEY) || 0);
+      if (Date.now() - last < LAST_OPEN_GAP) return;
+      window.localStorage.setItem(KEY, String(Date.now()));
+    } catch { /* storage əlçatan deyil — yenə də göstər */ }
+    const timer = window.setTimeout(() => {
+      setStorySession(current => current ?? { items: newArrivals, index: 0 });
+    }, 1600);
+    return () => window.clearTimeout(timer);
+  }, [newArrivals]);
   const stories = useMemo<FreshStoryItem[]>(() => newArrivals.map(p => ({
     id: p.id, productName: p.name, farmName: p.originRegion || 'Yaylaq',
     region: p.originRegion || 'Azərbaycan', farmerInitials: (p.originRegion || 'Yaylaq').slice(0, 2).toLocaleUpperCase('az'),
@@ -229,6 +250,7 @@ export function HomePageClient({ initialData, settings, referenceTime, initialLo
     {layout.map(({ id }) => (
       <Fragment key={id}>{sections[id]}</Fragment>
     ))}
+    <SocialFollow />
     {storySession && <FreshTodayStoryModal open initialIndex={storySession.index} onClose={() => setStorySession(null)} items={storySession.items} />}
     {showHowItWorks && <HowItWorksModal open onClose={() => setShowHowItWorks(false)} />}
   </MotionConfig>;

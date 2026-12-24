@@ -10,6 +10,7 @@ import StoreFooter from '@/components/StoreFooter';
 import { StorefrontFrame } from '@/components/auth/StorefrontFrame';
 import { StorefrontRuntime } from '@/components/storefront/StorefrontRuntime';
 import { StorefrontWidgets } from '@/components/storefront/StorefrontWidgets';
+import { ScrollToTop } from '@/components/storefront/ScrollToTop';
 import { MaintenanceScreen } from '@/components/storefront/MaintenanceScreen';
 import { storefrontAppearanceKeys } from '@/lib/storefront/appearance';
 import { getRuntimeSettings, sanitizeCss, sanitizeJs } from '@/lib/storefront/runtime-settings';
@@ -55,6 +56,7 @@ export default async function StorefrontLayout({ children }: { children: React.R
           {children}
         </StorefrontFrame>
         <StorefrontWidgets />
+        <ScrollToTop />
         <StorefrontActivityTracker />
     </StorefrontThemeProvider>
   );

@@ -6,15 +6,17 @@ import { products, productImages, productVariants } from '@/lib/db/schema';
 import { matchesRegion, productRegions, regionById, type ProductRegion } from '@/lib/commerce/regions';
 import { getRuntimeSettings } from '@/lib/storefront/runtime-settings';
 import { logger } from '@/lib/logger';
+import { withDbRetry } from '@/lib/db/retry';
 
 const getRegionCatalog = unstable_cache(async (regions: ProductRegion[]) => {
   const availablePack = db.select({ id: productVariants.id }).from(productVariants)
     .where(and(eq(productVariants.productId, products.id), gt(productVariants.stock, 0)));
-  const rows = await db.select({
+  const rows = await withDbRetry(() => db.select({
     id: products.id, origin: products.originRegion, name: products.name, slug: products.slug,
   }).from(products).where(and(
     eq(products.archived, false), isNotNull(products.originRegion), exists(availablePack),
-  )).orderBy(desc(products.isFeatured), desc(products.createdAt), asc(products.id));
+  )).orderBy(desc(products.isFeatured), desc(products.createdAt), asc(products.id)),
+  { retries: 3, baseDelayMs: 200, maxDelayMs: 2200 });
 
   const counts: Record<string, number> = {};
   const samples: Record<string, typeof rows> = {};
@@ -41,10 +43,11 @@ export async function GET(request: Request) {
         return NextResponse.json({ products: sample.map(({ id }) => ({ id })) });
       }
       if (!sample.length) return NextResponse.json({ products: [] });
-      const images = await db.selectDistinctOn([productImages.productId], {
+      const images = await withDbRetry(() => db.selectDistinctOn([productImages.productId], {
         productId: productImages.productId, url: productImages.url,
       }).from(productImages).where(inArray(productImages.productId, sample.map(product => product.id)))
-        .orderBy(asc(productImages.productId), asc(productImages.displayOrder), asc(productImages.id));
+        .orderBy(asc(productImages.productId), asc(productImages.displayOrder), asc(productImages.id)),
+      { retries: 2, baseDelayMs: 200, maxDelayMs: 1500 });
       const byProduct = new Map(images.map(image => [image.productId, image.url]));
       return NextResponse.json({
         products: sample.map(({ id, name, slug }) => ({ id, name, slug, image: byProduct.get(id) ?? null })),

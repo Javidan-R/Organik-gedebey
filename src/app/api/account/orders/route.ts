@@ -16,9 +16,11 @@ export async function GET(request: NextRequest) {
     if (!params.success) return NextResponse.json({ error: 'Sifariş filtrləri düzgün deyil' }, { status: 400, headers });
     const { filter, page, limit } = params.data;
     const where = and(eq(orders.userId,user.id), filter === 'active' ? inArray(orders.status,[...active]) : filter === 'completed' ? inArray(orders.status,[...completed]) : undefined);
-    const [rows,[count]] = await Promise.all([
+    const [rows,[count],[delivered]] = await Promise.all([
       db.select(orderOverviewColumns).from(orders).where(where).orderBy(desc(orders.createdAt),desc(orders.id)).limit(limit).offset((page-1)*limit),
       db.select({ total:sql<number>`count(*)` }).from(orders).where(where),
+      /* "İlk 3 sifariş" imtiyazı yalnız DELIVERED sifarişləri sayır */
+      db.select({ total:sql<number>`count(*)` }).from(orders).where(and(eq(orders.userId,user.id),eq(orders.status,'DELIVERED'))),
     ]);
     const ids = rows.map(row=>row.id);
     const items = ids.length ? await db.select({ id: orderItems.id, orderId: orderItems.orderId, productName: orderItems.productName, variantName: orderItems.variantName, qty: orderItems.qty, priceAtOrder: orderItems.priceAtOrder, subtotal: orderItems.subtotal }).from(orderItems).where(inArray(orderItems.orderId,ids)) : [];
@@ -29,7 +31,7 @@ export async function GET(request: NextRequest) {
       else byOrder.set(item.orderId, [item]);
     }
     const total = Number(count?.total??0);
-    return NextResponse.json({ orders:rows.map(row=>({...row,items:byOrder.get(row.id)??[]})), pagination:{ page,limit,total,totalPages:Math.ceil(total/limit),hasMore:page*limit<total } },{headers});
+    return NextResponse.json({ orders:rows.map(row=>({...row,items:byOrder.get(row.id)??[]})), deliveredTotal:Number(delivered?.total??0), pagination:{ page,limit,total,totalPages:Math.ceil(total/limit),hasMore:page*limit<total } },{headers});
   } catch(error) {
     if(error instanceof AuthError)return NextResponse.json({error:error.message},{status:error.status,headers});
     return NextResponse.json({error:'Sifarişlər yüklənmədi. Yenidən cəhd edin.'},{status:503,headers});

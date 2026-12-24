@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { MessageSquare, PackageCheck, RefreshCw, Search, Send, Trash2 } from 'lucide-react';
+import { ChevronLeft, MessageSquare, PackageCheck, RefreshCw, Search, Send, Trash2 } from 'lucide-react';
 import { WhatsAppOrders } from '@/components/admin/WhatsAppOrders';
 import { useAdminAuth } from '@/hooks/useAdminAuth';
 import { orderDate } from '@/lib/commerce/order-view';
@@ -76,8 +76,8 @@ function Conversations({ initialPhone, orderId }: { initialPhone: string; orderI
   return (
     <section className="space-y-3">
       {failure && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">{failure.message}</p>}
-      <div className="grid gap-4 lg:grid-cols-[minmax(220px,1fr)_2fr]">
-        <aside className="rounded-ui border border-ui-line bg-ui-surface p-3">
+      <div className="wa-inbox-grid grid gap-4 lg:grid-cols-[minmax(220px,1fr)_2fr]" data-chat-open={Boolean(phone)}>
+        <aside className="wa-inbox-list rounded-ui border border-ui-line bg-ui-surface p-3">
           <div className="mb-3 flex gap-2">
             <label className="flex min-w-0 flex-1 items-center gap-2 rounded-ui-sm bg-ui-tint px-3"><Search size={16} /><span className="sr-only">Nömrəyə görə axtar</span>
               <input className="min-w-0 flex-1 py-2 text-sm outline-none" placeholder="Telefon nömrəsi" value={search} onChange={event => setSearch(event.target.value)} />
@@ -103,10 +103,16 @@ function Conversations({ initialPhone, orderId }: { initialPhone: string; orderI
             <button type="button" disabled={!list.data?.pagination.hasMore || list.isFetching} onClick={() => setOffset(value => value + 100)}>Növbəti</button>
           </div>}
         </aside>
-        <div className="min-h-72 rounded-ui border border-ui-line bg-ui-surface">
+        <div className="wa-inbox-chat min-h-72 rounded-ui border border-ui-line bg-ui-surface">
           {!phone ? <p className="p-6 text-sm text-slate-600">Mesajlara baxmaq üçün söhbət seçin.</p> : <>
-            <header className="flex items-center justify-between border-b border-slate-100 p-4">
-              <h2 className="font-bold">{phone}</h2>
+            <header className="flex items-center justify-between gap-2 border-b border-slate-100 p-3 sm:p-4">
+              <div className="flex min-w-0 items-center gap-2">
+                <button type="button" aria-label="Söhbətlərə qayıt" onClick={() => setPhone('')}
+                  className="wa-inbox-back -ml-1 grid size-9 shrink-0 place-items-center rounded-xl bg-slate-100 text-slate-600 lg:hidden">
+                  <ChevronLeft size={17} />
+                </button>
+                <h2 className="truncate font-bold">{phone}</h2>
+              </div>
               {user?.role !== 'SELLER' && <button type="button" disabled={write.isPending} aria-label="Söhbəti sil" className="rounded-lg p-2 text-red-800"
                 onClick={() => { if (window.confirm('Söhbət silinsin?')) write.mutate({ method: 'DELETE', body: { phone } }); }}><Trash2 size={17} /></button>}
             </header>

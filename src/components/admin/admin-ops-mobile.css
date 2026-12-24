@@ -1,0 +1,537 @@
+/* ==========================================================================
+   admin-ops-mobile.css — əməliyyat səhifələrinin mobil dizayn sistemi
+   Fresh-today · Satış · Sifarişlər · Mal qəbulu/Xarab · Retail · Xərclər ·
+   Gündəlik hesabat · Sidebar
+   ========================================================================== */
+
+/* ── WhatsApp paylaşma düyməsi ─────────────────────────────────────────── */
+.admin-wa-share {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 40px; padding: 8px 14px; border-radius: 12px;
+  background: linear-gradient(135deg, #25d366, #128c7e);
+  color: #fff; font-size: 12px; font-weight: 800; letter-spacing: .01em;
+  text-decoration: none; border: 1px solid rgba(255,255,255,.25);
+  box-shadow: 0 6px 18px -6px rgba(18,140,126,.55);
+  transition: transform .16s ease, box-shadow .16s ease, filter .16s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.admin-wa-share svg { flex-shrink: 0; }
+.admin-wa-share:hover { filter: brightness(1.07); box-shadow: 0 10px 24px -6px rgba(18,140,126,.65); }
+.admin-wa-share:active { transform: scale(.95); }
+.admin-wa-share--sm { min-height: 36px; padding: 6px 11px; border-radius: 10px; font-size: 11px; gap: 5px; }
+.admin-wa-share--ghost {
+  background: #e8f7ef; color: #128c7e; border-color: #bfe6d4;
+  box-shadow: none;
+}
+.admin-wa-share--ghost:hover { background: #d6f0e4; }
+@media (prefers-reduced-motion: reduce) {
+  .admin-wa-share { transition: none; }
+}
+
+/* ── Ümumi mobil köməkçilər ────────────────────────────────────────────── */
+.admin-ops-stack { display: grid; gap: 14px; min-width: 0; }
+.admin-ops-card {
+  border: 1px solid #e4e9e0; border-radius: 16px; background: #fff;
+  padding: 16px; box-shadow: 0 1px 3px rgba(25,58,50,.05);
+}
+.admin-ops-card > header {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; margin-bottom: 12px; flex-wrap: wrap;
+}
+.admin-ops-card h2 { font-size: 15px; font-weight: 800; color: #1d4034; margin: 0; }
+.admin-ops-kicker {
+  font-size: 9px; font-weight: 800; letter-spacing: .14em;
+  text-transform: uppercase; color: #7d8f80;
+}
+
+/* Stats → üfüqi snap rail (mobil) */
+.admin-stat-rail {
+  display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory;
+  padding: 4px 2px 10px; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  mask-image: linear-gradient(90deg, #000 92%, transparent);
+}
+.admin-stat-rail::-webkit-scrollbar { display: none; }
+.admin-stat-rail > * {
+  flex: 0 0 auto; scroll-snap-align: start; min-width: 132px;
+}
+
+/* ── Fresh-today ───────────────────────────────────────────────────────── */
+/* Bulk action bar — alt nav-in üstündə qalxsın */
+@media (max-width: 1023px) {
+  .admin-fresh-bulk {
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px)) !important;
+    left: 12px !important; right: 12px !important;
+    border-radius: 18px !important;
+    box-shadow: 0 18px 40px -12px rgba(13,44,32,.55), 0 4px 12px rgba(0,0,0,.12) !important;
+  }
+}
+.admin-fresh-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+@media (max-width: 380px) {
+  .admin-fresh-stats { grid-template-columns: repeat(2, 1fr); }
+}
+/* Məhsul sətirləri — mobil kart effekti */
+.admin-fresh-row {
+  border-radius: 18px !important;
+  border: 1px solid #e8ede6 !important;
+  box-shadow: 0 1px 4px rgba(25,58,50,.05);
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+.admin-fresh-row:active { transform: scale(.985); }
+/* Expanded tab-lar mobil-də scroll rail */
+.admin-fresh-tabs {
+  display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+  padding: 10px 12px 2px; scroll-snap-type: x proximity;
+}
+.admin-fresh-tabs::-webkit-scrollbar { display: none; }
+.admin-fresh-tabs > button { scroll-snap-align: start; white-space: nowrap; flex-shrink: 0; }
+
+/* ── Satış qeydiyyatı (/admin/sales/new) ───────────────────────────────── */
+.admin-sale-layout { display: grid; gap: 16px; }
+@media (min-width: 1024px) {
+  .admin-sale-layout { grid-template-columns: 1.35fr 1fr; align-items: start; }
+}
+/* Mobil-də səbət (cari satış) yapışqan panel */
+@media (max-width: 1023px) {
+  .admin-sale-cart {
+    position: sticky; bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+    z-index: 30; box-shadow: 0 -8px 30px rgba(15,45,34,.14);
+    border-radius: 18px 18px 0 0; border-bottom: 0;
+    max-height: 46dvh; overflow-y: auto;
+  }
+}
+.admin-sale-product {
+  border: 1px solid #edf0e9; border-radius: 14px; padding: 10px 12px;
+  background: #fbfdf9; transition: border-color .15s ease, box-shadow .15s ease;
+}
+.admin-sale-product:hover { border-color: #cfe0cf; box-shadow: 0 2px 10px rgba(36,77,63,.07); }
+.admin-sale-variant {
+  min-height: 38px; border-radius: 10px;
+  border: 1px solid #dfe6dc; background: #fff;
+  font-size: 12px; font-weight: 700; color: #2c4a3c;
+  transition: transform .12s ease, background .15s ease, border-color .15s ease;
+}
+.admin-sale-variant:active { transform: scale(.95); }
+.admin-sale-variant[data-on="true"] {
+  background: #e7f2ea; border-color: #9dc7a8; color: #1d5c3a;
+}
+.admin-sale-qty-btn {
+  width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
+  border: 1px solid #dfe6dc; background: #fff; color: #2c4a3c;
+  transition: transform .12s ease, background .15s ease;
+}
+.admin-sale-qty-btn:active { transform: scale(.9); background: #eef4ec; }
+.admin-sale-submit {
+  min-height: 50px; border-radius: 14px; font-weight: 800; letter-spacing: .02em;
+  background: linear-gradient(135deg, #1d5c3a, #2e7d54);
+  box-shadow: 0 10px 24px -8px rgba(29,92,58,.55);
+  transition: transform .15s ease, filter .15s ease;
+}
+.admin-sale-submit:active { transform: scale(.98); }
+.admin-sale-submit:disabled { box-shadow: none; filter: saturate(.4); }
+
+/* ── Mal qəbulu / Xarab olma (StockMovementPage) ────────────────────────── */
+.admin-movement-hero { padding: 18px 16px !important; }
+@media (min-width: 640px) { .admin-movement-hero { padding: 24px !important; } }
+.admin-movement-hero h1 { font-size: 21px !important; }
+@media (min-width: 640px) { .admin-movement-hero h1 { font-size: 24px !important; } }
+.admin-movement-form { padding: 14px !important; }
+@media (min-width: 640px) { .admin-movement-form { padding: 20px !important; } }
+.admin-movement-field input,
+.admin-movement-field select {
+  min-height: 46px; font-size: 16px; /* iOS zoom qarşısı */
+}
+.admin-movement-history li {
+  border-radius: 12px; padding: 10px 8px;
+  transition: background .15s ease;
+}
+.admin-movement-history li:hover { background: #f6f9f4; }
+.admin-movement-history li + li { border-top: 1px dashed #e7ece3; }
+
+/* ── Retail (Mağaza uçotu) ──────────────────────────────────────────────── */
+@media (max-width: 760px) {
+  /* Tab-lar — yapışqan snap rail */
+  .retail-tabs {
+    position: sticky; top: 0; z-index: 25;
+    display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+    scroll-snap-type: x proximity; padding: 8px 2px;
+    background: linear-gradient(#fbfbf6 80%, rgba(251,251,246,0));
+  }
+  .retail-tabs::-webkit-scrollbar { display: none; }
+  .retail-tabs button {
+    scroll-snap-align: start; flex-shrink: 0; white-space: nowrap;
+    min-height: 40px; border-radius: 12px;
+    transition: transform .12s ease;
+  }
+  .retail-tabs button:active { transform: scale(.95); }
+  /* Hero stats — tək sütun axını */
+  .retail-hero-stats { display: grid; gap: 8px; }
+  .retail-hero-stats > span {
+    display: flex; justify-content: space-between; align-items: baseline;
+    padding: 8px 12px; border-radius: 12px; background: rgba(255,255,255,.08);
+  }
+  /* Panel padding sıxlaşır */
+  .retail-panel { padding: 14px !important; border-radius: 14px !important; }
+  .retail-panel-heading { flex-wrap: wrap; }
+  .retail-primary { min-height: 44px; }
+  /* Pagination bar mobil-də tam genişlik */
+  .retail-pagination { position: sticky; bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* ── Gündəlik hesabat / operations.css təkmilləşdirmələri ────────────────── */
+@media (max-width: 650px) {
+  .ops-daily-tabs {
+    display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none;
+    scroll-snap-type: x proximity; padding-bottom: 4px;
+  }
+  .ops-daily-tabs::-webkit-scrollbar { display: none; }
+  .ops-daily-tabs button {
+    scroll-snap-align: start; flex-shrink: 0; white-space: nowrap;
+    min-height: 42px; padding: 10px 14px;
+  }
+  /* Range toolbar — mobil-də 2 sətir nizamlı axın */
+  .ops-range { border-radius: 14px; padding: 10px; gap: 8px; }
+  .ops-range .ops-button { min-height: 40px; }
+  /* Sifariş cədvəli mobil kartları */
+  .ops-table-scroll { border-radius: 12px; }
+  .ops-table th { font-size: 8px; padding: 10px 8px; }
+  .ops-table td { font-size: 11px; padding: 12px 8px; }
+  /* Reconcile kartları */
+  .ops-reconcile > div { padding: 14px; }
+  .ops-reconcile strong { font-size: 20px; }
+  /* Form input-lar 16px — iOS auto-zoom qarşısı */
+  .ops-field input, .ops-field textarea, .ops-field select,
+  .ops-search { font-size: 16px; }
+}
+
+/* ── Sidebar (sol menyu) mobil polish ───────────────────────────────────── */
+@media (max-width: 1023px) {
+  /* Drawer — tam hündürlük, sağ kənar yumşaq keçid */
+  .admin-sidebar-drawer {
+    box-shadow: -24px 0 60px -20px rgba(15,45,34,.45) !important;
+    border-right: 1px solid #e6ebe2;
+  }
+  /* Nav — ayrıca scrollbar +-item press */
+  .admin-sidebar-nav { scrollbar-width: thin; scrollbar-color: #d4ddd0 transparent; }
+  .admin-sidebar-nav a:active { transform: scale(.98); }
+  /* Qrup başlıqları */
+  .admin-sidebar-group-label {
+    font-size: 9px; font-weight: 800; letter-spacing: .16em;
+    text-transform: uppercase; color: #9aa898;
+  }
+  /* Sürətli keçidlər grid */
+  .admin-sidebar-quick {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+    padding: 10px 12px; border-bottom: 1px solid #eef1ea;
+  }
+  .admin-sidebar-quick a {
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    padding: 8px 2px; border-radius: 12px; font-size: 9px; font-weight: 700;
+    color: #5c7163; text-decoration: none;
+    transition: background .15s ease, transform .12s ease;
+  }
+  .admin-sidebar-quick a:active { transform: scale(.93); background: #eef4ec; }
+  .admin-sidebar-quick svg { width: 18px; height: 18px; }
+}
+@media (min-width: 1024px) {
+  .admin-sidebar-quick { display: none; }
+}
+/* Sidebar link entrance — ilk açılışda kaskad */
+@media (max-width: 1023px) {
+  .admin-sidebar-drawer nav li {
+    animation: adminNavIn .3s ease backwards;
+    animation-delay: calc(var(--admin-i, 0) * 18ms);
+  }
+}
+@keyframes adminNavIn {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-sidebar-drawer nav li { animation: none !important; }
+  .admin-fresh-row, .admin-sale-variant, .admin-sale-qty-btn,
+  .retail-tabs button, .ops-daily-tabs button { transition: none !important; }
+}
+
+/* ── Safe-area ümumi ────────────────────────────────────────────────────── */
+.admin-safe-top { padding-top: env(safe-area-inset-top, 0px); }
+.admin-safe-bottom { padding-bottom: env(safe-area-inset-bottom, 0px); }
+
+/* ── Bottom nav üstündə yapışqan elementlər üçün boşluq ────────────────── */
+.admin-nav-clearance { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+@media (min-width: 1024px) { .admin-nav-clearance { padding-bottom: 0; } }
+
+/* ==========================================================================
+   Əlavə mobil sistem — toast, chat/WhatsApp focus mode, KPI, chip rail
+   ========================================================================== */
+
+/* Toast-lar alt nav-in üstündə */
+.admin-toast-safe {
+  bottom: calc(76px + env(safe-area-inset-bottom, 0px)) !important;
+}
+@media (min-width: 1024px) {
+  .admin-toast-safe { bottom: 24px !important; }
+}
+
+/* ── WhatsApp inbox — mobil focus mode ──────────────────────────────────── */
+@media (max-width: 1023px) {
+  .wa-inbox-grid[data-chat-open="true"] .wa-inbox-list { display: none; }
+  .wa-inbox-grid[data-chat-open="false"] .wa-inbox-chat { display: none; }
+  .wa-inbox-chat { min-height: 60dvh; }
+  .wa-inbox-chat .max-h-\[52vh\] { max-height: calc(100dvh - 240px); }
+}
+
+/* ── Dəstək chatı — mobil focus mode ────────────────────────────────────── */
+@media (max-width: 1023px) {
+  .chat-workspace[data-chat-open="true"] .chat-session-pane { display: none; }
+  .chat-workspace[data-chat-open="false"] .chat-pane { display: none; }
+  .chat-session-list { height: auto !important; max-height: 52dvh; }
+  .chat-pane { min-height: 60dvh; }
+}
+
+/* ── Ümumi KPI grid ─────────────────────────────────────────────────────── */
+.admin-kpi-grid {
+  display: grid; gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (min-width: 640px) { .admin-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.admin-kpi-card {
+  border: 1px solid #e4e9e0; border-radius: 14px; background: #fff;
+  padding: 14px; min-width: 0;
+}
+.admin-kpi-card .admin-kpi-value {
+  font-size: 20px; font-weight: 800; color: #1d4034;
+  font-variant-numeric: tabular-nums; letter-spacing: -.02em;
+  overflow-wrap: anywhere;
+}
+.admin-kpi-card .admin-kpi-label {
+  font-size: 10px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .08em; color: #7d8f80; margin-top: 4px;
+}
+
+/* ── Chip rail — filtr/sort üfüqi scroll ────────────────────────────────── */
+.admin-chip-rail {
+  display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none;
+  scroll-snap-type: x proximity; padding: 2px;
+  -webkit-overflow-scrolling: touch;
+  mask-image: linear-gradient(90deg, #000 90%, transparent);
+}
+.admin-chip-rail::-webkit-scrollbar { display: none; }
+.admin-chip-rail > * { scroll-snap-align: start; flex-shrink: 0; }
+.admin-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 38px; padding: 8px 14px; border-radius: 12px;
+  border: 1px solid #dfe6dc; background: #fff;
+  font-size: 12px; font-weight: 700; color: #3c5a48;
+  white-space: nowrap; cursor: pointer;
+  transition: transform .12s ease, background .15s ease, border-color .15s ease;
+}
+.admin-chip:active { transform: scale(.95); }
+.admin-chip[aria-pressed="true"], .admin-chip.is-active {
+  background: #1d5c3a; border-color: #1d5c3a; color: #fff;
+}
+
+/* ── Səhifə başlığı mobil ───────────────────────────────────────────────── */
+.admin-page-head { min-width: 0; }
+.admin-page-head h1 {
+  font-size: 20px !important; line-height: 1.2 !important;
+  letter-spacing: -.02em; overflow-wrap: anywhere;
+}
+@media (min-width: 640px) {
+  .admin-page-head h1 { font-size: 26px !important; }
+}
+.admin-page-head .admin-page-sub {
+  font-size: 12px; color: #7d8f80; margin-top: 4px;
+}
+
+/* ── Cədvəl scroll wrapper polish ───────────────────────────────────────── */
+.admin-table-x {
+  overflow-x: auto; -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin; border-radius: 12px;
+}
+.admin-table-x table { min-width: 560px; }
+.admin-table-x thead th {
+  position: sticky; top: 0; z-index: 2;
+  background: #f4f7f1; font-size: 10px; font-weight: 800;
+  text-transform: uppercase; letter-spacing: .07em; color: #63795f;
+}
+.admin-table-x tbody tr { transition: background .12s ease; }
+.admin-table-x tbody tr:hover { background: #f8faf5; }
+.admin-table-x tbody tr:active { background: #eef4ea; }
+
+/* ── Skeleton kart ──────────────────────────────────────────────────────── */
+.admin-skeleton-card {
+  border-radius: 14px; border: 1px solid #e8ede4;
+  background: linear-gradient(100deg, #eef1e8 40%, #f8f9f3 50%, #eef1e8 60%);
+  background-size: 200% 100%;
+  animation: adminShimmer 1.4s ease-in-out infinite;
+  min-height: 96px;
+}
+@keyframes adminShimmer { to { background-position: -200% 0; } }
+
+/* ── Fixed bottom element-lər üçün safe area ────────────────────────────── */
+.admin-bottom-safe {
+  padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+}
+@media (min-width: 1024px) { .admin-bottom-safe { padding-bottom: 0; } }
+
+/* ── Link card (sidebar/dashboard qısayolları) ──────────────────────────── */
+.admin-link-card {
+  display: flex; align-items: center; gap: 12px;
+  padding: 14px; border-radius: 16px;
+  border: 1px solid #e4e9e0; background: #fff;
+  text-decoration: none; color: inherit;
+  transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
+}
+.admin-link-card:active { transform: scale(.97); }
+.admin-link-card:hover { border-color: #b9d2bd; box-shadow: 0 6px 18px -8px rgba(36,77,63,.25); }
+.admin-link-card .admin-link-card-icon {
+  width: 40px; height: 40px; border-radius: 12px; flex-shrink: 0;
+  display: grid; place-items: center;
+  background: linear-gradient(135deg, #e7f2ea, #d3e8d8); color: #1d5c3a;
+}
+.admin-link-card strong { display: block; font-size: 13px; font-weight: 800; color: #1d4034; }
+.admin-link-card small { display: block; font-size: 11px; color: #7d8f80; margin-top: 2px; }
+
+/* ════════════════════════════════════════════════════════════════════════
+   SABAHKI MAĞAZA SİFARİŞİ (/admin/store-order)
+   Axşam menyusu — plan board, məhsul kompozitoru, qəbul axını.
+   ════════════════════════════════════════════════════════════════════════ */
+
+.admin-plan-hero {
+  border: 1px solid #dfe9dc; border-radius: 18px; background: #fff;
+  padding: 18px; box-shadow: 0 8px 28px -14px rgba(36,77,63,.18);
+}
+.admin-plan-hero-icon {
+  width: 44px; height: 44px; border-radius: 14px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(135deg, #e7f4ec, #d3ecdc); color: #1d5c3a;
+}
+.admin-plan-date {
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 38px; padding: 8px 14px; border-radius: 12px;
+  border: 1px solid #dfe6dc; background: #fff;
+  font-size: 13px; cursor: pointer;
+}
+.admin-plan-date input { color-scheme: light; }
+.admin-plan-hero .admin-kpi-card {
+  display: flex; align-items: center; gap: 10px; padding: 12px;
+}
+
+.admin-plan-help {
+  border: 1px solid #cfe3f5; border-radius: 14px; background: #f4f9fd;
+  padding: 14px 16px;
+}
+
+/* ── Əlavə paneli ── */
+.admin-plan-add {
+  border: 1px solid #e4e9e0; border-radius: 16px; background: #fff;
+  padding: 14px;
+}
+.admin-plan-add-head h2 { letter-spacing: -.01em; }
+.admin-plan-search {
+  width: 100%; min-height: 44px; padding: 10px 14px 10px 40px;
+  border-radius: 12px; border: 1px solid #dfe6dc; background: #f8faf6;
+  font-size: 14px; outline: none; transition: border-color .15s ease, box-shadow .15s ease;
+}
+.admin-plan-search:focus {
+  border-color: #7fbf9a; box-shadow: 0 0 0 3px rgba(29,92,58,.08); background: #fff;
+}
+.admin-plan-grid {
+  display: grid; gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+.admin-plan-card {
+  display: flex; align-items: center; gap: 10px; text-align: left;
+  border: 1px solid #e7ece3; border-radius: 14px; background: #fff;
+  padding: 10px; cursor: pointer; min-width: 0;
+  transition: border-color .15s ease, box-shadow .15s ease, transform .12s ease;
+}
+.admin-plan-card:hover { border-color: #b9d2bd; box-shadow: 0 4px 14px -8px rgba(36,77,63,.25); }
+.admin-plan-card:active { transform: scale(.97); }
+.admin-plan-card-on {
+  border-color: #1d5c3a; box-shadow: 0 0 0 2px rgba(29,92,58,.15);
+  background: #f2f8f3;
+}
+.admin-plan-thumb {
+  position: relative; width: 44px; height: 44px; border-radius: 12px;
+  overflow: hidden; background: #f1f5ee; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+}
+.admin-plan-card .admin-plan-thumb { width: 56px; height: 56px; }
+.admin-plan-form {
+  margin-top: 12px; border: 1px solid #cfe0cf; border-radius: 14px;
+  background: #f7faf6; padding: 12px;
+}
+.admin-plan-input {
+  width: 100%; min-height: 40px; padding: 8px 12px; border-radius: 10px;
+  border: 1px solid #dfe6dc; background: #fff; font-size: 13px;
+  outline: none; transition: border-color .15s ease, box-shadow .15s ease;
+}
+.admin-plan-input:focus {
+  border-color: #7fbf9a; box-shadow: 0 0 0 3px rgba(29,92,58,.08);
+}
+.admin-qty-btn {
+  width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid #dfe6dc; background: #fff; color: #3c5a48;
+  cursor: pointer; transition: transform .12s ease, background .15s ease;
+}
+.admin-qty-btn:active { transform: scale(.9); background: #eef4ec; }
+.admin-qty-btn:disabled { opacity: .45; cursor: default; }
+.admin-qty-input {
+  width: 52px; height: 34px; text-align: center; border-radius: 10px;
+  border: 1px solid #dfe6dc; background: #fff; font-size: 13px;
+  font-weight: 800; color: #1d4034; outline: none;
+}
+.admin-qty-input:focus { border-color: #7fbf9a; }
+.admin-qty-value {
+  font-size: 14px; font-weight: 800; color: #1d4034;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Plan siyahısı ── */
+.admin-plan-group { min-width: 0; }
+.admin-plan-cat {
+  font-size: 10px; font-weight: 900; text-transform: uppercase;
+  letter-spacing: .1em; color: #7d8f80; margin: 4px 2px 8px;
+}
+.admin-plan-row {
+  display: flex; align-items: center; gap: 10px;
+  border: 1px solid #e7ece3; border-radius: 14px; background: #fff;
+  padding: 10px; min-width: 0;
+  transition: box-shadow .15s ease;
+}
+.admin-plan-row:hover { box-shadow: 0 4px 16px -10px rgba(36,77,63,.25); }
+.admin-plan-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 9px; font-weight: 800; padding: 3px 8px; border-radius: 8px;
+  border: 1px solid; white-space: nowrap;
+}
+.admin-plan-receive {
+  display: inline-flex; align-items: center; gap: 5px;
+  min-height: 36px; padding: 7px 12px; border-radius: 11px;
+  background: linear-gradient(135deg, #1d5c3a, #2e8b57); color: #fff;
+  font-size: 11px; font-weight: 800; cursor: pointer; border: none;
+  transition: transform .12s ease, filter .15s ease; white-space: nowrap;
+}
+.admin-plan-receive:hover { filter: brightness(1.06); }
+.admin-plan-receive:active { transform: scale(.95); }
+.admin-plan-receive:disabled { filter: saturate(.4); cursor: default; }
+
+.admin-plan-skeleton {
+  height: 180px; border-radius: 16px;
+  background: linear-gradient(90deg, #f1f5ee 25%, #e8efe4 50%, #f1f5ee 75%);
+  background-size: 200% 100%; animation: admin-shimmer 1.4s infinite;
+}
+.admin-plan-empty {
+  border: 1.5px dashed #d5dfd0; border-radius: 16px; background: #fbfdf9;
+  padding: 36px 16px; text-align: center;
+}
+
+@media (max-width: 640px) {
+  .admin-plan-hero { padding: 14px; border-radius: 14px; }
+  .admin-plan-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; }
+  .admin-plan-row { flex-wrap: wrap; row-gap: 8px; }
+  .admin-plan-row > :last-child { width: 100%; justify-content: flex-end; }
+  .admin-plan-receive span { display: inline; }
+}

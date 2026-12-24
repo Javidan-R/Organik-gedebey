@@ -141,7 +141,7 @@ function SavedToast({ visible }: { visible: boolean }) {
           initial={{ opacity: 0, y: 20, scale: 0.95 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 10, scale: 0.95 }}
-          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50
+          className="admin-toast-safe fixed bottom-6 left-1/2 -translate-x-1/2 z-50
             flex items-center gap-2 bg-emerald-700 text-white
             font-black text-sm rounded-2xl px-4 py-2.5 shadow-2xl
             shadow-emerald-700/30"
@@ -384,7 +384,7 @@ function ProductRow({
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, x: -20, height: 0 }}
-        className={`rounded-2xl border overflow-hidden shadow-[0_1px_8px_rgba(0,0,0,0.04)]
+        className={`admin-fresh-row rounded-2xl border overflow-hidden shadow-[0_1px_8px_rgba(0,0,0,0.04)]
           transition-colors ${
           selected
             ? "bg-yellow-50 border-yellow-300"
@@ -562,7 +562,7 @@ function ProductRow({
               className="overflow-hidden"
             >
               {/* Tab bar */}
-              <div className="flex gap-1 px-4 pt-3 border-t border-slate-50">
+              <div className="admin-fresh-tabs">
                 {tabs.map((t) => (
                   <button
                     key={t.key}
@@ -1299,7 +1299,7 @@ export default function AdminFreshTodayPage() {
         </div>
 
         {/* Stats row */}
-        <div className="grid grid-cols-3 gap-1.5 px-4 pb-3 sm:grid-cols-5">
+        <div className="admin-fresh-stats grid grid-cols-3 gap-1.5 px-4 pb-3 sm:grid-cols-5">
           <div className="rounded-2xl p-2.5 bg-blue-50 border border-blue-100">
             <ShoppingBag className="w-3.5 h-3.5 text-blue-600 mb-1" />
             <p className="text-xl font-black text-blue-700 leading-none">
@@ -1471,7 +1471,7 @@ export default function AdminFreshTodayPage() {
             initial={{ y: 80, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 80, opacity: 0 }}
-            className="fixed bottom-4 left-4 right-4 z-50
+            className="admin-fresh-bulk fixed bottom-4 left-4 right-4 z-50
               bg-emerald-900 rounded-2xl px-4 py-3 shadow-2xl
               flex items-center gap-2 flex-wrap"
           >

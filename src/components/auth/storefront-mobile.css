@@ -29,8 +29,8 @@
   body:has(.storefront-dock) .sf-cookie{bottom:calc(74px + env(safe-area-inset-bottom,0px));width:calc(100% - 20px);padding:.78rem;gap:.55rem;backdrop-filter:none}
   body:has(.storefront-dock) .sf-cookie-accept{min-height:44px}
   body:has(.storefront-dock) .sf-back-to-top{left:12px;right:auto;bottom:calc(74px + env(safe-area-inset-bottom,0px));backdrop-filter:none}
-  body:has(.storefront-dock) .sf-whatsapp{bottom:calc(74px + env(safe-area-inset-bottom,0px))}
-  body:has(.yaylaq-chat-launcher,.yaylaq-chat-panel) .sf-whatsapp,
+  body:has(.storefront-dock) .sf-contact-pill{bottom:calc(74px + env(safe-area-inset-bottom,0px))}
+  body:has(.yaylaq-chat-launcher,.yaylaq-chat-panel) .sf-contact-pill,
   body:has(.sf-cookie,.yaylaq-chat-panel) .sf-back-to-top{display:none}
 }
 @media(prefers-reduced-motion:reduce){.storefront-dock a:active .storefront-dock-icon{transform:none}}

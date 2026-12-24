@@ -45,7 +45,9 @@ function selections(items: Selection[]): SnapshotLine[] | null {
 export function matchesCheckoutIntent(order: ExistingOrder, intent: CheckoutIntent, userId: string | null, address: string): boolean {
   if (order.userId !== userId || order.customerName !== intent.customerName || order.customerPhone !== intent.customerPhone ||
     (order.customerEmail ?? '').toLowerCase() !== (intent.customerEmail ?? '').toLowerCase() ||
-    (order.customerNotes ?? '').trim() !== (intent.customerNotes ?? '').trim() || order.paymentMethod !== intent.paymentMethod || order.deliveryAddressText !== address) return false;
+    (order.customerNotes ?? '').trim() !== (intent.customerNotes ?? '').trim() ||
+    (order.paymentMethod ?? 'CASH_ON_DELIVERY') !== (intent.paymentMethod ?? 'CASH_ON_DELIVERY') ||
+    order.deliveryAddressText !== address) return false;
   const pickup = intent.deliveryMethod === 'pickup';
   if (dateTime(order.deliveryDate) !== dateTime(intent.deliveryDate) ||
     (order.deliveryTimeSlot ?? '').trim() !== (intent.deliveryTimeSlot ?? '').trim()) return false;
