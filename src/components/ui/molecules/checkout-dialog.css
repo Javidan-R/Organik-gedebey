@@ -1,0 +1,35 @@
+.checkout-dialog {
+  position: fixed;
+  inset: auto 0 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  width: 100%;
+  max-width: 100%;
+  max-height: 96dvh;
+  border-radius: 1.25rem 1.25rem 0 0;
+  background: var(--sf-surface, #fff);
+  color: var(--sf-ink, #24352a);
+  overflow: hidden;
+}
+.checkout-dialog::backdrop { background: rgb(13 28 19 / .65); }
+.checkout-dialog-inner { display: flex; flex-direction: column; max-height: 96dvh; min-height: 0; min-width: 0; }
+.checkout-dialog-header { position: relative; flex: none; padding: .875rem 3.75rem .875rem 1rem; background: var(--sf-primary, #315941); color: var(--sf-on-primary, white); }
+.checkout-dialog-header > div > div { min-width: 0; }
+.checkout-dialog-close { position: absolute; top: .75rem; right: .75rem; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: rgb(255 255 255 / .15); }
+.checkout-dialog-body { flex: 1 1 auto; min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: clamp(.75rem, 3vw, 1.25rem); overflow-wrap: anywhere; }
+.checkout-dialog-body :is(input, select, textarea, fieldset) { min-width: 0; max-width: 100%; }
+.checkout-dialog-body :is(input, select, textarea) { font-size: 16px; min-height: 44px; }
+.checkout-dialog-body :is(.grid, .flex) > * { min-width: 0; }
+.checkout-dialog-footer { flex: none; display: grid; gap: .5rem; padding: .75rem 1rem max(.75rem, env(safe-area-inset-bottom)); border-top: 1px solid var(--sf-line, #ddd); background: var(--sf-surface, white); }
+.checkout-dialog-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.checkout-dialog-actions > button { min-height: 44px; min-width: min(100%, 8rem); }
+.checkout-dialog-actions > button:last-child { flex: 1 1 12rem; }
+@media (min-width: 640px) {
+  .checkout-dialog { inset: 0; margin: auto; width: min(100% - 2rem, 35rem); max-height: 92dvh; border-radius: 1.25rem; }
+  .checkout-dialog-inner { max-height: 92dvh; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .checkout-dialog[open] { animation: checkout-dialog-enter .22s ease-out both; }
+}
+@keyframes checkout-dialog-enter { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }

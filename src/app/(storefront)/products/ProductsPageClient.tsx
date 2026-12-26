@@ -5,7 +5,7 @@ import { CatalogQuickChoices } from '@/components/ui/molecules/CatalogQuickChoic
 import { BasketCampaign } from '@/components/ui/organisms/BasketCampaign';
 import { useHydrated } from '@/hooks/useHydrated';
 import { useBasketStore } from '@/stores/basketStore';
-import { FREE_DELIVERY_THRESHOLD } from '@/lib/commerce/rules';
+import { DeliveryGoal } from '@/components/storefront/cart/DeliveryGoal';
 import { RegionCollection } from '@/components/ui/organisms/RegionCollection';
 import { FreshTodayStoryBar, type FreshStoryItem } from '@/components/ui/molecules/FreshTodayStoryBar';
 import { selectFreshArrivals } from '@/lib/commerce/fresh-arrivals';
@@ -126,43 +126,6 @@ const emptyCatalog: InitialData = { products: [], categories: [] };
 // ─── Marketinq & Sosial Təsir Komponentləri ─────────────────────────
 
 // Pulsuz Çatdırılma Məqsəd Barı
-const FreeDeliveryGoal = memo(function FreeDeliveryGoal({
-  currentSubtotal,
-  threshold = FREE_DELIVERY_THRESHOLD,
-}: {
-  currentSubtotal: number;
-  threshold?: number;
-}) {
-  const qualificationCents = Math.round(threshold * 100) + 1;
-  const subtotalCents = Number.isFinite(currentSubtotal) ? Math.max(0, Math.round(currentSubtotal * 100)) : 0;
-  const diff = Math.max(0, qualificationCents - subtotalCents) / 100;
-  const progress = Math.min(100, Math.floor(subtotalCents / qualificationCents * 100));
-
-  return (
-    <div className="rounded-2xl border border-emerald-200/80 bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-50 p-3 sm:p-4 shadow-xs">
-      <div className="flex items-center justify-between text-xs font-bold text-emerald-950 mb-1.5">
-        <span className="flex items-center gap-1.5">
-          <Truck className="h-4 w-4 text-emerald-600" />
-          {diff === 0 ? (
-            <span className="text-emerald-700">Təbriklər! Sifarişinizə <strong>PULSUZ Çatdırılma</strong> tətbiq olunur! 🎉</span>
-          ) : (
-            <span>Pulsuz çatdırılma üçün daha <strong className="text-emerald-700">{diff.toFixed(2)} ₼</strong> məhsul əlavə edin</span>
-          )}
-        </span>
-        <span className="font-extrabold text-emerald-700">{progress}%</span>
-      </div>
-      <div className="h-2 w-full rounded-full bg-emerald-200/50 overflow-hidden">
-        <motion.div
-          className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-500"
-          initial={{ width: 0 }}
-          animate={{ width: `${progress}%` }}
-          transition={{ duration: 0.8, ease: "easeOut" }}
-        />
-      </div>
-    </div>
-  );
-});
-
 // A countdown is meaningful only when an actual active promotion has an end date.
 const FlashSaleCounter = memo(function FlashSaleCounter({ products }: { products: FormattedProduct[] }) {
   const endsAt = products.filter(p => discountActive(p) && p.discountEnd)
@@ -512,7 +475,7 @@ export function ProductsPageClient({
         {/* ─── Marketinq Qatı: Çatdırılma Məqsədi və Təcili Endirim Sayğacı ─── */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
           <div className="flex-1">
-            <FreeDeliveryGoal currentSubtotal={currentCartTotal} />
+            <DeliveryGoal subtotal={currentCartTotal} />
           </div>
           <div className="shrink-0 flex items-center justify-between sm:justify-end gap-2">
             <FlashSaleCounter products={normalizedProducts} />

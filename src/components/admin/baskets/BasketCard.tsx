@@ -1,7 +1,7 @@
 // src/components/admin/baskets/BasketCard.tsx
 'use client';
 
-import { useState, useMemo, memo } from 'react';
+import { useMemo, memo } from 'react';
 import { motion } from 'framer-motion';
 import {
   Edit,
@@ -141,8 +141,7 @@ MetricBadge.displayName = 'MetricBadge';
 // ─── Ana Komponent ────────────────────────────────────────────────────
 const BasketCard = memo(
   ({ basket, onEdit, onArchive, onUnarchive, onDelete, viewMode }: BasketCardProps) => {
-    const { products } = useApp();
-    const [isHovered, setIsHovered] = useState(false);
+    const products = useApp(state => state.products);
     const isArchived = basket.archived || false;
 
     // ─── Metrikalar ──────────────────────────────────────────────────────
@@ -151,7 +150,6 @@ const BasketCard = memo(
       [basket, products]
     );
 
-    const primaryVariant = basket.variants?.find((v) => v.variant === 'standard') ?? basket.variants?.[0];
     const imageUrl = basket.media?.[0]?.url || '/placeholder.png';
     const stock = basket.variants?.length
       ? basket.variants.reduce((s: number, v) => s + (Number(v.stock) || 0), 0)
@@ -173,8 +171,6 @@ const BasketCard = memo(
             y: -6,
             boxShadow: '0 20px 50px -12px rgba(0,0,0,0.15)',
           }}
-          onHoverStart={() => setIsHovered(true)}
-          onHoverEnd={() => setIsHovered(false)}
           className={`relative bg-white rounded-2xl overflow-hidden border transition-all duration-300 ${
             isArchived
               ? 'border-slate-300 opacity-70'

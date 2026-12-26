@@ -1,11 +1,13 @@
+import { yaylaqPhotography } from '@/data/yaylaq-photography';
+
 export const basketCampaignImages = {
-  basket: '/images/home/yaylaq-basket-campaign.webp',
-  ingredients: '/images/home/yaylaq-basket-ingredients.webp',
+  basket: yaylaqPhotography.hamper,
+  ingredients: '/images/home/collection/basket-dairy-eggs.webp',
 } as const;
 
 export const farmBasketImages = {
-  wideFeast: '/images/home/yaylaq-wide-village-hamper.webp',
-  villageFeast: '/images/home/yaylaq-village-feast-basket.webp',
+  wideFeast: yaylaqPhotography.hamper,
+  villageFeast: '/images/home/collection/basket-village-chicken.webp',
   familyFeast: '/images/home/yaylaq-family-feast-basket.webp',
   courtyard: '/images/home/yaylaq-chicken-courtyard.webp',
   chicken: '/images/home/yaylaq-chicken-wicker-basket.webp',

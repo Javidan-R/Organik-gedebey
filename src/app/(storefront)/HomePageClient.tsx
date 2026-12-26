@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, memo, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MotionConfig } from '@/lib/motion';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -21,7 +21,7 @@ import { GEDEBEY_REGION_VARIANTS } from '@/const';
 import { SectionBlock } from '@/components/ui/molecules/SectionBlock';
 import { CategoryStrip } from '@/components/ui/molecules/CategoryStrip';
 import { FreshTodayStoryBar, type FreshStoryItem } from '@/components/ui/molecules/FreshTodayStoryBar';
-import { resolveHomeSections, type HomeSectionId } from '@/lib/storefront/home-layout';
+import { resolveHomeSections, isHomeSectionVisible, type HomeSectionId } from '@/lib/storefront/home-layout';
 import { RusticProductCard } from '@/components/ui/organisms/RusticProductCard';
 import { TrustAndUSPStrip } from '@/components/ui/molecules/TrustAndUSPStrip';
 import { HowItWorksStrip } from '@/components/ui/molecules/HowItWorksStrip';
@@ -103,22 +103,26 @@ export function HomePageClient({ initialData, settings, referenceTime, initialLo
   /* "Bu gün gələnlər" auto-modal: istifadəçi bir neçə saat ərzində
      sayta qayıdıbsa, ilk yeni məhsul story modalı kimi açılır.
      Gündə bir dəfə-ish (3 saatlıq pəncərə) avtomatik göstərilir. */
+  const layout = useMemo(() => resolveHomeSections(settings.homeSectionLayout).filter(section => section.visible), [settings.homeSectionLayout]);
+  const freshPlacement = layout.find(section => section.id === 'fresh');
   const autoStoryOpened = useRef(false);
   useEffect(() => {
-    if (autoStoryOpened.current || newArrivals.length === 0) return;
-    autoStoryOpened.current = true;
+    if (autoStoryOpened.current || newArrivals.length === 0 || !isHomeSectionVisible(freshPlacement, window.matchMedia('(max-width: 767px)').matches)) return;
     const KEY = 'yaylaq-fresh-autopen-at';
     const LAST_OPEN_GAP = 3 * 60 * 60 * 1000; // 3 saat
     try {
       const last = Number(window.localStorage.getItem(KEY) || 0);
       if (Date.now() - last < LAST_OPEN_GAP) return;
-      window.localStorage.setItem(KEY, String(Date.now()));
+
     } catch { /* storage əlçatan deyil — yenə də göstər */ }
     const timer = window.setTimeout(() => {
+      if (!isHomeSectionVisible(freshPlacement, window.matchMedia('(max-width: 767px)').matches)) return;
+      autoStoryOpened.current = true;
+      try { window.localStorage.setItem(KEY, String(Date.now())); } catch { /* storage unavailable */ }
       setStorySession(current => current ?? { items: newArrivals, index: 0 });
     }, 1600);
     return () => window.clearTimeout(timer);
-  }, [newArrivals]);
+  }, [newArrivals, freshPlacement]);
   const stories = useMemo<FreshStoryItem[]>(() => newArrivals.map(p => ({
     id: p.id, productName: p.name, farmName: p.originRegion || 'Yaylaq',
     region: p.originRegion || 'Azərbaycan', farmerInitials: (p.originRegion || 'Yaylaq').slice(0, 2).toLocaleUpperCase('az'),
@@ -128,7 +132,6 @@ export function HomePageClient({ initialData, settings, referenceTime, initialLo
     isNew: p.isNewArrival, isBestSeller: p.isFeatured,
   })), [newArrivals]);
 
-  const layout = resolveHomeSections(settings.homeSectionLayout).filter(section => section.visible);
   const shown = new Set(layout.map(section => section.id));
   const sections: Record<HomeSectionId, ReactNode> = {
     values: <HomeValues />,
@@ -247,8 +250,10 @@ export function HomePageClient({ initialData, settings, referenceTime, initialLo
 
   return <MotionConfig reducedMotion="user">
     {(isError || (initialLoadFailed && !products.length)) && <div role="status" className="home-update-notice">Məhsullar yenilənmədi. Yenidən yoxlamaq üçün <button onClick={() => void refetch()}>cəhd edin</button>.</div>}
-    {layout.map(({ id }) => (
-      <Fragment key={id}>{sections[id]}</Fragment>
+    {layout.map(({ id, width, spacing, device }) => sections[id] && (
+      <div key={id} className="home-section-placement" data-width={width} data-spacing={spacing} data-device={device}>
+        {sections[id]}
+      </div>
     ))}
     <SocialFollow />
     {storySession && <FreshTodayStoryModal open initialIndex={storySession.index} onClose={() => setStorySession(null)} items={storySession.items} />}

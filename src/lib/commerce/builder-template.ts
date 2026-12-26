@@ -27,7 +27,7 @@ export const BUILDER_TEMPLATE_KEY = 'basket-builder-template';
 const MAX_ITEMS = 30;
 const MAX_TEMPLATE_AGE_MS = 1000 * 60 * 60 * 24 * 30; // 30 gün
 
-function isTemplateItem(value: unknown): value is BuilderTemplateItem {
+export function isTemplateItem(value: unknown): value is BuilderTemplateItem {
   if (!value || typeof value !== 'object') return false;
   const item = value as Record<string, unknown>;
   return typeof item.productId === 'string' && item.productId.length > 0

@@ -58,7 +58,6 @@ function Toggle({ checked, onChange, label, desc }: { checked: boolean; onChange
 }
 
 export default function BasketConfigPage() {
-  const storefrontConfig = useApp(s => s.storefrontConfig);
   const updateStorefrontConfig = useApp(s => s.updateStorefrontConfig);
   const [rules, setRules] = useState<BasketRules>({});
   const [loading, setLoading] = useState(true);

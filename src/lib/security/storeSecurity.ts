@@ -48,9 +48,12 @@ export function containsSensitiveData(data: Record<string, unknown>): boolean {
  * checks keys and string values directly and bails on the first hit, so
  * clean data costs a traversal, not a serialization.
  */
+const LOWERED_SENSITIVE_KEYS = SENSITIVE_DATA_KEYS.map(k => k.toLowerCase())
+
 export function containsSensitiveDataFast(data: Record<string, unknown>): boolean {
   const stack: unknown[] = [data]
-  const loweredKeys = SENSITIVE_DATA_KEYS.map(k => k.toLowerCase())
+  const loweredKeys = LOWERED_SENSITIVE_KEYS
+  const seen = new WeakSet<object>()
 
   while (stack.length) {
     const node = stack.pop()
@@ -61,7 +64,8 @@ export function containsSensitiveDataFast(data: Record<string, unknown>): boolea
       if (loweredKeys.some(k => lower.includes(k))) return true
       continue
     }
-    if (typeof node !== 'object') continue
+    if (typeof node !== 'object' || seen.has(node)) continue
+    seen.add(node)
 
     for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
       const lowerKey = key.toLowerCase()
@@ -81,31 +85,26 @@ export function containsSensitiveDataFast(data: Record<string, unknown>): boolea
  * Sanitize data before storing in client-side storage
  */
 export function sanitizeStoreData<T extends Record<string, unknown>>(data: T): T {
-  const sanitized: Record<string, unknown> = {}
-  
-  for (const [key, value] of Object.entries(data)) {
-    // Check if key is sensitive
-    if (SENSITIVE_DATA_KEYS.some(sensitiveKey =>
-      key.toLowerCase().includes(sensitiveKey.toLowerCase()))) {
-      logger.warn(`[Store Security] Skipping sensitive key: ${key}`)
-      continue
-    }
-    
-    // Sanitize string values
-    if (typeof value === 'string') {
-      sanitized[key] = sanitizeStringValue(value)
-    } else if (Array.isArray(value)) {
-      sanitized[key] = value.map(item => 
-        typeof item === 'string' ? sanitizeStringValue(item) : item
-      )
-    } else if (typeof value === 'object' && value !== null) {
-      sanitized[key] = sanitizeStoreData(value as Record<string, unknown>)
+  const seen = new WeakSet<object>()
+  function sanitize(value: unknown): unknown {
+    if (typeof value === 'string') return sanitizeStringValue(value)
+    if (value === null || typeof value !== 'object' || value instanceof Date) return value
+    if (seen.has(value)) return undefined
+    seen.add(value)
+    let result: unknown
+    if (Array.isArray(value)) {
+      result = value.map(sanitize)
     } else {
-      sanitized[key] = value
+      result = Object.fromEntries(Object.entries(value).flatMap(([key, item]) => {
+        if (['__proto__', 'constructor', 'prototype'].includes(key) ||
+          LOWERED_SENSITIVE_KEYS.some(sensitiveKey => key.toLowerCase().includes(sensitiveKey))) return []
+        return [[key, sanitize(item)]]
+      }))
     }
+    seen.delete(value)
+    return result
   }
-  
-  return sanitized as T
+  return sanitize(data) as T
 }
 
 /**

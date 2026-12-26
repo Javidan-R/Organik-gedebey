@@ -29,8 +29,8 @@ import {
 } from 'lucide-react';
 import {
   customExtrasPrice, CUSTOM_SIZES, GIFT_PRICES, SPEED_PRICES,
-  FREE_DELIVERY_THRESHOLD, MAX_LINE_QUANTITY,
-  estimatedDeliveryFee, freeDeliveryRemaining, moneyCents,
+  configuredFreeDeliveryThreshold, deliveryProgress, MAX_LINE_QUANTITY,
+  moneyCents,
 } from '@/lib/commerce/rules';
 import { productOffer, remainingPackQuantity } from '@/lib/commerce/product-offer';
 import { avgRating } from '@/lib/calc';
@@ -42,6 +42,7 @@ import {
 import { useConfetti, type ConfettiPiece } from '@/hooks/useConfetti';
 import { useBasketStore } from '@/stores/basketStore';
 import { useApp } from '@/lib/store';
+import { estimateDelivery } from '@/lib/commerce/delivery';
 import Image from '@/components/StorefrontImage';
 import { CardProductImage } from '@/components/ui/molecules/CardProductImage';
 import { categoryPhoto } from '@/lib/storefront/category-photo';
@@ -391,7 +392,7 @@ const ProductSelectCard = memo(function ProductSelectCard({
 
   const variants = product.variants || [];
   const offer = productOffer(product, selectedVariantId ?? undefined);
-  const { variant: activeVariant, price, stock } = offer;
+  const { variant: activeVariant, price } = offer;
   const originalPrice = offer.discountPercent > 0 ? offer.basePrice : null;
   const img = resolveImageUrl(product.images?.[0] || product.image, '/placeholder.jpg');
   const isOutOfStock = !offer.available;
@@ -717,7 +718,6 @@ const AutoFillCard = ({
 // ═══════════════════════════════════════════════════════════════════
 const LiveBasketPreview = ({
   items,
-  basketSize,
   theme,
   gifts,
   deliverySpeed,
@@ -761,8 +761,8 @@ const LiveBasketPreview = ({
   const themeObj = BASKET_THEMES.find((t) => t.key === theme);
   const deliveryObj = DELIVERY_SPEED_OPTIONS.find((d) => d.key === deliverySpeed);
   const deliverySubtotal = subtotal + basePrice + giftsTotal + deliveryPrice;
-  const freeRemaining = freeDeliveryRemaining(deliverySubtotal);
-  const freeProgress = Math.min(100, Math.max(0, ((FREE_DELIVERY_THRESHOLD - freeRemaining) / FREE_DELIVERY_THRESHOLD) * 100));
+  const threshold = useApp(state => state.storefrontConfig.freeShippingThreshold);
+  const { remaining: freeRemaining, percent: freeProgress } = deliveryProgress(deliverySubtotal, threshold);
 
   return (
     <div className="bg-store-surface rounded-[2rem] border-2 border-[#7A5932] shadow-2xl overflow-hidden sticky top-24">
@@ -1562,7 +1562,9 @@ export default function UltimateBasketBuilderPage() {
 
   const totalPrice = subtotal + customExtrasPrice(basketSize, gifts, deliverySpeed);
   // Sifariş səviyyəli çatdırılma haqqının təxmini — server checkout-da yoxlayır
-  const deliveryEstimate = useMemo(() => estimatedDeliveryFee(totalPrice), [totalPrice]);
+  const threshold = configuredFreeDeliveryThreshold(useApp(state => state.storefrontConfig.freeShippingThreshold));
+  const policy = useApp(state => state.storefrontConfig.deliveryPolicy);
+  const deliveryEstimate = estimateDelivery(totalPrice, threshold, policy).fee;
 
   // Stabil ref — handleAddProduct-un asılılığı olmadan cart dəyişiklikləri
   // bütün məhsul kartlarını yenidən render etdirmir (memo(ProductSelectCard)).
@@ -1736,7 +1738,7 @@ export default function UltimateBasketBuilderPage() {
       const deliveryObj = DELIVERY_SPEED_OPTIONS.find((d) => d.key === deliverySpeed);
 
       // 🔥 TAM SƏBƏT BİR ELEMENT KİMİ
-      addItem({
+      const added = addItem({
         basketId: `custom-${Date.now()}`,
         variantId: `custom-${basketSize}`,
         basketName: `Fərdi Səbət (${sizeObj?.label || 'Orta'})`,
@@ -1773,6 +1775,7 @@ export default function UltimateBasketBuilderPage() {
         },
       });
 
+      if (!added) { toast.error('Səbət limiti və ya stok qalığını yoxlayın'); return; }
       useBasketStore.setState({ builderDraft: null });
       fireConfetti();
       toast.success(

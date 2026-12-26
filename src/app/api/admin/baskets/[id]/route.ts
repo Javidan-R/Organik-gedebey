@@ -3,6 +3,7 @@ import { CommerceError } from '@/lib/commerce/errors';
 import { basketVariantsWriteSchema, basketCompositionWriteSchema } from '@/lib/validations/variantSchemas';
 // src/app/api/admin/baskets/[id]/route.ts
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidateTag } from 'next/cache';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import {
@@ -15,6 +16,7 @@ import {
 } from '@/lib/db/schema';
 import { eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
+import { basketMediaWriteSchema } from '@/lib/validations/basketMedia';
 import { logger } from '@/lib/logger';
  
 // ═══════════════════════════════════════════════════════════════
@@ -45,16 +47,7 @@ const updateBasketSchema = z.object({
   metaDescription: z.string().optional(),
   variants: basketVariantsWriteSchema.optional(),
   products: basketCompositionWriteSchema.optional(),
-  media: z
-    .array(
-      z.object({
-        type: z.enum(['image', 'video']),
-        url: z.string().url(),
-        altText: z.string().optional(),
-        displayOrder: z.number().optional(),
-      })
-    )
-    .optional(),
+  media: basketMediaWriteSchema.optional(),
 });
 
 // ═══════════════════════════════════════════════════════════════
@@ -305,6 +298,7 @@ export async function PATCH(
         };
       });
 
+    revalidateTag('baskets', { expire: 0 });
     return NextResponse.json({ basket: fullBasket });
   } catch (error) {
     if (error instanceof CommerceError) return NextResponse.json({ error: error.message }, { status: error.status });
@@ -368,6 +362,7 @@ export async function DELETE(
       })
       .where(eq(baskets.id, id));
 
+    revalidateTag('baskets', { expire: 0 });
     return NextResponse.json({
       message: 'Səbət uğurla arxivləşdirildi',
       success: true,

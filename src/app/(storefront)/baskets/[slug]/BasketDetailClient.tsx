@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import Image from '@/components/StorefrontImage';
 import Link from 'next/link';
-import { useRouter, usePathname } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { recordBasketEvent } from '@/lib/activity/basket-events';
 import { RealActivityBadge } from '@/components/activity/StorefrontActivity';
 import type { Basket } from '@/types/basket';
@@ -62,7 +62,6 @@ export default function BasketDetailClient({ basket, initialVariantId, initialPr
     }, 250);
     return () => clearTimeout(timer);
   }, [basket.id]);
-  const router = useRouter();
   const addItem = useBasketStore((state) => state.addItem);
   const { customize, pendingBasketId } = useCustomizeCatalogBasket();
 
@@ -94,7 +93,7 @@ export default function BasketDetailClient({ basket, initialVariantId, initialPr
       toast.error(`Bu paketdən cəmi ${maximumQuantity} ədəd sifariş etmək olar. Səbətinizdə ${existingQuantity} ədəd var.`);
       return;
     }
-    addItem({
+    const added = addItem({
       basketId: basket.id,
       variantId: selectedVariant.id,
       basketName: basket.name,
@@ -108,7 +107,8 @@ export default function BasketDetailClient({ basket, initialVariantId, initialPr
       extras: selectedVariant.extras?.map((e) => (typeof e === 'string' ? e : e.extra)) || [],
     });
 
-    toast.success(`${basket.name} (${selectedVariant.variant}) səbətinizə əlavə edildi! 🧺`);
+    if (added > 0) toast.success(`${basket.name} (${selectedVariant.variant}) səbətinizə əlavə edildi! 🧺`);
+    else toast.error('Səbət limiti və ya stok qalığını yoxlayın');
   };
 
   // Bu səbətin tərkibini fərdi konstruktora köçür

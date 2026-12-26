@@ -1,3 +1,4 @@
+import { DecimalInput } from '../molecules/DecimalInput';
 
 // Discount tab
 
@@ -77,19 +78,10 @@ function DiscountTab({
           </select>
         </FormGroup>
         <FormGroup label="Endirim dəyəri">
-          <input
-            type="number"
-            min={0}
-            className={INPUT_BASE}
-            value={product.discountValue ?? ''}
-            onChange={(e) =>
-              setProduct((s) => ({
-                ...s,
-                discountValue: e.target.value
-                  ? parseFloat(e.target.value)
-                  : undefined,
-              }))
-            }
+          <DecimalInput aria-label="Endirim dəyəri" allowEmpty
+            max={product.discountType === 'percentage' ? 100 : 100000}
+            value={product.discountValue}
+            onValueChange={value => setProduct(s => ({ ...s, discountValue: value === '' ? undefined : Number(value) }))}
           />
         </FormGroup>
         <div className="flex items-center">

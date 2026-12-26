@@ -738,12 +738,12 @@ export function ProductDetailClient({ initialProduct, initialVariantId }: { init
             ) : (
               <p className="text-sm text-slate-500">İstifadə məsləhətləri yoxdur.</p>
             )}
-            {product.storageConditions && (
+            {(product.storageNotes?.length || product.storageConditions) && (
               <div className="mt-4 rounded-xl bg-blue-50 p-4">
                 <h4 className="text-sm font-bold text-slate-800 flex items-center gap-2">
                   <BookOpen className="h-4 w-4 text-blue-600" /> Saxlama şəraiti
                 </h4>
-                <p className="mt-1 text-sm text-slate-600">{product.storageConditions}</p>
+                <p className="mt-1 text-sm text-slate-600">{product.storageNotes?.length ? product.storageNotes.join(' · ') : product.storageConditions}</p>
               </div>
             )}
           </div>

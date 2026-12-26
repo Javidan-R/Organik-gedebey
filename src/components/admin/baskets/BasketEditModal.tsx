@@ -1,6 +1,7 @@
 // src/components/admin/baskets/BasketEditModal.tsx
 'use client';
 
+import Image from 'next/image';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { motion, AnimatePresence, Reorder } from 'framer-motion';
 import {
@@ -38,6 +39,11 @@ import { safeImageUrl } from '@/utils/product';
 import toast from 'react-hot-toast';
 import { useAdminBasketTemplates } from '@/hooks/useBasketTemplates';
 import BasketPreview from './BasketPreview';
+import { DecimalInput } from '../molecules/DecimalInput';
+import { YaylaqPhotoPicker } from '@/components/admin/media/YaylaqPhotoPicker';
+import { basketMediaUrlSchema } from '@/lib/validations/basketMedia';
+import { browserUuid } from '@/lib/browser-uuid';
+import StorefrontImage from '@/components/StorefrontImage';
 
 // ─── Tiplər və İnterfeyslər ───────────────────────────────────────────────
 interface BasketEditModalProps {
@@ -260,10 +266,12 @@ const ProductCatalogSelector = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-ui-sm bg-ui-surface overflow-hidden relative shrink-0 border border-emerald-100">
-                  <img
+                  <Image
                     src={safeImageUrl(activeProduct.images?.[0] || activeProduct.image)}
                     alt=""
-                    className="w-full h-full object-cover"
+                    fill
+                    sizes="40px"
+                    className="object-cover"
                   />
                 </div>
                 <div className="min-w-0">
@@ -350,7 +358,7 @@ const ProductCatalogSelector = ({
                 }`}
               >
                 <div className="relative aspect-square rounded-xl bg-slate-100 overflow-hidden mb-2">
-                  <img src={img} alt="" className="w-full h-full object-cover" />
+                  <Image src={img} alt="" fill sizes="(max-width: 640px) 50vw, 256px" className="object-cover" />
                   {isSelected && (
                     <span className="absolute top-1.5 right-1.5 bg-amber-500 text-white p-0.5 rounded-full shadow">
                       <Check className="w-3 h-3 stroke-[3]" />
@@ -381,7 +389,7 @@ const ProductCatalogSelector = ({
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-10 h-10 rounded-xl bg-slate-100 overflow-hidden relative shrink-0">
-                  <img src={img} alt="" className="w-full h-full object-cover" />
+                  <Image src={img} alt="" fill sizes="(max-width: 640px) 50vw, 256px" className="object-cover" />
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs font-black text-slate-900 truncate">{prod.name}</p>
@@ -500,7 +508,7 @@ const SelectedCompositionList = ({
                 <Star className={`w-4 h-4 ${item.highlight ? 'fill-amber-400' : ''}`} />
               </button>
               <div className="w-10 h-10 rounded-xl bg-slate-100 overflow-hidden relative shrink-0">
-                <img src={img} alt="" className="w-full h-full object-cover" />
+                <Image src={img} alt="" fill sizes="40px" className="object-cover" />
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-black text-slate-900 truncate">{prod?.name || 'Məhsul'}</p>
@@ -578,7 +586,8 @@ export default function BasketEditModal({
   basket,
   onSave,
 }: BasketEditModalProps) {
-  const { products, categories, productPriceNow } = useApp();
+  const products = useApp(state => state.products);
+  const categories = useApp(state => state.categories);
   const { data: templates } = useAdminBasketTemplates();
 
   const [activeTab, setActiveTab] = useState<ModalTabKey>('general');
@@ -839,23 +848,24 @@ export default function BasketEditModal({
   }, [variants]);
 
   // ─── Media Əməliyyatları ───────────────────────────────────────────────
-  const handleAddMedia = () => {
-    if (!newMediaUrl.trim()) {
-      toast.error('Zəhmət olmasa şəkil və ya video URL daxil edin');
-      return;
+  const addMedia = (url: string, type: 'image' | 'video', altText: string) => {
+    const parsed = basketMediaUrlSchema.safeParse(url);
+    if (!parsed.success) {
+      toast.error(parsed.error.issues[0].message);
+      return false;
     }
-    setMediaItems((prev) => [
-      ...prev,
-      {
-        id: `med-${Date.now()}`,
-        type: newMediaType,
-        url: newMediaUrl.trim(),
-        altText: formData.name || 'Səbət şəkli',
-        displayOrder: prev.length,
-      },
-    ]);
-    setNewMediaUrl('');
+    if (mediaItems.some(item => item.url === parsed.data)) {
+      toast.error('Bu media artıq əlavə edilib');
+      return false;
+    }
+    const id = browserUuid();
+    setMediaItems(previous => [...previous, { id, type, url: parsed.data, altText, displayOrder: previous.length }]);
     setFormTouched(true);
+    return true;
+  };
+
+  const handleAddMedia = () => {
+    if (addMedia(newMediaUrl, newMediaType, formData.name || 'Səbət şəkli')) setNewMediaUrl('');
   };
 
   // ─── Yadda Saxlama (Submit) ────────────────────────────────────────────
@@ -1310,12 +1320,9 @@ export default function BasketEditModal({
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                           <div>
                             <label className="text-[11px] font-bold text-slate-600 block mb-1">Satış Qiyməti (AZN) *</label>
-                            <Input
-                              type="number"
-                              min="0"
-                              step="0.01"
+                            <DecimalInput
                               value={v.price}
-                              onChange={(val) => {
+                              onValueChange={(val) => {
                                 const copy = variants.map(row => ({ ...row }));
                                 copy[idx].price = val;
                                 setVariants(copy);
@@ -1365,10 +1372,10 @@ export default function BasketEditModal({
 
                           <div>
                             <label className="text-[11px] font-bold text-slate-600 block mb-1">Əvvəlki Qiymət (Endirim üçün)</label>
-                            <Input
-                              type="number"
+                            <DecimalInput
+                              allowEmpty
                               value={v.originalPrice || ''}
-                              onChange={(val) => {
+                              onValueChange={(val) => {
                                 const copy = variants.map(row => ({ ...row }));
                                 copy[idx].originalPrice = val;
                                 setVariants(copy);
@@ -1380,14 +1387,12 @@ export default function BasketEditModal({
 
                           <div>
                             <label className="text-[11px] font-bold text-slate-600 block mb-1">Stok Miqdarı</label>
-                            <Input
-                              type="number"
-                              min="0"
-                              step="1"
+                            <DecimalInput
+                              integer
                               value={v.stock}
-                              onChange={(val) => {
+                              onValueChange={(val) => {
                                 const copy = variants.map(row => ({ ...row }));
-                                copy[idx].stock = Math.max(0, Math.floor(Number(val) || 0));
+                                copy[idx].stock = Number(val);
                                 setVariants(copy);
                                 setFormTouched(true);
                               }}
@@ -1462,14 +1467,28 @@ export default function BasketEditModal({
                     </div>
                   </div>
 
+                  <YaylaqPhotoPicker allowedCategories={['basket', 'table']}
+                    onSelect={photo => addMedia(photo.src, 'image', photo.label)} />
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     {mediaItems.map((m, idx) => (
                       <div key={m.id || idx} className="relative aspect-square rounded-ui overflow-hidden border border-ui-line group bg-ui-tint">
-                        <img src={m.url} alt="" className="w-full h-full object-cover" />
+                        {m.type === 'image' ? (
+                          <StorefrontImage src={m.url} alt={m.altText || ''} fill sizes="(max-width: 640px) 50vw, 200px" className="object-cover" />
+                        ) : (
+                          <video src={m.url} preload="none" controls className="h-full w-full object-cover" />
+                        )}
+                        {idx === 0 && <span className="absolute bottom-2 left-2 rounded-ui-sm bg-ui-brand px-2 py-1 text-xs text-ui-on-brand">Üz qabığı</span>}
+                        {idx > 0 && m.type === 'image' && <button type="button"
+                          onClick={() => {
+                            setMediaItems(previous => [previous[idx], ...previous.filter((_, index) => index !== idx)]);
+                            setFormTouched(true);
+                          }}
+                          className="absolute bottom-1 left-1 rounded-ui-sm bg-ui-surface px-2 py-2 text-xs font-semibold text-ui-ink">Üz qabığı et</button>}
                         <button
                           type="button"
-                          onClick={() => setMediaItems((prev) => prev.filter((_, i) => i !== idx))}
-                          className="absolute top-2 right-2 bg-rose-600 text-white p-1.5 rounded-full shadow opacity-0 group-hover:opacity-100 transition"
+                          onClick={() => { setMediaItems((prev) => prev.filter((_, i) => i !== idx)); setFormTouched(true); }}
+                          aria-label="Medianı çıxar"
+                          className="absolute top-1 right-1 grid size-11 place-items-center rounded-full bg-rose-600 text-white shadow"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

@@ -21,6 +21,8 @@ async function bootstrap() {
         '../drizzle/manual/008_basket_product_highlight.sql',
         '../drizzle/manual/009_fresh_product_fields.sql',
         '../drizzle/manual/011_fresh_requests.sql',
+        '../drizzle/manual/017_product_video.sql',
+        '../drizzle/manual/018_product_details.sql',
         ...retailMigrations.map(version => `../prisma/migrations/${version}/migration.sql`),
       ]) {
         await tx.unsafe(readFileSync(new URL(file, import.meta.url), 'utf8'));

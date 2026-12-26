@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { calendarDay } from './pickup';
-import { FREE_DELIVERY_THRESHOLD, STANDARD_DELIVERY_FEE, MAX_ORDER_MINOR_UNITS, moneyCents } from './rules';
+import { FREE_DELIVERY_THRESHOLD, STANDARD_DELIVERY_FEE, MAX_ORDER_MINOR_UNITS, moneyCents, deliveryProgress } from './rules';
 
 export const deliveryPolicySchema = z.object({
   mode: z.enum(['fixed', 'percentage']),
@@ -14,6 +14,20 @@ export type DeliveryPolicy = z.infer<typeof deliveryPolicySchema>;
 export const defaultDeliveryPolicy: DeliveryPolicy = {
   mode: 'fixed', amount: STANDARD_DELIVERY_FEE, campaignStart: '',
 };
+
+/** Shared baseline estimate before the customer's address and offer are known. */
+export function estimateDelivery(subtotal: number, threshold?: number, policy?: DeliveryPolicy) {
+  const parsedPolicy = deliveryPolicySchema.safeParse(policy);
+  const effectivePolicy = parsedPolicy.success ? parsedPolicy.data : defaultDeliveryPolicy;
+  const progress = deliveryProgress(subtotal, threshold);
+  const cents = Number.isFinite(subtotal) && subtotal > 0 ? moneyCents(subtotal) : 0;
+  const fee = cents === 0 || progress.eligible ? 0 : baseDeliveryFee(cents, effectivePolicy) / 100;
+  return { ...progress, fee, free: progress.eligible || (cents > 0 && fee === 0) };
+}
+
+function baseDeliveryFee(subtotal: number, policy: DeliveryPolicy): number {
+  return policy.mode === 'fixed' ? moneyCents(policy.amount) : Math.round(subtotal * policy.amount / 100);
+}
 
 const addressNumber = z.string().trim().min(1).max(30);
 const addressLocation = {
@@ -99,17 +113,16 @@ export function checkoutPrice(
   address?: DeliveryAddress,
   now = new Date(),
   intro: IntroOfferSettings = defaultIntroOffer,
+  freeDeliveryThreshold = FREE_DELIVERY_THRESHOLD,
 ): CheckoutPrice {
   const offer = introductoryOffer(previousOrders, intro);
   const discount = offer.remaining > 0 ? Math.round(subtotal * offer.percent / 100) : 0;
   const introDeliveryFree = offer.remaining > 0
     && subtotal >= moneyCents(intro.freeDeliveryMin);
-  const free = subtotal === 0 || !address || subtotal > moneyCents(FREE_DELIVERY_THRESHOLD)
+  const free = subtotal === 0 || !address || subtotal > moneyCents(freeDeliveryThreshold)
     || introDeliveryFree
     || (address.kind === 'apartment' && address.complex !== 'other' && campaignIsActive(policy.campaignStart, now));
-  const delivery = free ? 0 : policy.mode === 'fixed'
-    ? moneyCents(policy.amount)
-    : Math.round(subtotal * policy.amount / 100);
+  const delivery = free ? 0 : baseDeliveryFee(subtotal, policy);
   const total = subtotal - discount + delivery;
   if (subtotal > MAX_ORDER_MINOR_UNITS || total > MAX_ORDER_MINOR_UNITS) {
     throw new RangeError('Sifariş məbləği icazə verilən həddi aşır');

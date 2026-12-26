@@ -431,7 +431,7 @@ export class CacheManager {
   async invalidatePattern(pattern: string): Promise<void> {
     // This would need to be implemented differently for Redis vs in-memory
     // For now, just clear all (brute force)
-    logger.warn('Pattern-based cache invalidation not fully implemented, clearing all');
+    logger.warn(`Pattern-based cache invalidation not fully implemented for "${pattern}", clearing all`);
     await this.clear();
   }
 

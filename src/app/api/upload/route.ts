@@ -36,7 +36,9 @@ export async function POST(request: NextRequest) {
         {
           folder,
           resource_type: file.type.startsWith('video/') ? 'video' : 'image',
-          transformation: [{ quality: 'auto', fetch_format: 'auto' }, { width: 2000, crop: 'limit' }],
+          transformation: file.type.startsWith('video/')
+            ? [{ width: 1280, crop: 'limit', quality: 'auto', fetch_format: 'mp4' }]
+            : [{ quality: 'auto', fetch_format: 'auto' }, { width: 2000, crop: 'limit' }],
         },
         (error, res) => (error ? reject(error) : resolve(res as never))
       );

@@ -4,7 +4,7 @@
 import { Percent, Zap } from "lucide-react";
 import { memo } from "react";
 
-export const AdvancedHighlights = memo(({ margin, topSellers, lowStockItems }: { margin: number, topSellers: { name: string, qty: number }[], lowStockItems: number }) => {
+export const AdvancedHighlights = memo(({ margin, topSellers, loading, failed, onRetry, periodControl }: { margin: number; topSellers: { id: string; name: string; qty: number; revenue: number }[]; loading?: boolean; failed?: boolean; onRetry?: () => void; periodControl?: React.ReactNode }) => {
     const isGoodMargin = margin >= 20; 
     const marginColor = isGoodMargin ? 'text-emerald-800' : 'text-amber-800';
     const marginBg = isGoodMargin ? 'bg-emerald-100' : 'bg-amber-100';
@@ -29,23 +29,27 @@ export const AdvancedHighlights = memo(({ margin, topSellers, lowStockItems }: {
             </div>
 
             {/* 2. Top Satışlar Siyahısı */}
-            <div className="rounded-ui-sm border border-ui-line bg-ui-surface p-4 shadow-lg col-span-2">
+            <div className="rounded-ui-sm border border-ui-line bg-ui-surface p-4 shadow-ui min-w-0 lg:col-span-2">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="mb-3 text-sm font-bold uppercase text-blue-700 flex items-center gap-2">
                     <Zap className="h-4 w-4 text-blue-500" />
                     Top 5 Ən Çox Satılan Məhsul
-                </h3>
+                </h3>{periodControl}</div>
+                <p className="mb-3 text-xs text-ui-muted">Yalnız təhvil verilmiş onlayn sifarişlər üzrə</p>
                 <ul className="space-y-2">
-                    {topSellers.slice(0, 5).map((item, index) => (
-                        <li key={item.name} className="flex items-center justify-between text-sm border-b border-slate-100 pb-1 last:border-b-0">
-                            <span className="font-medium text-slate-700">
-                                {index + 1}. {item.name}
-                            </span>
-                            <span className="font-semibold text-blue-600">
-                                {item.qty} ədəd
-                            </span>
-                        </li>
+                    {loading && <li role="status" className="text-sm text-ui-muted">Satışlar yüklənir…</li>}
+                    {failed && <li role="alert" className="text-sm text-ui-muted">Satışlar yüklənmədi. <button type="button" className="min-h-11 font-semibold text-ui-brand" onClick={onRetry}>Yenidən cəhd et</button></li>}
+                    {!loading && !failed && topSellers.slice(0, 5).map((item, index) => (
+                      <li key={item.id} className="space-y-1 rounded-ui-sm bg-ui-tint p-2">
+                        <div className="flex min-w-0 items-center justify-between gap-2 text-sm">
+                          <span className="min-w-0 break-words font-medium text-ui-ink">{index + 1}. {item.name}</span>
+                          <span className="shrink-0 font-semibold tabular-nums text-ui-brand">{item.qty} paket</span>
+                        </div>
+                        <progress value={item.qty} max={topSellers[0]?.qty || 1} className="h-1.5 w-full accent-ui-brand" aria-label={`${item.name} satış sayı`} />
+                        <p className="text-right text-xs text-ui-muted">{item.revenue.toFixed(2)} ₼</p>
+                      </li>
                     ))}
-                    {topSellers.length === 0 && <li className="text-slate-500 text-sm">Satış məlumatı tapılmadı.</li>}
+                    {!loading && !failed && topSellers.length === 0 && <li className="text-ui-muted text-sm">Bu dövrdə təhvil verilmiş məhsul sifarişi yoxdur.</li>}
                 </ul>
             </div>
         </div>

@@ -1,3 +1,4 @@
+import { yaylaqPhotography } from '@/data/yaylaq-photography';
 import { basketCampaignImages } from '@/data/basket-campaign';
 import { SectionTitle } from '@/components/atoms/section-title';
 import { ArrowUpRight, Gift, Leaf, ShoppingBasket, Sun, Tag } from 'lucide-react';
@@ -6,7 +7,7 @@ import Link from 'next/link';
 
 const destinations = [
   { href: '#tabbed', title: 'Kənd nemətləri', description: 'Bal, pendir və süfrəlik seçimlər', image: '/images/home/cheese.jpg', icon: ShoppingBasket },
-  { href: '#table-planner', title: 'Süfrəni hazırla', description: 'Bir süfrə üçün uyğun dadlar', image: '/images/home/yaylaq-breakfast-v2.jpg', icon: Sun },
+  { href: '#table-planner', title: 'Süfrəni hazırla', description: 'Bir süfrə üçün uyğun dadlar', image: yaylaqPhotography.table, icon: Sun },
   { href: '/baskets/build', title: 'Öz səbətini hazırla', description: 'Məhsulları sən seç, səbəti biz hazırlayaq', image: basketCampaignImages.basket, icon: Gift },
   { href: '/products?sale=1', title: 'Endirimdə olanlar', description: 'Hazırda sərfəli seçimlər', image: '/images/home/pantry.jpg', icon: Tag },
 ] as const;

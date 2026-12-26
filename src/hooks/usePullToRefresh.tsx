@@ -34,7 +34,7 @@ export function usePullToRefresh(onRefresh: () => void | Promise<void>, enabled 
     const atTop = (el: HTMLElement) => el.scrollTop <= 0;
 
     const onTouchStart = (e: TouchEvent) => {
-      if (refreshing) return;
+      if (refreshing || (e.target instanceof Element && e.target.closest('[role="dialog"], dialog, .admin-modal-sheet, input, textarea, select'))) { startY.current = null; return; }
       const el = getScroller();
       if (!el || !atTop(el)) { startY.current = null; return; }
       startY.current = e.touches[0].clientY;
@@ -80,10 +80,12 @@ export function usePullToRefresh(onRefresh: () => void | Promise<void>, enabled 
       window.removeEventListener('touchmove', onTouchMove);
       window.removeEventListener('touchend', onTouchEnd);
       window.removeEventListener('touchcancel', resetGesture);
+      startY.current = null;
+      gestureProgress.current = 0;
     };
   }, [enabled, refreshing]);
 
-  const visible = progress > 0.12 || refreshing;
+  const visible = enabled && (progress > 0.12 || refreshing);
   const element: ReactNode = (
     <div
       className="admin-pull-hint"

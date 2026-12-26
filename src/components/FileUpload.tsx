@@ -1,5 +1,6 @@
 'use client'
 
+import Image from 'next/image'
 import { useState, useCallback } from 'react'
 import { Upload, X, Loader2, Image as ImageIcon, FileText, Check, AlertCircle } from 'lucide-react'
 import { motion, AnimatePresence } from '@/lib/motion'
@@ -231,9 +232,12 @@ export function FileUpload({
                 exit={{ opacity: 0, scale: 0.9 }}
                 className="relative group"
               >
-                <img
+                <Image
                   src={preview.url}
                   alt={`Preview ${idx + 1}`}
+                  width={400}
+                  height={128}
+                  unoptimized
                   className="w-full h-32 object-cover rounded-lg"
                 />
                 <button

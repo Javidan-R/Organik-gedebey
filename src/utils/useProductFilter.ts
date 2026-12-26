@@ -23,6 +23,7 @@ interface ProductMetrics {
   discountActive: boolean;
   createdAt: number;
   soldCount: number;
+  searchText: string;
 }
 
 /**
@@ -33,6 +34,10 @@ interface ProductMetrics {
  * dəyişəndə BİR dəfə hesablanır (WeakMap — yeni array referansında
  * automatically yenilənir, köhnə array-lər GC olunur).
  */
+export function normalizeProductSearch(value: string): string {
+  return value.toLocaleLowerCase('az').replace(/[əı]/g, letter => letter === 'ə' ? 'e' : 'i').normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').trim();
+}
+
 const metricsCache = new WeakMap<Product[], Map<string, ProductMetrics>>();
 
 function getMetrics(products: Product[]): Map<string, ProductMetrics> {
@@ -48,6 +53,7 @@ function getMetrics(products: Product[]): Map<string, ProductMetrics> {
         discountActive: isDiscountActive(p),
         createdAt: new Date(p.createdAt).getTime() || 0,
         soldCount: p.soldCount ?? 0,
+        searchText: normalizeProductSearch([p.name, p.slug, p.description, p.originRegion, ...(p.tags ?? []), ...(p.variants ?? []).flatMap(v => [v.name, v.sku, v.batchNumber])].filter(Boolean).join(' ')),
       });
     }
     metricsCache.set(products, map);
@@ -63,21 +69,11 @@ export function useProductFilters(products: Product[], filters: FilterState): Pr
     let list = products;
 
     // 1. Archived filter
-    if (!filters.showArchived) {
-      list = list.filter((p) => !p.archived);
-    }
+    list = list.filter(p => Boolean(p.archived) === filters.showArchived);
 
     // 2. Search — ad, tag, slug, təsvir (bir dəfə lowercase)
-    const term = filters.searchTerm.trim().toLowerCase();
-    if (term) {
-      list = list.filter(
-        (p) =>
-          p.name.toLowerCase().includes(term) ||
-          (p.tags || []).some((t) => t.toLowerCase().includes(term)) ||
-          (p.slug || '').toLowerCase().includes(term) ||
-          (p.description || '').toLowerCase().includes(term)
-      );
-    }
+    const terms = normalizeProductSearch(filters.searchTerm).split(' ').filter(Boolean);
+    if (terms.length) list = list.filter(p => terms.every(term => metric(p).searchText.includes(term)));
 
     // 3. Category
     if (filters.categoryId) {
@@ -85,8 +81,8 @@ export function useProductFilters(products: Product[], filters: FilterState): Pr
     }
 
     // 4. Price range
-    const min = parseFloat(filters.minPrice);
-    const max = parseFloat(filters.maxPrice);
+    const min = parseFloat(filters.minPrice.replace(',', '.'));
+    const max = parseFloat(filters.maxPrice.replace(',', '.'));
     if (!isNaN(min) && min > 0) {
       list = list.filter((p) => metric(p).displayPrice >= min);
     }

@@ -2,6 +2,7 @@
 'use client'
 
 import React, { useState } from 'react'
+import Image from 'next/image'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   BookOpen,
@@ -329,10 +330,12 @@ export default function AboutUsAdminPage() {
                     >
                       {region.imageUrl && (
                         <div className="h-32 bg-gradient-to-br from-emerald-200 to-teal-200 relative">
-                          <img
+                          <Image
                             src={region.imageUrl}
                             alt={region.name}
-                            className="w-full h-full object-cover"
+                            fill
+                            sizes="(max-width: 768px) 100vw, 33vw"
+                            className="object-cover"
                           />
                         </div>
                       )}

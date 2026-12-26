@@ -4,7 +4,8 @@
 // ardıcıl uğursuz olduqda istifadəçiyə aydın bildiriş + retry.
 import { useEffect, useState } from 'react';
 import { WifiOff, RefreshCw } from 'lucide-react';
-import { installApiResultEvents } from '@/lib/client-api-events';
+import { useQueryClient } from '@tanstack/react-query';
+import { installApiResultEvents, type ApiResultDetail } from '@/lib/client-api-events';
 
 /**
  * İki siqnalı birləşdirir:
@@ -12,6 +13,7 @@ import { installApiResultEvents } from '@/lib/client-api-events';
  *  2. Son 30s-də 3+ uğursuz fetch (API/DB problemi)
  */
 export function OfflineBanner() {
+  const queryClient = useQueryClient();
   const [offline, setOffline] = useState(false);
   const [apiFailing, setApiFailing] = useState(false);
   const [dismissed, setDismissed] = useState(false);
@@ -37,8 +39,8 @@ export function OfflineBanner() {
     installApiResultEvents();
     let fails: number[] = [];
     const onResponse = (event: Event) => {
-      const detail = (event as CustomEvent<{ ok?: boolean }>).detail;
-      if (detail?.ok === false) {
+      const detail = (event as CustomEvent<ApiResultDetail>).detail;
+      if (detail?.ok === false && (detail.status === 0 || detail.status >= 500)) {
         const now = Date.now();
         fails = fails.filter(t => now - t < 30_000);
         fails.push(now);
@@ -60,7 +62,7 @@ export function OfflineBanner() {
       <WifiOff size={16} aria-hidden="true" />
       <span>
         {offline
-          ? 'İnternet bağlantısı yoxdur — bağlantı bərpa olunanda səhifə yenilənəcək.'
+          ? 'İnternet bağlantısı yoxdur — bağlantı bərpa olunanda məlumatlar yenidən yoxlanacaq.'
           : 'Servisə müvəqqəti qoşulmaq mümkün deyil — az sonra yenidən yoxlayın.'}
       </span>
       <button
@@ -68,7 +70,8 @@ export function OfflineBanner() {
         className="sf-offline-retry"
         onClick={() => {
           setApiFailing(false);
-          window.location.reload();
+          setDismissed(false);
+          void queryClient.refetchQueries({ type: 'active' });
         }}
       >
         <RefreshCw size={13} aria-hidden="true" /> Yenilə

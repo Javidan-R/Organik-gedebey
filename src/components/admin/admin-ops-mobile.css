@@ -65,9 +65,38 @@
     box-shadow: 0 18px 40px -12px rgba(13,44,32,.55), 0 4px 12px rgba(0,0,0,.12) !important;
   }
 }
-.admin-fresh-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-@media (max-width: 380px) {
-  .admin-fresh-stats { grid-template-columns: repeat(2, 1fr); }
+/* ── Fresh-today mobil redesign ────────────────────────────────────────── */
+/* Stat kartları — yapışqan başlığın hündürlüyünü azaltmaq üçün
+   mobil-də horizontal scroll rail (5 kart sıraya deyil, sürüşür) */
+@media (max-width: 640px) {
+  .admin-fresh-stats {
+    display: flex !important;
+    grid-template-columns: none;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 8px;
+    padding-bottom: 4px;
+    scroll-snap-type: x proximity;
+  }
+  .admin-fresh-stats::-webkit-scrollbar { display: none; }
+  .admin-fresh-stats > * {
+    flex: 0 0 auto;
+    min-width: 108px;
+    scroll-snap-align: start;
+    padding: 10px !important;
+  }
+  .admin-fresh-stats > * p:first-of-type { font-size: 15px !important; }
+
+  /* Genişlənmiş redaktor — iOS-da input zoom-u qarşısı üçün
+     16px font + daha böyük toxunuş hədəfləri */
+  .admin-fresh-row input,
+  .admin-fresh-row select {
+    font-size: 16px;
+  }
+  .admin-fresh-row .admin-fresh-tabs { padding: 8px 10px 2px; }
+
+  /* Sətir kartı — mobil padding bir az sıxılır, ad daha çox yer tutur */
+  .admin-fresh-row > div:first-child { padding: 10px 12px !important; }
 }
 /* Məhsul sətirləri — mobil kart effekti */
 .admin-fresh-row {
@@ -489,11 +518,40 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ── Plan siyahısı ── */
+/* ── Kateqoriya başlığı: ad + cəmlər + kateqoriya üzrə qəbul ── */
 .admin-plan-group { min-width: 0; }
 .admin-plan-cat {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; flex-wrap: wrap;
   font-size: 10px; font-weight: 900; text-transform: uppercase;
   letter-spacing: .1em; color: #7d8f80; margin: 4px 2px 8px;
+}
+.admin-plan-cat-meta {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-weight: 700; text-transform: none; letter-spacing: 0;
+  color: #64796a; font-size: 10px;
+}
+.admin-plan-cat-receive {
+  display: inline-flex; align-items: center; gap: 4px;
+  min-height: 28px; padding: 4px 10px; border-radius: 9px;
+  background: #eef4ec; color: #1d5c3a; border: 1px solid #cfe0cf;
+  font-size: 10px; font-weight: 800; cursor: pointer;
+  transition: background .15s ease, transform .12s ease;
+  white-space: nowrap;
+}
+.admin-plan-cat-receive:hover { background: #e0efe4; }
+.admin-plan-cat-receive:active { transform: scale(.95); }
+.admin-plan-cat-receive:disabled { opacity: .5; cursor: default; }
+
+/* ── Mobil yapışqan qəbul paneli ── */
+.admin-plan-stickybar {
+  position: sticky; bottom: 12px; z-index: 30;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 10px 14px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #14382a, #1d5c3a);
+  border: 1px solid rgba(255,255,255,.14);
+  box-shadow: 0 16px 40px -12px rgba(10,30,20,.55);
 }
 .admin-plan-row {
   display: flex; align-items: center; gap: 10px;

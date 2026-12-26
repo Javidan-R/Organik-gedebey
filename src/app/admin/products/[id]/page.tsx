@@ -4,6 +4,7 @@
 'use client';
 
 import { use, useState } from 'react';
+import Image from 'next/image';
 import { useQuery } from '@tanstack/react-query';
 import { adminFetch, HttpError } from '@/lib/fetch-admin';
 import { formatAzeriMoney } from '@/lib/format-money';
@@ -178,11 +179,13 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
             {(product.images ?? []).length > 0 ? (
               <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
                 {(product.images ?? []).map((image) => (
-                  <div key={image.id} className="aspect-square bg-slate-100 rounded-lg overflow-hidden">
-                    <img
+                  <div key={image.id} className="aspect-square bg-slate-100 rounded-lg overflow-hidden relative">
+                    <Image
                       src={image.url}
                       alt={image.alt || product.name}
-                      className="w-full h-full object-cover"
+                      fill
+                      sizes="(max-width: 768px) 50vw, 33vw"
+                      className="object-cover"
                     />
                   </div>
                 ))}

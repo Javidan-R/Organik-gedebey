@@ -14,7 +14,8 @@ const CartesianGrid = dynamic(async () => ({ default: (await import('recharts'))
 const Tooltip = dynamic(async () => ({ default: (await import('recharts')).Tooltip }), { ssr:false });
 
 export default function ForecastPage() {
-  const { products, orders } = useApp();
+  const products = useApp(state => state.products);
+  const orders = useApp(state => state.orders);
   const [alpha, setAlpha] = useState(0.35);
   const [lead, setLead] = useState(3);
 

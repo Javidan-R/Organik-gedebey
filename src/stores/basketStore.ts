@@ -7,7 +7,13 @@ import type { CatalogBuilderDraft } from '@/lib/commerce/basket-builder-draft';
 import type { Basket } from '@/types/basket';
 import { create } from 'zustand';
 import { recordBasketEvent } from '@/lib/activity/basket-events';
-import { persist, createJSONStorage } from 'zustand/middleware';
+import { persist } from 'zustand/middleware';
+import { replaceEqualDeep } from '@tanstack/react-query';
+import { createStoreStorage } from '@/lib/store/storage';
+import { sanitizeStoreData } from '@/lib/security/storeSecurity';
+import { isTemplateItem } from '@/lib/commerce/builder-template';
+import { basketOffer } from '@/lib/commerce/basket-offer';
+import { MAX_LINE_QUANTITY } from '@/lib/commerce/rules';
 
 // ═══════════════════════════════════════════════════════════════════
 // 🖼️ IMAGE HELPER — heç bir yerdə obyekt saxlama!
@@ -115,7 +121,7 @@ interface BasketStore {
       contentCount?: number;
       addedAt?: number;
     }
-  ) => void;
+  ) => number;
 
   removeItem: (basketId: string, variantId: string) => void;
   removeByCartItemId: (cartItemId: string) => void;
@@ -158,7 +164,7 @@ function makeCartItemId(basketId: string, variantId: string): string {
 function sanitizeItem(value: unknown): BasketCartItem | null {
   if (!value || typeof value !== 'object') return null;
   const raw = value as Record<string, unknown>;
-  if (!raw.basketId || !raw.variantId) return null;
+  if (typeof raw.basketId !== 'string' || !raw.basketId || typeof raw.variantId !== 'string' || !raw.variantId) return null;
   if (!Number.isFinite(Number(raw.price)) || Number(raw.price) < 0) return null;
   const stock = Number(raw.stock);
   const quantity = Number(raw.quantity ?? 1);
@@ -186,9 +192,7 @@ function sanitizeItem(value: unknown): BasketCartItem | null {
   return {
     basketId: String(raw.basketId),
     variantId: String(raw.variantId),
-    cartItemId: typeof raw.cartItemId === 'string' && raw.cartItemId
-      ? raw.cartItemId
-      : makeCartItemId(String(raw.basketId), String(raw.variantId)),
+    cartItemId: makeCartItemId(raw.basketId, raw.variantId),
     basketName: String(raw.basketName || 'Kənd Səbəti'),
     variantName: String(raw.variantName || 'Standard'),
     description: typeof raw.description === 'string' ? raw.description : undefined,
@@ -204,16 +208,46 @@ function sanitizeItem(value: unknown): BasketCartItem | null {
       typeof raw.discountPercent === 'number' ? raw.discountPercent : undefined,
     quantity: Math.min(100, quantity),
     image: resolveImageUrl(raw.image, PLACEHOLDER),
-    stock: Math.max(0, Number(raw.stock) || 0),
+    stock: Math.floor(stock),
     contents,
     extras,
     contentCount: contents.length,
     customConfig:
-      raw.customConfig && typeof raw.customConfig === 'object'
-        ? raw.customConfig as BasketCustomConfig
-        : undefined,
+      sanitizeCustomConfig(raw.customConfig),
     addedAt: typeof raw.addedAt === 'number' ? raw.addedAt : Date.now(),
   };
+}
+
+function sanitizeCustomConfig(value: unknown): BasketCustomConfig | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const config = sanitizeStoreData(value as Record<string, unknown>) as BasketCustomConfig;
+  return {
+    ...config,
+    products: Array.isArray(config.products)
+      ? config.products.filter(item => item && typeof item.productId === 'string' && typeof item.variantId === 'string'
+        && Number.isSafeInteger(item.quantity) && item.quantity >= 1 && item.quantity <= MAX_LINE_QUANTITY)
+      : undefined,
+    gifts: Array.isArray(config.gifts) ? config.gifts.filter(gift => typeof gift === 'string') : undefined,
+  };
+}
+
+type PersistedBaskets = Pick<BasketStore, 'items' | 'builderDraft'>;
+
+function restoreBaskets(value: unknown): PersistedBaskets {
+  const raw = value && typeof value === 'object' ? value as Partial<PersistedBaskets> : {};
+  const items = new Map<string, BasketCartItem>();
+  for (const input of Array.isArray(raw.items) ? raw.items : []) {
+    const item = sanitizeItem(input);
+    if (!item) continue;
+    const existing = items.get(item.cartItemId);
+    if (existing) existing.quantity = Math.min(MAX_LINE_QUANTITY, existing.quantity + item.quantity);
+    else if (items.size < 50) items.set(item.cartItemId, item);
+  }
+  const draft = raw.builderDraft;
+  const builderDraft = draft && typeof draft.baseBasketId === 'string' && typeof draft.basketName === 'string'
+    && Array.isArray(draft.items) && draft.items.length <= 30 && draft.items.every(isTemplateItem)
+    ? { baseBasketId: draft.baseBasketId, basketName: draft.basketName, items: draft.items } : null;
+  return { items: [...items.values()], builderDraft };
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -224,55 +258,21 @@ export const useBasketStore = create<BasketStore>()(
     (set, get) => ({
       items: [],
       builderDraft: null,
-      // ─── ADD ITEM ───────────────────────────────────────────────
-     // src/stores/basketStore.ts
-// addItem içində DÜZƏLİŞ
-
-addItem: (rawItem) => {
-  const sanitized = sanitizeItem({
-    ...rawItem,
-    quantity: rawItem.quantity ?? 1,
-    cartItemId: makeCartItemId(rawItem.basketId, rawItem.variantId),
-    addedAt: Date.now(),
-  });
-
-  if (!sanitized || sanitized.stock < 1) {
-    console.warn('[basketStore] Invalid item rejected');
-    return;
-  }
-
-  sanitized.quantity = Math.min(sanitized.quantity, sanitized.stock);
-  const previous = get().items.find(i => i.basketId === sanitized.basketId && i.variantId === sanitized.variantId)?.quantity ?? 0;
-  set((state) => {
-    const existing = state.items.find(
-      (i) =>
-        i.basketId === sanitized.basketId &&
-        i.variantId === sanitized.variantId
-    );
-
-    if (existing) {
-      return {
-        items: state.items.map((i) =>
-          i.basketId === sanitized.basketId &&
-          i.variantId === sanitized.variantId
-            ? {
-                ...i,
-                ...sanitized,
-                quantity: Math.min(100, sanitized.stock, i.quantity + sanitized.quantity),
-                customConfig: sanitized.customConfig || i.customConfig,
-              }
-            : i
-        ),
-      };
-    }
-
-    return {
-      items: [...state.items, sanitized],
-    };
-  });
-  const current = get().items.find(i => i.basketId === sanitized.basketId && i.variantId === sanitized.variantId)?.quantity ?? 0;
-  if (current > previous) recordBasketEvent(sanitized.basketId, 'add_to_cart');
-},
+      addItem: rawItem => {
+        const item = sanitizeItem({ ...rawItem, quantity: rawItem.quantity ?? 1, addedAt: Date.now() });
+        if (!item || item.stock < 1) return 0;
+        let added = 0;
+        set(state => {
+          const existing = state.items.find(row => row.cartItemId === item.cartItemId);
+          if (!existing && state.items.length >= 50) return state;
+          added = Math.min(item.quantity, Math.max(0, Math.min(MAX_LINE_QUANTITY, item.stock) - (existing?.quantity ?? 0)));
+          if (!added) return state;
+          const next = { ...item, quantity: (existing?.quantity ?? 0) + added, addedAt: existing?.addedAt ?? item.addedAt };
+          return { items: existing ? state.items.map(row => row === existing ? next : row) : [...state.items, next] };
+        });
+        if (added) recordBasketEvent(item.basketId, 'add_to_cart');
+        return added;
+      },
 
       // ─── REMOVE ─────────────────────────────────────────────────
       removeItem: (basketId, variantId) => {
@@ -291,44 +291,29 @@ addItem: (rawItem) => {
 
       // ─── UPDATE QUANTITY ────────────────────────────────────────
       updateQuantity: (basketId, variantId, quantity) => {
-        if (!Number.isFinite(quantity) || !Number.isInteger(quantity)) return;
+        if (!Number.isSafeInteger(quantity)) return;
         if (quantity <= 0) {
           get().removeItem(basketId, variantId);
           return;
         }
-        set((state) => ({
-          items: state.items.map((i) =>
-            i.basketId === basketId && i.variantId === variantId
-              ? { ...i, quantity: Math.min(100, i.stock, Math.max(1, quantity)) }
-              : i
-          ),
-        }));
+        set(state => {
+          const item = state.items.find(row => row.basketId === basketId && row.variantId === variantId);
+          if (!item) return state;
+          const limit = item.stock > 0 ? Math.min(MAX_LINE_QUANTITY, item.stock) : item.quantity;
+          const next = Math.min(limit, quantity);
+          if (next < 1 || next === item.quantity) return state;
+          return { items: state.items.map(row => row === item ? { ...row, quantity: next } : row) };
+        });
       },
 
       incrementItem: (basketId, variantId) => {
-        set((state) => ({
-          items: state.items.map((i) =>
-            i.basketId === basketId && i.variantId === variantId
-              ? { ...i, quantity: Math.min(100, i.stock, i.quantity + 1) }
-              : i
-          ),
-        }));
+        const item = get().getItem(basketId, variantId);
+        if (item) get().updateQuantity(basketId, variantId, item.quantity + 1);
       },
 
       decrementItem: (basketId, variantId) => {
         const item = get().getItem(basketId, variantId);
-        if (!item) return;
-        if (item.quantity <= 1) {
-          get().removeItem(basketId, variantId);
-          return;
-        }
-        set((state) => ({
-          items: state.items.map((i) =>
-            i.basketId === basketId && i.variantId === variantId
-              ? { ...i, quantity: i.quantity - 1 }
-              : i
-          ),
-        }));
+        if (item) get().updateQuantity(basketId, variantId, item.quantity - 1);
       },
 
       // ─── UPDATE CUSTOM CONFIG ───────────────────────────────────
@@ -345,20 +330,25 @@ addItem: (rawItem) => {
         }));
       },
 
-      refreshCatalogItems: (catalog, products = []) => set(state => ({
-        items: state.items.map(item => {
+      refreshCatalogItems: (catalog, products = []) => set(state => {
+        const byId = new Map(catalog.map(basket => [basket.id, basket]));
+        const items = replaceEqualDeep(state.items, state.items.map(item => {
           if (item.basketId.startsWith('custom-')) {
             const quote = customBasketQuote(item.customConfig, products);
             return quote ? { ...item, ...quote } : { ...item, stock: 0 };
           }
-          const basket = catalog.find(b => b.id === item.basketId);
-          const variant = basket?.variants?.find(v => v.id === item.variantId);
-          if (!basket || !variant) return { ...item, stock: 0 };
-          const price = Number(variant.price);
-          if (!Number.isFinite(price) || price < 0) return { ...item, stock: 0 };
-          return { ...item, price, stock: variant.stock ?? 0, basketName: basket.name, variantName: variant.variant };
-        }),
-      })),
+          const basket = byId.get(item.basketId);
+          if (!basket) return { ...item, stock: 0 };
+          const offer = basketOffer(basket, item.variantId);
+          if (!offer.variant) return { ...item, stock: 0 };
+          return {
+            ...item, price: offer.price, stock: offer.available ? offer.stock : 0,
+            originalPrice: offer.originalPrice ?? undefined, discountPercent: offer.discountPercent,
+            basketName: basket.name, variantName: offer.variant.variant,
+          };
+        }));
+        return items === state.items ? state : { items };
+      }),
 
       // ─── CLEAR ──────────────────────────────────────────────────
       clearItems: () => set({ items: [] }),
@@ -406,82 +396,29 @@ addItem: (rawItem) => {
       // ─── SYNC ───────────────────────────────────────────────────
       syncWithLocalStorage: () => {
         try {
-          const stored = localStorage.getItem('yaylaq-basket-store');
-          if (stored) {
-            const parsed = JSON.parse(stored);
-            if (parsed.state?.items) {
-              const sanitizedItems = parsed.state.items
-                .map(sanitizeItem)
-                .filter((x: BasketCartItem | null): x is BasketCartItem => x !== null);
-              set({ items: sanitizedItems });
-            }
-          }
-        } catch (e) {
-          console.error('[basketStore] Sync error:', e);
-        }
+          const stored = window.localStorage.getItem('yaylaq-basket-store');
+          if (stored) set(restoreBaskets(JSON.parse(stored).state));
+        } catch { /* Keep current in-memory state if storage is unavailable. */ }
       },
 
-      sanitize: () => {
-        set((state) => ({
-          items: state.items
-            .map(sanitizeItem)
-            .filter((x: BasketCartItem | null): x is BasketCartItem => x !== null),
-        }));
-      },
+      sanitize: () => set(state => restoreBaskets(state)),
+
     }),
 
     {
       name: 'yaylaq-basket-store',
-      storage: createJSONStorage(() => {
-        if (typeof window !== 'undefined') return window.localStorage;
-        return {
-          getItem: () => null,
-          setItem: () => {},
-          removeItem: () => {},
+      storage: createStoreStorage<PersistedBaskets>(),
+      version: 3,
+      migrate: restoreBaskets,
+      merge: (persisted, current) => ({ ...current, ...restoreBaskets(persisted) }),
+      partialize: (() => {
+        let cached: PersistedBaskets | undefined;
+        return state => {
+          if (cached?.items === state.items && cached.builderDraft === state.builderDraft) return cached;
+          cached = { items: state.items, builderDraft: state.builderDraft };
+          return cached;
         };
-      }),
-
-      // 🔄 Persist yalnız `items` sahəsini saxla
-      partialize: (state) => ({ items: state.items, builderDraft: state.builderDraft }),
-
-      // 🔄 MIGRATION: köhnə data düzəlt
-      version: 2,
-      migrate: persistedState => {
-        if (!persistedState || typeof persistedState !== 'object') {
-          return { items: [], builderDraft: null };
-        }
-        const { items, builderDraft } = persistedState as Partial<
-          Pick<BasketStore, 'items' | 'builderDraft'>
-        >;
-        return {
-          items: Array.isArray(items)
-            ? items.map(sanitizeItem).filter(item => item !== null)
-            : [],
-          builderDraft: builderDraft ?? null,
-        };
-      },
-
-      // 🔄 Rehydrate olduqdan sonra hər şeyi təmizlə
-      onRehydrateStorage: () => {
-        return (state) => {
-          if (!state) return;
-          try {
-            const cleanItems = state.items
-              .map(sanitizeItem)
-              .filter((x: BasketCartItem | null): x is BasketCartItem => x !== null);
-
-            if (cleanItems.length !== state.items.length) {
-              console.log(
-                `[basketStore] Fixed ${state.items.length - cleanItems.length} corrupted items`
-              );
-              state.items = cleanItems;
-            }
-            state.items = cleanItems;
-          } catch (e) {
-            console.error('[basketStore] Rehydrate error:', e);
-          }
-        };
-      },
+      })(),
     }
   )
 );
@@ -496,7 +433,7 @@ export const useBasketCounts = () => {
   return {
     itemCount: items.length,
     totalQuantity: items.reduce((sum, i) => sum + i.quantity, 0),
-    totalPrice: items.reduce((sum, i) => sum + i.price * i.quantity, 0),
+    totalPrice: items.reduce((sum, i) => sum + Math.round(i.price * 100) * i.quantity, 0) / 100,
     totalContents: items.reduce(
       (sum, i) => sum + (i.contentCount || 0) * i.quantity,
       0

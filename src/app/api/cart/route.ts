@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db, type Transaction } from '@/lib/db';
-import { carts, cartItems, products, productVariants } from '@/lib/db/schema';
-import { eq, and, sql, inArray } from 'drizzle-orm';
+import { carts, cartItems, products, productVariants, productImages } from '@/lib/db/schema';
+import { eq, and, sql, inArray, asc, desc, count } from 'drizzle-orm';
 import { z } from 'zod';
 import { requireCustomerAuth, AuthError } from '@/lib/auth';
 import { loadVariantResolver } from '@/lib/utils/variant-utils';
 import { CommerceError } from '@/lib/commerce/errors';
 import { finalPrice, isDiscountActive } from '@/lib/calc';
-import { MAX_LINE_QUANTITY } from '@/lib/commerce/rules';
+import { MAX_LINE_QUANTITY, MAX_CART_LINES } from '@/lib/commerce/rules';
 import { logger } from '@/lib/logger';
 
 const privateHeaders = { 'Cache-Control': 'private, no-store' };
@@ -28,7 +28,7 @@ function failure(error: unknown) {
 }
 async function lockCart(tx: Transaction, userId: string, create: boolean) {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'cart:' + userId}))`);
-  const [cart] = await tx.select().from(carts).where(and(eq(carts.userId, userId), eq(carts.status, 'active'))).limit(1);
+  const [cart] = await tx.select().from(carts).where(and(eq(carts.userId, userId), eq(carts.status, 'active'))).orderBy(desc(carts.updatedAt), asc(carts.id)).limit(1);
   if (cart || !create) return cart;
   const [created] = await tx.insert(carts).values({ userId, status: 'active' }).returning();
   return created;
@@ -37,15 +37,20 @@ async function lockCart(tx: Transaction, userId: string, create: boolean) {
 export async function GET(request: NextRequest) {
   try {
     const { user: { id: userId } } = await requireCustomerAuth(request);
-    const [cart] = await db.select().from(carts).where(and(eq(carts.userId, userId), eq(carts.status, 'active'))).limit(1);
+    const [cart] = await db.select().from(carts).where(and(eq(carts.userId, userId), eq(carts.status, 'active'))).orderBy(desc(carts.updatedAt), asc(carts.id)).limit(1);
     if (!cart) return NextResponse.json({ cart: null, items: [], total: 0, itemCount: 0 }, { headers: privateHeaders });
-    const rows = await db.select().from(cartItems).where(eq(cartItems.cartId, cart.id));
+    const rows = await db.select().from(cartItems).where(eq(cartItems.cartId, cart.id)).orderBy(asc(cartItems.createdAt), asc(cartItems.id));
     const ids = [...new Set(rows.flatMap(i => i.productId ? [i.productId] : []))];
     const variantIds = [...new Set(rows.flatMap(i => i.variantId ? [i.variantId] : []))];
-    const [catalog, variants] = await Promise.all([
+    const [catalog, variants, images] = await Promise.all([
       ids.length ? db.select({ id: products.id, slug: products.slug, name: products.name, basePrice: products.basePrice, archived: products.archived, discountType: products.discountType, discountValue: products.discountValue, discountStart: products.discountStart, discountEnd: products.discountEnd }).from(products).where(inArray(products.id, ids)) : [],
       variantIds.length ? db.select({ id: productVariants.id, productId: productVariants.productId, name: productVariants.name, stock: productVariants.stock, basePrice: productVariants.basePrice, unit: productVariants.unit }).from(productVariants).where(inArray(productVariants.id, variantIds)) : [],
+      ids.length ? db.selectDistinctOn([productImages.productId], {
+        productId: productImages.productId, url: productImages.url,
+      }).from(productImages).where(inArray(productImages.productId, ids))
+        .orderBy(asc(productImages.productId), asc(productImages.displayOrder), asc(productImages.createdAt), asc(productImages.id)) : [],
     ]);
+    const imageByProduct = new Map(images.map(image => [image.productId, image.url]));
     const productById = new Map(catalog.map(product => [product.id, product]));
     const variantById = new Map(variants.map(variant => [variant.id, variant]));
     const pricedAt = new Date();
@@ -58,7 +63,7 @@ export async function GET(request: NextRequest) {
         : finalPrice(Number(variant?.basePrice ?? product?.basePrice ?? 0),
             product && isDiscountActive(product, pricedAt) ? product.discountType : null, Number(product?.discountValue ?? 0));
       return { ...item, product: product ?? null, variant: variant ?? null, name: product?.name ?? item.customName ?? '',
-        price, image: '', quantity: item.quantity ?? 1, isAvailable: available };
+        price, image: item.productId ? imageByProduct.get(item.productId) ?? '' : '', quantity: item.quantity ?? 1, isAvailable: available };
     });
     const total = items.reduce((sum, i) => sum + Math.round(i.price * 100) * i.quantity, 0) / 100;
     return NextResponse.json({ cart: { ...cart, items }, items, total, itemCount: items.reduce((sum, i) => sum + i.quantity, 0) }, { headers: privateHeaders });
@@ -75,6 +80,8 @@ export async function POST(request: NextRequest) {
       const resolved = data.productId
         ? (await loadVariantResolver([data.productId], tx))(data.productId, data.variantId) : null;
       if (!resolved) {
+        const [existingCount] = await tx.select({ value: count() }).from(cartItems).where(eq(cartItems.cartId, cart.id));
+        if ((existingCount?.value ?? 0) >= MAX_CART_LINES) throw new CommerceError('Səbətə ən çox 50 seçim əlavə etmək olar', 409);
         const [created] = await tx.insert(cartItems).values({ cartId: cart.id, customName: data.customName,
           customPrice: String(data.customPrice ?? 0), quantity: data.quantity, isCustomItem: true, note: data.note }).returning();
         return created;
@@ -88,6 +95,8 @@ export async function POST(request: NextRequest) {
           .where(eq(cartItems.id, existing.id)).returning();
         return updated;
       }
+      const [existingCount] = await tx.select({ value: count() }).from(cartItems).where(eq(cartItems.cartId, cart.id));
+      if ((existingCount?.value ?? 0) >= MAX_CART_LINES) throw new CommerceError('Səbətə ən çox 50 seçim əlavə etmək olar', 409);
       const [created] = await tx.insert(cartItems).values({ cartId: cart.id, productId: resolved.productId,
         variantId: resolved.variantId, quantity: data.quantity, note: data.note }).returning();
       return created;

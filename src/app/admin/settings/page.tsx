@@ -8,11 +8,15 @@ import { defaultDeliveryPolicy, defaultIntroOffer, type IntroOfferSettings } fro
 import { adminRequest, adminFetch } from "@/lib/fetch-admin";
 import { StorefrontAppearancePreview } from '@/components/admin/StorefrontAppearancePreview';
 import { PendingChangesGuard } from "@/components/common/PendingChangesGuard";
-import { SettingsReview, SettingsQuickAccess, SettingsReadiness, settingChanges } from "@/components/admin/SettingsReview";
+import { SettingsReview, SettingsReadiness } from "@/components/admin/SettingsReview";
+import { SettingsActionBar, SettingsNavigator, SettingsWorkspaceHeader } from "@/components/admin/SettingsWorkspace";
+import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { AdminSecuritySettings } from "@/components/admin/AdminSecuritySettings";
 import Link from "next/link";
 import { settingsPatchSchema } from "@/lib/settings/contracts";
+import { settingChanges, storefrontSettingChanges, storefrontSettingsPatch, updateStorefrontDraft, prepareStorefrontDraft } from "@/lib/settings/draft";
 import { useAdminAuth } from "@/hooks/useAdminAuth";
+import { useAdminAppearance } from "@/hooks/useAdminAppearance";
 
 import React, {
   useState,
@@ -21,7 +25,7 @@ import React, {
   useEffect,
   useRef,
 } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, MotionConfig } from "framer-motion";
 import {
   Settings,
   ArrowRight,
@@ -239,72 +243,6 @@ const ColorPicker: React.FC<{
     )}
   </div>
 );
-
-// =========================================================
-//   Confirmation Dialog
-// =========================================================
-const ConfirmDialog: React.FC<{
-  isOpen: boolean;
-  onClose: () => void;
-  onConfirm: () => void;
-  title: string;
-  message: string;
-  confirmText?: string;
-  cancelText?: string;
-  type?: "danger" | "warning" | "info";
-}> = ({
-  isOpen,
-  onClose,
-  onConfirm,
-  title,
-  message,
-  confirmText = "Təsdiqlə",
-  cancelText = "Ləğv et",
-  type = "danger",
-}) => {
-  if (!isOpen) return null;
-
-  const typeColors = {
-    danger: "bg-red-600 hover:bg-red-700 shadow-red-500/30",
-    warning: "bg-amber-600 hover:bg-amber-700 shadow-amber-500/30",
-    info: "bg-blue-600 hover:bg-blue-700 shadow-blue-500/30",
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.95 }}
-        className="w-full max-w-md rounded-ui border border-ui-line bg-ui-surface p-6 shadow-2xl"
-      >
-        <h3 className="text-lg font-bold text-slate-900 mb-2">{title}</h3>
-        <p className="text-sm text-slate-600 mb-6">{message}</p>
-        <div className="flex gap-3 justify-end">
-          <Button onClick={onClose} variant="ghost">
-            {cancelText}
-          </Button>
-          <Button
-            onClick={() => {
-              onConfirm();
-              onClose();
-            }}
-            variant={
-              type === "danger"
-                ? "danger"
-                : type === "warning"
-                ? "soft"
-                : "primary"
-            }
-            className={typeColors[type]}
-          >
-            {confirmText}
-          </Button>
-        </div>
-      </motion.div>
-    </div>
-  );
-};
 
 // =========================================================
 //   SETTINGS TABS TİPİ
@@ -663,8 +601,6 @@ const StoreFinanceSettings: SettingTab["component"] = ({
         icon={<Percent className="h-4 w-4" />}
       />
     </div>
-    <PalettePresetPicker value={localStorefrontConfig} presets={storefrontPalettePresets}
-      onChange={colors => setLocalStorefrontConfig(current => ({ ...current, ...colors }))} />
     <DeliverySettings
       policy={localStorefrontConfig.deliveryPolicy ?? defaultDeliveryPolicy}
       onChange={(deliveryPolicy) => setLocalStorefrontConfig(config => ({ ...config, deliveryPolicy }))}
@@ -789,7 +725,7 @@ const UserPreferences: SettingTab["component"] = ({
 
     <div className="space-y-4">
       <Switch
-        label="Sidebar-ı həmişə açıq saxla"
+        label="Desktop yan menyusu geniş olsun"
         checked={localUIState.sidebarOpen}
         onChange={(v) =>
           setLocalUIState((s) => ({
@@ -797,7 +733,7 @@ const UserPreferences: SettingTab["component"] = ({
             sidebarOpen: v,
           }))
         }
-        description="Sidebar-ı mobil və ya tablet rejimində belə geniş açıq saxla."
+        description="Geniş ekranlarda menyunu açıq saxlayır. Mobil menyu ayrıca açılır."
       />
       <Switch
         label="Tünd Tema (Dark Mode)"
@@ -821,8 +757,7 @@ const UserPreferences: SettingTab["component"] = ({
       <div className="flex items-center gap-2 text-xs text-slate-500">
         <Palette className="h-4 w-4 text-emerald-500" />
         <span>
-          Bu tənzimləmələr dərhal admin layout-a tətbiq olunur (sidebar +
-          tema).
+          Təsdiqdən sonra panelin mövzusu və yan menyu bu cihazda saxlanılır.
         </span>
       </div>
       <Button
@@ -857,38 +792,9 @@ const ContentManagementSettings: SettingTab["component"] = ({
     {/* Branding & Colors */}
     <Card variant="soft" padding="md">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 mb-4">
-        <Palette className="h-4 w-4 text-emerald-600" /> Branding & Rənglər
+        <Palette className="h-4 w-4 text-emerald-600" /> Brend məlumatları
       </h3>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <ColorPicker
-          label="Əsas Rəng"
-          value={localStorefrontConfig.primaryColor || defaultStorefrontPalette.primaryColor}
-          onChange={(value) =>
-            setLocalStorefrontConfig((s) => ({
-              ...s,
-              primaryColor: value,
-            }))
-          }
-          helperText="Düymələr, linklər və vurğular üçün"
-        />
-        <ColorPicker
-          label="İkinci Rəng"
-          value={localStorefrontConfig.secondaryColor || defaultStorefrontPalette.secondaryColor}
-          onChange={(value) =>
-            setLocalStorefrontConfig((s) => ({
-              ...s,
-              secondaryColor: value,
-            }))
-          }
-          helperText="Arxa plan və ikinci elementlər üçün"
-        />
-        <ColorPicker
-          label="Satış vurğusu"
-          value={localStorefrontConfig.accentColor || defaultStorefrontPalette.accentColor}
-          onChange={accentColor => setLocalStorefrontConfig(current => ({ ...current, accentColor }))}
-          helperText="Hero, Yaylaq bazarı və bölgə bələdçisinin alış düymələri üçün"
-        />
-        <StorefrontAppearancePreview settings={localStorefrontConfig} />
         <Input
           label="Sayt Başlığı (Brend)"
           value={localStorefrontConfig.siteTitle || ""}
@@ -915,6 +821,10 @@ const ContentManagementSettings: SettingTab["component"] = ({
         />
       </div>
     </Card>
+
+    {/* Palette presetləri + ətraflı rəng redaktoru */}
+    <PalettePresetPicker value={localStorefrontConfig} presets={storefrontPalettePresets}
+      onChange={colors => setLocalStorefrontConfig(current => ({ ...current, ...colors }))} />
 
     {/* Hero Section Link */}
     <Card variant="soft" padding="md">
@@ -1634,6 +1544,35 @@ const PremiumUISettings: SettingTab["component"] = ({
           ]}
         />
       </div>
+      <div className="mt-4">
+        <label className="block">
+          <span className="flex justify-between text-xs font-bold text-slate-700">
+            <span>Şrift ölçüsü</span>
+            <span className="font-mono text-emerald-700">
+              {Math.round((localStorefrontConfig.fontSizeScale ?? 1) * 100)}%
+            </span>
+          </span>
+          <input
+            type="range"
+            min={80}
+            max={125}
+            step={5}
+            value={Math.round((localStorefrontConfig.fontSizeScale ?? 1) * 100)}
+            onChange={(e) => {
+              const pct = Number(e.target.value);
+              setLocalStorefrontConfig((s) => ({
+                ...s,
+                fontSizeScale: pct === 100 ? undefined : pct / 100,
+              }));
+            }}
+            className="mt-2 h-2 w-full cursor-pointer appearance-none rounded-full bg-slate-200 outline-none [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-white [&::-webkit-slider-thumb]:bg-emerald-600 [&::-webkit-slider-thumb]:shadow"
+            aria-label="Şrift ölçüsü faizi"
+          />
+          <span className="mt-1 block text-[11px] text-slate-400">
+            Bütün mətn ölçülərini miqyaslayır (80–125%). 100% = standart.
+          </span>
+        </label>
+      </div>
     </Card>
 
     <StorefrontAppearancePreview settings={localStorefrontConfig} />
@@ -1727,6 +1666,25 @@ const PremiumUISettings: SettingTab["component"] = ({
             { value: "instant", label: "Ani (Instant)" },
           ]}
         />
+        <Select
+          label="Hərəkət Stili (Easing)"
+          name="animationEasing"
+          value={localStorefrontConfig.animationEasing || "ease-out"}
+          onChange={value => {
+            if (value === 'ease' || value === 'ease-out' || value === 'ease-in-out' || value === 'snappy') {
+              setLocalStorefrontConfig(previous => ({
+                ...previous,
+                animationEasing: value === 'ease-out' ? undefined : value,
+              }));
+            }
+          }}
+          options={[
+            { value: "ease-out", label: "Yumşaq (standart)" },
+            { value: "ease", label: "Aksentli (Ease)" },
+            { value: "ease-in-out", label: "Simmetrik (Ease-in-out)" },
+            { value: "snappy", label: "Cəld (Snappy)" },
+          ]}
+        />
       </div>
     </Card>
 
@@ -1773,6 +1731,45 @@ const PremiumUISettings: SettingTab["component"] = ({
           }
           description="Hero bölmələri və bannerlər üçün gradient arxa planları aktiv edin."
         />
+        <div className="grid grid-cols-1 gap-4 pt-1 md:grid-cols-2">
+          <Select
+            label="Künc Radiusu"
+            name="radiusSize"
+            value={localStorefrontConfig.radiusSize || "medium"}
+            onChange={value => {
+              if (value === 'small' || value === 'medium' || value === 'large') {
+                setLocalStorefrontConfig(previous => ({
+                  ...previous,
+                  radiusSize: value === 'medium' ? undefined : value,
+                }));
+              }
+            }}
+            options={[
+              { value: "small", label: "Kiçik (8.8px)" },
+              { value: "medium", label: "Orta (13.6px)" },
+              { value: "large", label: "Böyük (20px)" },
+            ]}
+          />
+          <Select
+            label="Gölgə Stili"
+            name="shadowStyle"
+            value={localStorefrontConfig.shadowStyle || "medium"}
+            onChange={value => {
+              if (value === 'none' || value === 'soft' || value === 'medium' || value === 'dramatic') {
+                setLocalStorefrontConfig(previous => ({
+                  ...previous,
+                  shadowStyle: value === 'medium' ? undefined : value,
+                }));
+              }
+            }}
+            options={[
+              { value: "none", label: "Yoxdur" },
+              { value: "soft", label: "Yüngül" },
+              { value: "medium", label: "Orta (standart)" },
+              { value: "dramatic", label: "Dərin" },
+            ]}
+          />
+        </div>
       </div>
     </Card>
 
@@ -2264,7 +2261,7 @@ const NavigationMenuSettings: SettingTab["component"] = ({
       <div className="flex items-center gap-2 text-xs text-slate-500">
         <Menu className="h-4 w-4 text-emerald-500" />
         <span>
-          Navigasiya dəyişiklikləri dərhal storefront-da görünəcək.
+          Navigasiya dəyişiklikləri təsdiqdən sonra vitrində görünəcək.
         </span>
       </div>
       <Button
@@ -2592,7 +2589,7 @@ const SystemAdvancedSettings: SettingTab["component"] = ({
     >
       <div className="flex items-center gap-2 text-xs text-slate-500">
         <Code className="h-4 w-4 text-emerald-500" />
-        <span>Sistem tənzimləmələri dərhal aktiv olunacaq.</span>
+        <span>Sistem tənzimləmələri təsdiqdən sonra aktiv olunacaq.</span>
       </div>
       <Button
         onClick={onSave}
@@ -2790,6 +2787,7 @@ const StorefrontFeaturesSettings: SettingTab["component"] = ({
             )}
           </div>
           <div>
+            <Input label="Pulsuz çatdırılma həddi (₼)" type="number" value={String(cfg.freeShippingThreshold ?? 50)} onChange={v => setCfg(s => ({ ...s, freeShippingThreshold: Math.max(0, Number(v) || 0) }))} />
             <Switch label="Minimum sifariş məbləği" checked={Boolean(cfg.minimumOrderAmount?.enabled)}
               onChange={(v) => nest("minimumOrderAmount", { enabled: v })} />
             {cfg.minimumOrderAmount?.enabled && (
@@ -2889,7 +2887,7 @@ const StorefrontFeaturesSettings: SettingTab["component"] = ({
       >
         <div className="flex items-center gap-2 text-xs text-slate-500">
           <ToggleLeft className="h-4 w-4 text-emerald-500" />
-          <span>Bu ayarlar storefront-a dərhal tətbiq olunur.</span>
+          <span>Dəyişikliklər təsdiqləndikdən sonra vitrində tətbiq olunur.</span>
         </div>
         <Button onClick={onSave} variant="primary" disabled={isSaving || !hasUnsavedChanges}>
           <Save className="h-4 w-4" />
@@ -2982,16 +2980,16 @@ const settingsTabs: SettingTab[] = [
 //   MAIN SETTINGS PAGE
 // =========================================================
 export default function AdminSettingsPage() {
-  const {
-    storefrontConfig,
-    adminUIState,
-    updateStorefrontConfig,
-    setAdminUIState,
-  } = useApp();
+  const storefrontConfig = useApp(state => state.storefrontConfig);
+  const adminUIState = useApp(state => state.adminUIState);
+  const updateStorefrontConfig = useApp(state => state.updateStorefrontConfig);
+  const setAdminUIState = useApp(state => state.setAdminUIState);
+  const { collapsed, setCollapsed, theme, setTheme } = useAdminAppearance();
 
   const [activeTab, setActiveTab] = useState<string>("general");
   const [isSaving, setIsSaving] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [maintenanceIntent, setMaintenanceIntent] = useState<boolean | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [search, setSearch] = useState("");
   const [settingsLoading, setSettingsLoading] = useState(true);
@@ -3002,7 +3000,6 @@ export default function AdminSettingsPage() {
   const saveLock = useRef(false);
   const { user: adminUser } = useAdminAuth();
   const canEditStore = ["ADMIN", "SUPERADMIN"].includes(adminUser?.role ?? "");
-  const filteredTabs = settingsTabs.filter(tab => `${tab.label} ${tab.id}`.toLocaleLowerCase('az').includes(search.toLocaleLowerCase('az')));
   useEffect(() => {
     const controller = new AbortController();
     adminFetch<{ settings: Partial<StorefrontConfig> }>("/api/admin/settings", { signal: controller.signal, cache: "no-store" })
@@ -3228,30 +3225,54 @@ export default function AdminSettingsPage() {
     [storefrontConfig]
   );
 
-  const defaultUIState = useMemo<AdminUIState>(
-    () =>
-      adminUIState ?? {
-        sidebarOpen: true,
-        theme: "light",
-        lastVisited: new Date().toISOString(),
-      },
-    [adminUIState]
-  );
+  const defaultUIState = useMemo<AdminUIState>(() => ({
+    ...adminUIState,
+    sidebarOpen: !collapsed,
+    theme,
+  }), [adminUIState, collapsed, theme]);
 
-  const [storeDraft, setStoreDraft] = useState<typeof defaultStorefrontConfig>();
-  const [uiDraft, setUIDraft] = useState<AdminUIState>();
-  const localStorefrontConfig = storeDraft ?? defaultStorefrontConfig;
-  const localUIState = uiDraft ?? defaultUIState;
-  const changedCount = settingChanges(defaultStorefrontConfig, localStorefrontConfig).length
-    + settingChanges(defaultUIState, localUIState).length;
+  const [storeDraft, setStoreDraft] = useState<Partial<typeof defaultStorefrontConfig>>();
+  const [uiDraft, setUIDraft] = useState<Partial<AdminUIState>>();
+  const localStorefrontConfig = useMemo(() => ({ ...defaultStorefrontConfig, ...storeDraft }), [defaultStorefrontConfig, storeDraft]);
+  const localUIState = useMemo(() => ({ ...defaultUIState, ...uiDraft }), [defaultUIState, uiDraft]);
+  const preparedConfig = useMemo(() => prepareStorefrontDraft(defaultStorefrontConfig, localStorefrontConfig), [defaultStorefrontConfig, localStorefrontConfig]);
+  const pendingStoreChanges = useMemo(() => storefrontSettingChanges(defaultStorefrontConfig, preparedConfig), [defaultStorefrontConfig, preparedConfig]);
+  const pendingPatch = useMemo(() => storefrontSettingsPatch(defaultStorefrontConfig, preparedConfig), [defaultStorefrontConfig, preparedConfig]);
+  const readinessCheck = useMemo(() => pendingStoreChanges.length ? settingsPatchSchema.safeParse(pendingPatch) : null, [pendingStoreChanges.length, pendingPatch]);
+  const readinessIssues = readinessCheck && !readinessCheck.success ? readinessCheck.error.issues.map(issue => ({ field: issue.path.map(String).join('.'), message: issue.message })) : [];
+  const changedCount = pendingStoreChanges.length + settingChanges(defaultUIState, localUIState).length;
   const hasUnsavedChanges = changedCount > 0;
+  const reviewDisabled = !hasUnsavedChanges || isSaving || settingsLoading || !!loadError || (!canEditStore && pendingStoreChanges.length > 0);
+  const requestReview = useCallback(() => {
+    if (!reviewDisabled) setReviewOpen(true);
+  }, [reviewDisabled]);
+  const discardChanges = useCallback(() => {
+    setStoreDraft(undefined);
+    setUIDraft(undefined);
+    setSaveError("");
+    setSaveSuccess(false);
+    setReviewOpen(false);
+  }, []);
+  const selectTab = useCallback((id: string) => {
+    setActiveTab(id);
+    setSearch("");
+  }, []);
   if (reviewOpen && !hasUnsavedChanges) setReviewOpen(false);
 
   const setLocalStorefrontConfig = useCallback((value: React.SetStateAction<typeof defaultStorefrontConfig>) => {
-    setStoreDraft(current => typeof value === 'function' ? value(current ?? defaultStorefrontConfig) : value);
+    setStoreDraft(current => {
+      const effective = { ...defaultStorefrontConfig, ...current };
+      const next = typeof value === 'function' ? value(effective) : value;
+      return updateStorefrontDraft(defaultStorefrontConfig, current, next);
+    });
   }, [defaultStorefrontConfig]);
   const setLocalUIState = useCallback((value: React.SetStateAction<AdminUIState>) => {
-    setUIDraft(current => typeof value === 'function' ? value(current ?? defaultUIState) : value);
+    setUIDraft(current => {
+      const effective = { ...defaultUIState, ...current };
+      const next = typeof value === 'function' ? value(effective) : value;
+      const edits = Object.fromEntries(settingChanges(effective, next).map(change => [change.key, change.after]));
+      return Object.fromEntries(settingChanges(defaultUIState, { ...current, ...edits }).map(change => [change.key, change.after]));
+    });
   }, [defaultUIState]);
   const updateLocalStorefrontConfig = setLocalStorefrontConfig;
   const updateLocalUIState = setLocalUIState;
@@ -3274,42 +3295,31 @@ export default function AdminSettingsPage() {
     setSaveError("");
     setSaveSuccess(false);
     try {
-      /* İş saatları vahid mənbəyə salınır: businessHours.open/close etibarlıdırsa
-         working_hours ondan törəyir ("HH:MM-HH:MM") — əks halda tərs istiqamət. */
-      const syncedConfig: typeof localStorefrontConfig = { ...localStorefrontConfig };
-      {
-        const bh = syncedConfig.businessHours;
-        const timeOk = (v?: string) => !!v && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
-        if (timeOk(bh?.open) && timeOk(bh?.close) && bh!.open! < bh!.close!) {
-          syncedConfig.working_hours = `${bh!.open}-${bh!.close}`;
-        } else {
-          const m = /^\s*([01]\d|2[0-3]):([0-5]\d)\s*-\s*([01]\d|2[0-3]):([0-5]\d)\s*$/.exec(syncedConfig.working_hours ?? '');
-          if (m) {
-            const open = `${m[1]}:${m[2]}`;
-            const close = `${m[3]}:${m[4]}`;
-            if (open < close) syncedConfig.businessHours = { ...(bh ?? {}), open, close };
-          }
-        }
-      }
-      setLocalStorefrontConfig(syncedConfig);
-      const changes = settingChanges(defaultStorefrontConfig, syncedConfig);
-      if (changes.length && !canEditStore) throw new Error("Mağaza ayarlarını yalnız admin dəyişə bilər");
-      if (changes.length) {
-        const check = settingsPatchSchema.safeParse(Object.fromEntries(changes.map(change => [change.key, change.after ?? null])));
+      const syncedConfig = preparedConfig;
+      const patch = pendingPatch;
+      if (Object.keys(patch).length && !canEditStore) throw new Error("Mağaza ayarlarını yalnız admin dəyişə bilər");
+      if (Object.keys(patch).length) {
+        const check = settingsPatchSchema.safeParse(patch);
         if (!check.success) throw new Error(check.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join(' · '));
         const response = await adminRequest("/api/admin/settings", {
           method: "POST",
-          body: Object.fromEntries(changes.map(change => [change.key, change.after ?? null])),
+          body: check.data,
         });
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
           throw new Error(errorData.error || `Ayarlar saxlanmadı (${response.status})`);
         }
+        // Update precisely the fields successfully saved. Keep undefined locally for optional reset values.
+        const savedFields = Object.fromEntries(Object.keys(check.data).map(key => [key, syncedConfig[key as keyof typeof syncedConfig]]));
+        updateStorefrontConfig(savedFields);
       }
-      updateStorefrontConfig(syncedConfig);
-      setAdminUIState(localUIState);
+      const uiChanges = settingChanges(defaultUIState, localUIState);
+      if (uiChanges.length) {
+        if (uiChanges.some(change => change.key === 'sidebarOpen')) setCollapsed(!localUIState.sidebarOpen);
+        if (uiChanges.some(change => change.key === 'theme')) setTheme(localUIState.theme);
+        setAdminUIState(Object.fromEntries(uiChanges.map(change => [change.key, change.after])));
+      }
     } catch (error) {
-      console.error("Failed to save settings:", error); // Client-side error, acceptable
       setSaveError(error instanceof Error ? error.message : "Ayarlar saxlanmadı");
       setIsSaving(false);
       saveLock.current = false;
@@ -3322,14 +3332,14 @@ export default function AdminSettingsPage() {
     setSavedAt(new Date().toLocaleTimeString('az-AZ', { hour: '2-digit', minute: '2-digit' }));
     setStoreDraft(current => current === storeDraft ? undefined : current);
     setUIDraft(current => current === uiDraft ? undefined : current);
-  }, [storeDraft, uiDraft, localStorefrontConfig, localUIState, updateStorefrontConfig, setAdminUIState, settingsLoading, loadError, defaultStorefrontConfig, canEditStore]);
+  }, [storeDraft, uiDraft, preparedConfig, pendingPatch, localUIState, updateStorefrontConfig, setAdminUIState, settingsLoading, loadError, defaultUIState, canEditStore, setCollapsed, setTheme]);
 
   const maintenanceActive = defaultStorefrontConfig.maintenanceMode === true;
 
   async function changeStorefrontAvailability() {
     if (saveLock.current || settingsLoading || loadError || !canEditStore) return;
-    const next = !maintenanceActive;
-    if (!window.confirm(next ? 'Mağazanı ziyarətçilər üçün bağlamaq istəyirsiniz?' : 'Mağazanı ziyarətçilər üçün yenidən açmaq istəyirsiniz?')) return;
+    if (maintenanceIntent === null) return;
+    const next = maintenanceIntent;
     saveLock.current = true;
     setIsSaving(true);
     setSaveError('');
@@ -3340,7 +3350,7 @@ export default function AdminSettingsPage() {
         body: { maintenanceMode: next },
       });
       updateStorefrontConfig({ maintenanceMode: next });
-      setLocalStorefrontConfig(current => ({ ...current, maintenanceMode: next }));
+      setMaintenanceIntent(null);
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : 'Mağazanın vəziyyəti dəyişmədi.');
     } finally {
@@ -3353,12 +3363,12 @@ export default function AdminSettingsPage() {
     const keyboardSave = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
         event.preventDefault();
-        if (hasUnsavedChanges && !isSaving && !settingsLoading && !loadError) setReviewOpen(true);
+        requestReview();
       }
     };
     window.addEventListener('keydown', keyboardSave);
     return () => window.removeEventListener('keydown', keyboardSave);
-  }, [hasUnsavedChanges, isSaving, settingsLoading, loadError]);
+  }, [requestReview]);
 
   const ActiveComponent = useMemo(() => {
     const tab = settingsTabs.find((t) => t.id === activeTab);
@@ -3370,7 +3380,7 @@ export default function AdminSettingsPage() {
         setLocalStorefrontConfig={updateLocalStorefrontConfig}
         localUIState={localUIState}
         setLocalUIState={updateLocalUIState}
-        onSave={handleSave}
+        onSave={requestReview}
         isSaving={isSaving}
         hasUnsavedChanges={hasUnsavedChanges}
       />
@@ -3381,34 +3391,33 @@ export default function AdminSettingsPage() {
     localUIState,
     updateLocalStorefrontConfig,
     updateLocalUIState,
-    handleSave,
+    requestReview,
     isSaving,
     hasUnsavedChanges,
   ]);
 
-  const pendingStoreChanges = settingChanges(defaultStorefrontConfig, localStorefrontConfig);
-  const readinessCheck = pendingStoreChanges.length ? settingsPatchSchema.safeParse(Object.fromEntries(pendingStoreChanges.map(change => [change.key, change.after ?? null]))) : null;
-  const readinessIssues = readinessCheck && !readinessCheck.success ? readinessCheck.error.issues.map(issue => ({ field: issue.path.map(String).join('.'), message: issue.message })) : [];
-
   return (
-    <div className="relative min-h-screen">
-      <PendingChangesGuard dirty={hasUnsavedChanges} onDiscard={() => { setStoreDraft(undefined); setUIDraft(undefined); }} />
-      <header className="mb-6 flex flex-wrap items-end justify-between gap-5 rounded-3xl border border-emerald-100 bg-gradient-to-br from-[#f3f8eb] via-white to-[#faf5e8] p-6 md:p-8">
-        <div><span className="text-[10px] font-bold tracking-[.16em] text-[#9a8759]">MAĞAZANIZ SİZİN QAYDALARINIZLA</span><h1 className="mt-3 text-2xl font-extrabold tracking-tight text-[#355339] md:text-3xl">Ayarlar mərkəzi</h1><p className="mt-3 text-xs leading-6 text-slate-500">Görünüş, məzmun və idarəetmə seçimləri bir yerdə.</p><div className="mt-4 flex flex-wrap gap-2 text-[10px]"><span className="rounded-full border border-emerald-100 bg-ui-surface px-3 py-1.5 text-emerald-700">{settingsTabs.length} ayar bölməsi</span><span className="rounded-full border border-ui-line bg-ui-surface px-3 py-1.5 text-slate-500">{hasUnsavedChanges ? '● Dəyişikliklər gözləyir' : savedAt ? `Son yadda saxlama: ${savedAt}` : 'Bütün ayarlarınız bir yerdə'}</span></div></div>
-        <div className="flex flex-wrap gap-2">
-          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-ui-sm border border-ui-line bg-ui-surface px-4 text-xs font-semibold text-ui-muted" title="Ayarları JSON faylı kimi yüklə">
-            <Download size={16}/>Import
-            <input type="file" accept="application/json,.json" className="hidden" onChange={async (event) => {
+    <MotionConfig reducedMotion="user">
+    <div className="settings-workspace">
+      <PendingChangesGuard dirty={hasUnsavedChanges} onDiscard={discardChanges} />
+      <SettingsWorkspaceHeader title={localStorefrontConfig.siteTitle} color={localStorefrontConfig.primaryColor} maintenance={maintenanceActive} ready={!settingsLoading && !loadError}>
+          <label className="settings-subtle-button cursor-pointer" title="Ayarları JSON faylı kimi yüklə">
+            <Download size={16}/> İdxal
+            <input type="file" accept="application/json,.json" className="sr-only" disabled={!canEditStore || settingsLoading || isSaving || !!loadError} onChange={async (event) => {
               const file = event.target.files?.[0];
               event.target.value = '';
               if (!file) return;
               try {
+                if (file.size > 1_000_000) throw new Error('Ayar faylı 1 MB-dan böyük ola bilməz');
                 const parsed = JSON.parse(await file.text());
                 const candidate = parsed?.settings && typeof parsed.settings === 'object' ? parsed.settings : parsed;
                 if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) throw new Error('Fayl formatı düzgün deyil');
                 const merged = { ...defaultStorefrontConfig, ...candidate, maintenanceMode: defaultStorefrontConfig.maintenanceMode };
-                const check = settingsPatchSchema.safeParse(Object.fromEntries(settingChanges(defaultStorefrontConfig, merged).map(c => [c.key, c.after ?? null])));
-                if (!check.success) throw new Error(check.error.issues[0]?.message || 'Ayarlar yoxlamadan keçmədi');
+                const patch = storefrontSettingsPatch(defaultStorefrontConfig, merged);
+                if (Object.keys(patch).length) {
+                  const check = settingsPatchSchema.safeParse(patch);
+                  if (!check.success) throw new Error(check.error.issues[0]?.message || 'Ayarlar yoxlamadan keçmədi');
+                }
                 setLocalStorefrontConfig(merged);
                 setSaveError('');
               } catch (error) {
@@ -3416,7 +3425,7 @@ export default function AdminSettingsPage() {
               }
             }} />
           </label>
-          <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-ui-sm border border-ui-line bg-ui-surface px-4 text-xs font-semibold text-ui-muted" title="Bütün ayarları JSON kimi yüklə"
+          <button type="button" className="settings-subtle-button" title="Bütün ayarları JSON kimi yüklə" disabled={settingsLoading || !!loadError}
             onClick={() => {
               const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), settings: localStorefrontConfig }, null, 2)], { type: 'application/json' });
               const url = URL.createObjectURL(blob);
@@ -3424,123 +3433,41 @@ export default function AdminSettingsPage() {
               link.href = url; link.download = `yaylaq-ayarlar-${new Date().toISOString().slice(0, 10)}.json`; link.click();
               setTimeout(() => URL.revokeObjectURL(url), 1000);
             }}>
-            <Upload size={16}/>Export
+            <Upload size={16}/> İxrac
           </button>
-          <Link href="/" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-ui-sm border border-ui-line bg-ui-surface px-4 text-xs font-semibold text-ui-muted"><Monitor size={16}/>Mağazaya bax</Link><Button onClick={handleSave} disabled={isSaving || settingsLoading || !!loadError || !hasUnsavedChanges}><Save size={16}/>{isSaving ? 'Saxlanılır…' : 'Dəyişiklikləri saxla'}</Button>
-        </div>
-      </header>
-      <SettingsQuickAccess title={localStorefrontConfig.siteTitle} color={localStorefrontConfig.primaryColor} onSelect={tab => { setActiveTab(tab); setSearch(''); }} />
+          <Link href="/" target="_blank" rel="noopener noreferrer" className="settings-subtle-button"><Monitor size={16} aria-hidden="true" /> Mağazaya bax</Link>
+      </SettingsWorkspaceHeader>
       {!settingsLoading && !loadError && (maintenanceActive || activeTab === 'system-advanced') && (
         <section className="ui-panel mb-5 flex flex-wrap items-center justify-between gap-3 p-4" aria-label="Mağazanın vəziyyəti">
           <p className="text-sm font-semibold">{maintenanceActive ? 'Mağaza ziyarətçilər üçün bağlıdır' : 'Mağaza ziyarətçilər üçün açıqdır'}</p>
-          {canEditStore && <Button variant={maintenanceActive ? 'primary' : 'danger'} disabled={isSaving} onClick={() => void changeStorefrontAvailability()}>
+          {canEditStore && <Button variant={maintenanceActive ? 'primary' : 'danger'} disabled={isSaving} onClick={() => { setSaveError(""); setMaintenanceIntent(!maintenanceActive); }}>
             {maintenanceActive ? 'Mağazanı aç' : 'Texniki baxışı başlat'}
           </Button>}
         </section>
       )}
       {!settingsLoading && !loadError && <SettingsReadiness changes={changedCount} editable={canEditStore} issues={readinessIssues} />}
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <span className="settings-shortcut-note"><kbd>Ctrl / ⌘</kbd><kbd>S</kbd> Dəyişiklikləri nəzərdən keçirin</span>
-        <button type="button" onClick={() => setReviewOpen(true)} disabled={!hasUnsavedChanges || isSaving || settingsLoading || !!loadError} className="inline-flex min-h-11 items-center gap-2 rounded-ui-sm border border-emerald-200 bg-ui-surface px-4 text-xs font-semibold text-emerald-700 disabled:opacity-40"><Eye size={16}/>Dəyişikliklərə bax {changedCount > 0 && <span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px]">{changedCount}</span>}</button>
-      </div>
-      {reviewOpen && <SettingsReview baseline={defaultStorefrontConfig} draft={localStorefrontConfig} baselineUI={defaultUIState} draftUI={localUIState} pending={isSaving} error={saveError} onClose={() => setReviewOpen(false)} onSave={handleSave} />}
+      {reviewOpen && <SettingsReview baseline={defaultStorefrontConfig} draft={preparedConfig} baselineUI={defaultUIState} draftUI={localUIState} pending={isSaving} error={saveError} issues={readinessIssues} onClose={() => setReviewOpen(false)} onSave={handleSave} />}
+      {maintenanceIntent !== null && <ConfirmDialog open title={maintenanceIntent ? "Texniki baxışı başlat" : "Mağazanı aç"} description={maintenanceIntent ? "Mağaza ziyarətçilər üçün bağlanacaq." : "Mağaza yenidən ziyarətçilər üçün əlçatan olacaq."} mode={maintenanceIntent ? "danger" : "default"} pending={isSaving} error={saveError} confirmLabel={maintenanceIntent ? "Mağazanı bağla" : "Mağazanı aç"} onClose={() => setMaintenanceIntent(null)} onConfirm={() => void changeStorefrontAvailability()} />}
       {!canEditStore && adminUser && <div role="status" className="mb-5 rounded-ui-sm border border-ui-line bg-ui-tint p-4 text-xs leading-6 text-slate-500">Bu hesab mağaza ayarlarına yalnız baxa bilər. Şəxsi şifrənizi təhlükəsizlik bölməsindən yeniləyə bilərsiniz.</div>}
       {loadError && <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">{loadError}<button onClick={() => { setSettingsLoading(true); setLoadError(""); setLoadKey(key => key + 1); }} className="min-h-11 font-bold underline">Yenidən yüklə</button></div>}
       {saveError && <div role="alert" className="mb-5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-800">{saveError}</div>}
-      {hasUnsavedChanges && <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-100 bg-amber-50/70 p-4 text-xs text-amber-800"><span>Dəyişikliklər yalnız yadda saxladıqdan sonra tətbiq olunur.</span><button type="button" disabled={isSaving} onClick={() => { setStoreDraft(undefined); setUIDraft(undefined); setSaveError(""); setSaveSuccess(false); }} className="min-h-11 font-bold underline">Dəyişiklikləri geri al</button></div>}
+      {saveSuccess && !hasUnsavedChanges && <div className="settings-success" role="status"><Check size={18} aria-hidden="true" /> Dəyişikliklər yadda saxlandı.</div>}
 
-      <AnimatePresence>
-        {(isSaving || saveSuccess) && (
-          <motion.div
-            initial={{ opacity: 0, y: -20, x: 10 }}
-            animate={{ opacity: 1, y: 0, x: 0 }}
-            exit={{ opacity: 0, y: -15, x: 10 }}
-            role="status"
-            className={`mb-5 flex right-4 top-4 z-50 flex items-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold text-white shadow-2xl ${
-              isSaving ? "bg-blue-500" : "bg-emerald-600"
-            }`}
-          >
-            {isSaving ? (
-              <>
-                <RefreshCw className="h-4 w-4 animate-spin" />
-                Yadda saxlanılır...
-              </>
-            ) : (
-              <>
-                <Check className="h-4 w-4" />
-                Dəyişikliklər yadda saxlandı!
-              </>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[15rem_1fr]">
-        <motion.nav
-          className="h-fit rounded-2xl border border-ui-line bg-white/95 p-4 shadow-xl shadow-slate-200/60 lg:sticky lg:top-24"
-          initial={{ opacity: 0, x: -16 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ duration: 0.25 }}
-        >
-          <h3 className="mb-3 text-xs font-bold uppercase tracking-[0.12em] text-slate-500">
-            Parametrlər
-          </h3>
-          <label className="mb-4 flex items-center gap-2 rounded-ui-sm border border-ui-line bg-ui-tint px-3 text-slate-400"><Search size={16}/><input type="search" value={search} onChange={event => setSearch(event.target.value)} aria-label="Ayar bölməsi axtar" placeholder="Ayar axtar…" className="min-h-11 min-w-0 w-full bg-transparent text-xs outline-none" /></label>
-          <div className="flex gap-2 overflow-x-auto pb-2 lg:block lg:space-y-2">
-            {filteredTabs.map((tab) => {
-              const isActive = activeTab === tab.id;
-              return (
-                <motion.button
-                  key={tab.id}
-                  aria-current={isActive ? "page" : undefined}
-                  onClick={() => { setActiveTab(tab.id); setSearch(""); setSaveSuccess(false); }}
-                  className={`relative flex shrink-0 w-auto whitespace-nowrap lg:w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-200 ${
-                    isActive
-                      ? "bg-emerald-500 text-white shadow-lg shadow-emerald-500/30"
-                      : "text-slate-700 hover:bg-slate-50 hover:text-emerald-700"
-                  }`}
-                  whileHover={{ scale: isActive ? 1.02 : 1.03 }}
-                  whileTap={{ scale: 0.97 }}
-                >
-                  <tab.icon className="h-4 w-4" />
-                  <span>{tab.label}</span>
-                  {isActive && (
-                    <motion.span
-                      layoutId="active-settings-tab"
-                      className="absolute inset-y-1 right-1 w-[0.25rem] rounded-full bg-white/90"
-                      transition={{
-                        type: "spring",
-                        stiffness: 320,
-                        damping: 30,
-                      }}
-                    />
-                  )}
-                </motion.button>
-              );
-            })}
-          </div>
-          {!filteredTabs.length && <p className="text-xs text-slate-400">Uyğun ayar bölməsi tapılmadı.</p>}
-          {hasUnsavedChanges && (
-            <div className="mt-4 rounded-2xl border border-amber-100 bg-amber-50/90 px-3 py-2 text-[0.75rem] text-amber-800">
-              ● Yadda saxlanmamış dəyişikliklər mövcuddur.
-            </div>
-          )}
-        </motion.nav>
-
-        <div className="min-h-[37.5rem] rounded-2xl border border-ui-line bg-white/95 p-4 shadow-xl shadow-slate-200/60 md:p-6">
-          <AnimatePresence mode="wait">
+      <div className="settings-workspace-grid">
+        <SettingsNavigator sections={settingsTabs} active={activeTab} search={search} onSearch={setSearch} onSelect={selectTab} />
+        <div className="settings-form-panel">
             <motion.div
               key={activeTab}
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.2 }}
+              transition={{ duration: 0.18 }}
             >
               <fieldset disabled={isSaving || settingsLoading || !!loadError || (!canEditStore && !["security-data", "user-preferences"].includes(activeTab))} className="min-w-0 disabled:opacity-60">{settingsLoading ? <div role="status" className="flex min-h-60 items-center justify-center gap-3 text-sm text-slate-400"><RefreshCw size={20} className="animate-spin"/>Ayarlar yüklənir…</div> : ActiveComponent}</fieldset>
             </motion.div>
-          </AnimatePresence>
         </div>
       </div>
+      <SettingsActionBar changes={changedCount} issues={readinessIssues.length} pending={isSaving} savedAt={savedAt} disabled={reviewDisabled} ready={!settingsLoading && !loadError} failed={!!loadError} onDiscard={discardChanges} onReview={requestReview} />
     </div>
+    </MotionConfig>
   );
 }

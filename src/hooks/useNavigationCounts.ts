@@ -18,8 +18,10 @@ export function useNavigationCounts(): NavigationCounts {
   const { data } = useQuery({
     queryKey: ['admin', 'navigation-counts'],
     queryFn: ({ signal }) => adminFetch<NavigationCounts>('/api/admin/navigation-counts', { signal }),
-    staleTime: 30_000,
-    refetchInterval: 30_000,
+    staleTime: 90_000,
+    refetchInterval: 90_000,
+    retry: false,
+    refetchOnWindowFocus: false,
     refetchIntervalInBackground: false,
   });
   return data ?? EMPTY_COUNTS;

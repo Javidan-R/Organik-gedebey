@@ -3,8 +3,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { categories } from '@/lib/db/schema';
-import { eq, desc, and, getTableColumns } from 'drizzle-orm';
+import { categories, products } from '@/lib/db/schema';
+import { eq, asc, and, getTableColumns, sql } from 'drizzle-orm';
 import { buildCategoryTree } from '@/lib/category-helpers';
 import { logger } from '@/lib/logger';
 
@@ -20,12 +20,40 @@ export async function GET(request: NextRequest) {
       whereConditions.push(eq(categories.archived, false));
     }
 
-    const allCategories = await db.select({ ...getTableColumns(categories), id: categories.id, parentId: categories.parentId }).from(categories)
+    //(displayOrder artan — storefront/catalog.ts ilə eyni konvensiya)
+    const allCategories = await db
+      .select({
+        ...getTableColumns(categories),
+        id: categories.id,
+        parentId: categories.parentId,
+        productsCount: sql<number>`(
+          select count(*)::int from ${products}
+          where ${products.categoryId} = ${categories.id}
+            and ${products.archived} = false
+        )`,
+      })
+      .from(categories)
       .where(and(...whereConditions))
-      .orderBy(desc(categories.isFeatured), desc(categories.displayOrder), desc(categories.createdAt));
+      .orderBy(asc(categories.displayOrder), asc(categories.createdAt));
 
     // Kateqoriyaları ağac strukturuna çevir
-    const tree = buildCategoryTree(allCategories as (typeof categories.$inferSelect)[]);
+    type TreeNode = ReturnType<typeof buildCategoryTree>[number] & {
+      productsCount?: number;
+      children: TreeNode[];
+    };
+    const withCounts = (nodes: TreeNode[]): TreeNode[] =>
+      nodes.map((node) => {
+        const count = node.productsCount ?? 0;
+        return {
+          ...node,
+          productsCount: count,
+          _count: { products: count },
+          children: withCounts(node.children ?? []),
+        };
+      });
+    const tree = withCounts(
+      buildCategoryTree(allCategories as (typeof categories.$inferSelect)[]) as TreeNode[],
+    );
 
     return NextResponse.json({ tree });
   } catch (error) {

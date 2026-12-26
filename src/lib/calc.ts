@@ -276,10 +276,8 @@ export function kpis(orders: Order[], products: Product[]): KPI {
   // Real COGS: order_items.cost_at_order snapshot-ı (satış anındakı maya)
   let costCents = 0;
   let costCoverage = 0;
-  let costLines = 0;
   for (const o of orders) {
     for (const item of o.items ?? []) {
-      costLines++;
       const c = toMoney(item.costAtOrder);
       if (c > 0) {
         costCents += Math.round(toCents(c) * (item.qty || 1));

@@ -17,7 +17,7 @@ function EditableList({
 
   const addItem = () => {
     const v = draft.trim();
-    if (!v) return;
+    if (!v || items.length >= 30 || items.includes(v)) return;
     onChange([v, ...items]);
     setDraft('');
   };
@@ -27,12 +27,14 @@ function EditableList({
   };
 
   return (
-    <div className="space-y-2 rounded-2xl border border-ui-line bg-gray-50 p-3">
+    <div className="min-w-0 space-y-3 rounded-ui border border-ui-line bg-ui-tint p-3">
       <p className="text-xs font-semibold text-gray-700">{label}</p>
-      <div className="flex gap-2">
+      <div className="flex min-w-0 gap-2">
         <input
           type="text"
-          className={`${INPUT_BASE} text-xs`}
+          className={`${INPUT_BASE} min-w-0 min-h-11 text-base`}
+          aria-label={label}
+          maxLength={500}
           placeholder={placeholder}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -46,7 +48,9 @@ function EditableList({
         <button
           type="button"
           onClick={addItem}
-          className="inline-flex items-center justify-center rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+          disabled={!draft.trim() || items.length >= 30 || items.includes(draft.trim())}
+          aria-label={`${label} əlavə et`}
+          className="inline-flex items-center justify-center min-h-11 shrink-0 rounded-ui-sm bg-ui-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
         >
           <Plus className="h-3 w-3" />
         </button>
@@ -58,11 +62,12 @@ function EditableList({
             key={idx}
             className="flex items-start justify-between rounded-ui-sm bg-ui-surface px-2 py-1 shadow-ui"
           >
-            <span className="mr-2 flex-1">{it}</span>
+            <input aria-label={`${label} ${idx + 1}`} className="mr-2 min-w-0 flex-1 bg-transparent p-2 text-base sm:text-sm" value={it} maxLength={500} onChange={event => onChange(items.map((item, index) => index === idx ? event.target.value : item))} />
             <button
               type="button"
               onClick={() => removeItem(idx)}
-              className="rounded-full p-1 text-gray-400 hover:bg-red-50 hover:text-red-600"
+              aria-label="Bəndi sil"
+              className="grid size-11 shrink-0 place-items-center rounded-ui-sm text-ui-muted hover:bg-red-50 hover:text-red-600"
             >
               <Trash2 className="h-3 w-3" />
             </button>

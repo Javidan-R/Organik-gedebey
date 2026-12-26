@@ -26,18 +26,6 @@ import { CategoryTileContent } from "@/components/ui/molecules/CategoryTileConte
 
 // ─── Sub-komponentlər ──────────────────────────────────────────────────────────
 
-/** Skeleton loader – təkmilləşdirilmiş */
-const CategorySkeleton = () => (
-  <div className="rounded-2xl bg-white/60 backdrop-blur-sm border border-emerald-100/60 overflow-hidden shadow-sm animate-pulse">
-    <div className="aspect-square bg-slate-100/60" />
-    <div className="p-4 space-y-3">
-      <div className="h-4 bg-slate-200/60 rounded-full w-3/4 mx-auto" />
-      <div className="h-3 bg-slate-200/60 rounded-full w-1/2 mx-auto" />
-      <div className="h-4 bg-slate-200/60 rounded-full w-1/3 mx-auto" />
-    </div>
-  </div>
-);
-
 /** Aktiv filtr nişanı */
 const FilterPill = ({
   label,

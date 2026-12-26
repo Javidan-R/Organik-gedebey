@@ -28,7 +28,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .storefront-palette[data-page-transitions="true"] .storefront-page {
-    animation: storefront-page-in var(--sf-transition-duration) ease-out both;
+    animation: storefront-page-in var(--sf-transition-duration) var(--sf-easing, ease-out) both;
   }
 }
 

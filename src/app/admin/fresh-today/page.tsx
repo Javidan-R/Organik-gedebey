@@ -391,8 +391,8 @@ function ProductRow({
             : "bg-white border-slate-100"
         }`}
       >
-        {/* ── MAIN ROW ── */}
-        <div className="flex items-center gap-2.5 p-3">
+        {/* ── MAIN ROW — mobil: kart iki sətirli wrap layout ── */}
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 p-3">
           {/* Checkbox */}
           <button
             onClick={() => onSelect(product.id)}
@@ -405,8 +405,8 @@ function ProductRow({
             )}
           </button>
 
-          {/* Thumbnail */}
-          <div className="relative w-10 h-10 rounded-xl overflow-hidden bg-slate-100 shrink-0">
+          {/* Thumbnail — mobil-də böyük, adı daha oxunaqlı */}
+          <div className="relative w-10 h-10 max-sm:w-14 max-sm:h-14 rounded-xl max-sm:rounded-2xl overflow-hidden bg-slate-100 shrink-0">
             <Image
               src={imageUrl}
               alt={product.name}
@@ -487,8 +487,8 @@ function ProductRow({
             </div>
           </div>
 
-          {/* Actions */}
-          <div className="flex items-center gap-1 shrink-0">
+          {/* Actions — mobil-də tam enli ikinci sətir */}
+          <div className="flex items-center gap-1 shrink-0 max-sm:order-5 max-sm:w-full max-sm:justify-end max-sm:pt-2 max-sm:mt-0.5 max-sm:border-t max-sm:border-slate-100">
             {isUpcoming && (
               <motion.button
                 whileTap={{ scale: 0.9 }}

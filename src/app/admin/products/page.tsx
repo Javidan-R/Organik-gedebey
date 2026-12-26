@@ -2,7 +2,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState, useCallback } from 'react';
+import { useMemo, useState, useCallback, useDeferredValue, useSyncExternalStore } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Plus, Search, AlertTriangle, Archive, PackageSearch,
@@ -12,7 +12,7 @@ import {
 
 import toast from 'react-hot-toast';
 import {
-  useProducts as useProductsAPI, useArchiveProduct, useUnarchiveProduct, useDeleteProduct,
+  useProducts as useProductsAPI, useArchiveProduct, useUnarchiveProduct, useDeleteProduct, useBulkArchiveProducts,
 
 } from '@/hooks/useProducts';
 import { useAdminCategories as useCategoriesAPI } from '@/hooks/useCategories'; // və ya kateqoriya hook-unun olduğu yol
@@ -29,6 +29,11 @@ import { ID, Product, ProductCardViewMode } from '@/types/products';
 import { FilterState, useProductFilters } from '@/utils/useProductFilter';
 import { productTotalStock, productDisplayPrice } from '@/lib/calc';
 import { adminFetch } from '@/lib/fetch-admin';
+import { browserUuid } from '@/lib/browser-uuid';
+import { useAdminAuth } from '@/hooks/useAdminAuth';
+import { productDraftKey, readProductDraft } from '@/lib/commerce/product-editor-draft';
+
+const subscribeDraft = () => () => {};
 
 type ProductEditor =
   | { mode: 'create'; duplicateOf?: Product | null }
@@ -37,9 +42,14 @@ type ProductEditor =
 export default function AdminProducts() {
   const [viewMode, setViewMode]         = useState<ProductCardViewMode>('grid');
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [editor, setEditor] = useState<ProductEditor | null>(null);
+  const [editorChoice, setEditor] = useState<ProductEditor | null | undefined>(undefined);
+  const { user } = useAdminAuth();
+  const hasCreateDraft = useSyncExternalStore(subscribeDraft, () => Boolean(user && readProductDraft(productDraftKey(user.id, 'create'))), () => false);
+  const editor = editorChoice === undefined ? (hasCreateDraft ? { mode: 'create' as const } : null) : editorChoice;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [bulkBusy, setBulkBusy] = useState(false);
+  const { mutateAsync: bulkChange, isPending: bulkBusy } = useBulkArchiveProducts();
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(24);
 
   const [filters, setFilters] = useState<FilterState>({
     searchTerm: '', categoryId: '', showArchived: false,
@@ -57,7 +67,12 @@ export default function AdminProducts() {
   const products = productsQuery.data ?? [];
   const categories = useMemo(() => categoriesQuery.data ?? [], [categoriesQuery.data]);
 
-  const filteredProducts = useProductFilters(products, filters);
+  const deferredSearch = useDeferredValue(filters.searchTerm);
+  const deferredFilters = useMemo(() => ({ ...filters, searchTerm: deferredSearch }), [filters, deferredSearch]);
+  const filteredProducts = useProductFilters(products, deferredFilters);
+  const pageCount = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const pageProducts = useMemo(() => filteredProducts.slice((currentPage - 1) * pageSize, currentPage * pageSize), [filteredProducts, currentPage, pageSize]);
 
   const categoryMap = useMemo(
     () => Object.fromEntries(categories.map(category => [category.id, category.name])) as Record<ID, string>,
@@ -68,10 +83,12 @@ export default function AdminProducts() {
   const activeProductCount = products.length - archivedProductCount;
 
   const handleFilterChange = useCallback(<K extends keyof FilterState>(key: K, value: FilterState[K]) => {
+    setPage(1);
     setFilters(prev => ({ ...prev, [key]: value }));
   }, []);
 
   const handleResetAdvanced = useCallback(() => {
+    setPage(1);
     setFilters(prev => ({
       ...prev,
       stockFilter: 'all', discountOnly: false,
@@ -103,19 +120,14 @@ export default function AdminProducts() {
   const bulkArchive = useCallback(async () => {
     const ids = [...visibleSelectedIds];
     if (ids.length === 0 || bulkBusy) return;
-    if (!window.confirm(`${ids.length} məhsul arxivləşdirilsin? Bu əməliyyatı geri qaytarmaq olar (arxivdən çıxarma ilə).`)) return;
-    setBulkBusy(true);
-    let ok = 0;
-    let failed = 0;
-    for (const id of ids) {
-      try { await archiveProduct(id); ok++; }
-      catch { failed++; }
-    }
-    setBulkBusy(false);
-    setSelectedIds(new Set());
-    if (failed === 0) toast.success(`${ok} məhsul arxivləşdirildi`);
-    else toast.error(`${ok} məhsul arxivləşdirildi, ${failed} xəta verdi`);
-  }, [visibleSelectedIds, bulkBusy, archiveProduct]);
+    if (!window.confirm(`${ids.length} məhsul ${filters.showArchived ? 'arxivdən çıxarılsın' : 'arxivləşdirilsin'}?`)) return;
+    try {
+      const result = await bulkChange({ ids, archived: filters.showArchived ? false : true });
+      setSelectedIds(new Set(result.failed));
+      if (result.changed.length) toast.success(`${result.changed.length} məhsul ${filters.showArchived ? 'bərpa edildi' : 'arxivləşdirildi'}`);
+      if (result.failed.length) toast.error(`${result.failed.length} məhsul üzrə əməliyyat tamamlanmadı`);
+    } catch { toast.error('Toplu əməliyyat alınmadı'); }
+  }, [visibleSelectedIds, bulkBusy, bulkChange, filters.showArchived]);
 
   // ── Actions ───────────────────────────────────────────────────
   // NOTE: Delete confirmation is now handled INSIDE ProductCard.
@@ -125,7 +137,7 @@ export default function AdminProducts() {
     catch (error) { toast.error(error instanceof Error ? error.message : 'Məhsul arxivləşdirilmədi'); }
   }, [archiveProduct]);
   const handleUnarchiveProduct = useCallback(async (id: ID) => {
-    try { await unarchiveProduct(id); }
+    try { await unarchiveProduct(id); toast.success('Məhsul arxivdən çıxarıldı'); }
     catch (error) { toast.error(error instanceof Error ? error.message : 'Məhsul bərpa edilmədi'); }
   }, [unarchiveProduct]);
   const handleDeleteProduct = useCallback((id: ID) => deleteProduct(id), [deleteProduct]);
@@ -144,7 +156,7 @@ export default function AdminProducts() {
       const now = new Date().toISOString();
       const copy: Product = {
         ...full,
-        id: crypto.randomUUID(),
+        id: browserUuid(),
         name: `${full.name} (kopya)`.slice(0, 200),
         slug: '',
         soldCount: 0,
@@ -153,7 +165,7 @@ export default function AdminProducts() {
         createdAt: now,
         updatedAt: now,
         reviews: [],
-        variants: (full.variants ?? []).map(v => ({ ...v, id: '', stock: 0 })),
+        variants: (full.variants ?? []).map(v => ({ ...v, id: '', sku: undefined, stock: 0, updatedAt: undefined })),
         images: full.images ?? [],
       };
       setEditor({ mode: 'create', duplicateOf: copy });
@@ -168,7 +180,8 @@ export default function AdminProducts() {
   // ── CSV Export — filtrlanmış məhsulları endir ─────────────────
   const handleExportCsv = useCallback(() => {
     const esc = (v: unknown) => {
-      const s = v == null ? '' : String(v);
+      const raw = v == null ? '' : String(v);
+      const s = typeof v === 'string' && /^[\s]*[=+@-]/.test(raw) ? `'${raw}` : raw;
       return /[",;\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
     const header = ['Ad', 'Slug', 'Kateqoriya', 'Qiymət (AZN)', 'Stok', 'Vəziyyət', 'Endirimli', 'Seçilmiş', 'Yaradılma'];
@@ -197,12 +210,11 @@ export default function AdminProducts() {
     setEditor(product ? { mode: 'edit', product } : null);
   }, []);
 
-  const showSkeleton = productsQuery.isPending || categoriesQuery.isPending;
+  const showSkeleton = productsQuery.isPending;
 
-  const pullToRefresh = usePullToRefresh(() => {
-    void productsQuery.refetch();
-    void categoriesQuery.refetch();
-  });
+  const pullToRefresh = usePullToRefresh(async () => {
+    await Promise.all([productsQuery.refetch(), categoriesQuery.refetch()]);
+  }, !editor);
 
   return (
     <div className="admin-page-enter relative min-h-screen bg-slate-50">
@@ -220,8 +232,8 @@ export default function AdminProducts() {
           <div className="flex shrink-0 items-center gap-3">
             <div className="hidden rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-900 md:block">
               Aktiv:{' '}
-              <span className="font-bold">{activeProductCount}</span> · Arxiv:{' '}
-              <span className="font-bold">{archivedProductCount}</span>
+              <span className="font-bold">{productsQuery.data ? activeProductCount : '—'}</span> · Arxiv:{' '}
+              <span className="font-bold">{productsQuery.data ? archivedProductCount : '—'}</span>
             </div>
             <Button type="button" variant="ghost" onClick={handleExportCsv}
               className="hidden sm:inline-flex items-center gap-1.5 px-3"
@@ -238,9 +250,9 @@ export default function AdminProducts() {
 
       {/* ── MAIN ───────────────────────────────────────────────── */}
       <main className="mx-auto flex max-w-6xl flex-col gap-6 px-4 pb-24 pt-4 md:px-6 md:pt-6">
-        {(productsQuery.isError || categoriesQuery.isError) && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800">Məlumat yüklənmədi. <button type="button" className="underline" onClick={() => { void productsQuery.refetch(); void categoriesQuery.refetch(); }}>Yenidən cəhd et</button></div>}
+        {(productsQuery.isError || categoriesQuery.isError) && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800">{productsQuery.error?.message ?? categoriesQuery.error?.message ?? 'Məlumat yüklənmədi.'} <button type="button" className="underline" onClick={() => { void productsQuery.refetch(); void categoriesQuery.refetch(); }}>Yenidən cəhd et</button></div>}
         <Link className="w-fit rounded-ui-sm border border-emerald-200 bg-ui-surface px-4 py-2 text-sm font-semibold text-emerald-900" href="/admin/inventory/intake">Mal qəbulu və stok bərpası →</Link>
-        <ProductStatistic />
+        <ProductStatistic products={productsQuery.data} loading={productsQuery.isPending} failed={productsQuery.isError} />
 
         {/* Filter panel */}
         <section className="rounded-3xl border border-emerald-100 bg-white/85 p-4 shadow-xl shadow-emerald-50 backdrop-blur-md md:p-5">
@@ -493,7 +505,7 @@ export default function AdminProducts() {
                 disabled={bulkBusy}
                 className="rounded-xl bg-amber-500 px-3 py-1.5 text-[11px] font-bold text-amber-950 hover:bg-amber-400 transition disabled:opacity-50"
               >
-                {bulkBusy ? 'Gözləyin…' : 'Arxivə sal'}
+                {bulkBusy ? 'Gözləyin…' : filters.showArchived ? 'Arxivdən çıxar' : 'Arxivə sal'}
               </button>
               <button
                 type="button"
@@ -508,7 +520,9 @@ export default function AdminProducts() {
 
         {/* ── PRODUCT GRID / LIST ───────────────────────────────── */}
         <section className="min-h-80">
-          {showSkeleton ? (
+          {productsQuery.isError && !productsQuery.data ? (
+            <div role="alert" className="ui-panel p-6 text-center text-ui-ink">Məhsul siyahısı alınmadı. <button type="button" className="min-h-11 px-3 font-semibold text-ui-brand" onClick={() => void productsQuery.refetch()}>Yenidən yüklə</button></div>
+          ) : showSkeleton ? (
             <SkeletonGrid viewMode={viewMode} />
           ) : (
             <motion.div layout>
@@ -527,7 +541,7 @@ export default function AdminProducts() {
                     }
                   >
                     <AnimatePresence>
-                      {filteredProducts.map((p, productIndex) => (
+                      {pageProducts.map((p, productIndex) => (
                         <ProductCard
                           key={p.id}
                           p={p}
@@ -565,6 +579,21 @@ export default function AdminProducts() {
                 )}
               </AnimatePresence>
             </motion.div>
+          )}
+          {filteredProducts.length > 0 && (
+            <nav aria-label="Məhsul səhifələri" className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-ui border border-ui-line bg-ui-surface p-3">
+              <span className="text-xs text-ui-muted">{(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filteredProducts.length)} / {filteredProducts.length} məhsul</span>
+              <label className="flex items-center gap-2 text-xs text-ui-muted">Səhifə ölçüsü
+                <select value={pageSize} onChange={event => { setPage(1); setPageSize(Number(event.target.value)); }} className="min-h-11 rounded-ui-sm border border-ui-line bg-ui-surface px-2">
+                  {[12, 24, 48].map(size => <option key={size} value={size}>{size}</option>)}
+                </select>
+              </label>
+              <div className="flex items-center gap-2">
+                <button type="button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)} className="min-h-11 rounded-ui-sm border border-ui-line px-3 text-sm disabled:opacity-40">Əvvəlki</button>
+                <span className="text-sm tabular-nums">{currentPage} / {pageCount}</span>
+                <button type="button" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)} className="min-h-11 rounded-ui-sm border border-ui-line px-3 text-sm disabled:opacity-40">Növbəti</button>
+              </div>
+            </nav>
           )}
         </section>
 

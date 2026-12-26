@@ -27,18 +27,22 @@ export function sanitizeNulls<T extends object>(obj: T, maxDepth = 20): T {
 
 // ─── FETCH ALL (Admin endpoint-i) ───────────────────────────────
 async function fetchProducts(signal?: AbortSignal): Promise<Product[]> {
-  const items: Product[] = [];
-  let page = 1;
-  let totalPages = 1;
-  do {
+  const readPage = async (page: number) => {
     const res = await adminRequest(`/api/admin/products?page=${page}&limit=100&statistics=false`, { cache: 'no-store', signal });
-    if (!res.ok) throw new HttpError('Məhsullar yüklənərkən xəta', res.status);
-    const data = await res.json();
-    items.push(...(data.products ?? []));
-    totalPages = Math.min(10000, Math.max(1, Number(data.pagination?.totalPages) || 1));
-    page++;
-  } while (page <= totalPages);
-  return items;
+    if (!res.ok) {
+      const error = await res.json().catch(() => ({}));
+      throw new HttpError(error.error || 'Məhsullar yüklənərkən xəta', res.status);
+    }
+    return await res.json() as { products: Product[]; pagination?: { totalPages?: number } };
+  };
+  const first = await readPage(1);
+  const products = new Map(first.products.map(product => [product.id, product]));
+  const totalPages = Math.min(10000, Math.max(1, Number(first.pagination?.totalPages) || 1));
+  for (let page = 2; page <= totalPages; page += 3) {
+    const batch = await Promise.all(Array.from({ length: Math.min(3, totalPages - page + 1) }, (_, index) => readPage(page + index)));
+    for (const response of batch) for (const product of response.products) products.set(product.id, product);
+  }
+  return [...products.values()];
 }
 
 export function useProducts() {
@@ -46,6 +50,10 @@ export function useProducts() {
   const query = useQuery({
     queryKey: PRODUCTS_QUERY_KEY,
     queryFn: ({ signal }) => fetchProducts(signal),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    retry: (count, error) => count < 1 && (!(error instanceof HttpError) || error.status >= 500),
+    retryDelay: 1000,
   });
 
   useEffect(() => {
@@ -68,6 +76,8 @@ export function useProduct(id: ID) {
     queryKey: [...PRODUCTS_QUERY_KEY, id],
     queryFn: ({ signal }) => fetchProduct(id, signal),
     enabled: !!id,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -129,7 +139,7 @@ export function useUpdateProduct() {
 
 // ─── ARCHIVE / UNARCHIVE ──────────────────────────────────────
 async function archiveProduct(id: ID): Promise<void> {
-  const res = await adminRequest(`/api/products/${id}/archive`, {
+  const res = await adminRequest(`/api/admin/products/${id}/archive`, {
     method: 'PATCH',
   });
   if (!res.ok) throw new HttpError('Arxivləşdirmə alınmadı', res.status);
@@ -141,13 +151,14 @@ export function useArchiveProduct() {
     mutationFn: archiveProduct,
     onSuccess: (_, id) => {
       archive(id);
+      queryClient.setQueryData<Product[]>(PRODUCTS_QUERY_KEY, current => current?.map(product => product.id === id ? { ...product, archived: true } : product));
       return invalidateCommerce(queryClient);
     },
   });
 }
 
 async function unarchiveProduct(id: ID): Promise<void> {
-  const res = await adminRequest(`/api/products/${id}/unarchive`, {
+  const res = await adminRequest(`/api/admin/products/${id}/unarchive`, {
     method: 'PATCH',
   });
   if (!res.ok) throw new HttpError('Arxivdən çıxarma alınmadı', res.status);
@@ -159,6 +170,7 @@ export function useUnarchiveProduct() {
     mutationFn: unarchiveProduct,
     onSuccess: (_, id) => {
       unarchive(id);
+      queryClient.setQueryData<Product[]>(PRODUCTS_QUERY_KEY, current => current?.map(product => product.id === id ? { ...product, archived: false } : product));
       return invalidateCommerce(queryClient);
     },
   });
@@ -179,6 +191,29 @@ export function useDeleteProduct() {
     onSuccess: (_, id) => {
       deleteLocal(id);
       return invalidateCommerce(queryClient);
+    },
+  });
+}
+export function useBulkArchiveProducts() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ ids, archived }: { ids: string[]; archived: boolean }) => {
+      const changed: string[] = [];
+      const failed: string[] = [];
+      for (let offset = 0; offset < ids.length; offset += 500) {
+        const batch = ids.slice(offset, offset + 500);
+        try {
+          const result = await adminFetch<{ ids: string[]; missingIds: string[] }>('/api/admin/products/bulk-archive', { method: 'PATCH', body: { ids: batch, archived } });
+          changed.push(...result.ids);
+          failed.push(...result.missingIds);
+        } catch { failed.push(...batch); }
+      }
+      return { changed, failed, archived };
+    },
+    onSuccess: ({ changed, archived }) => {
+      const ids = new Set(changed);
+      client.setQueryData<Product[]>(PRODUCTS_QUERY_KEY, current => current?.map(product => ids.has(product.id) ? { ...product, archived } : product));
+      return invalidateCommerce(client);
     },
   });
 }

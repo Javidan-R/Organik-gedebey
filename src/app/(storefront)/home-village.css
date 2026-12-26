@@ -31,9 +31,9 @@
 .village-arrival:focus-visible { outline: 2px solid #447353; outline-offset: -2px; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .village-story-play { transition: transform 220ms ease-out; }
+  .village-story-play { transition: transform 220ms var(--sf-easing, ease-out); }
   .village-arrival:active .village-story-play { transform: scale(.88); }
-  .home-story-image { animation: home-story-photo-in 340ms ease-out both; }
+  .home-story-image { animation: home-story-photo-in 340ms var(--sf-easing, ease-out) both; }
 }
 
 @keyframes home-story-photo-in {

@@ -13,7 +13,7 @@ export function StoreRehydrator({ onSettings }: { onSettings?: (data: Partial<St
   const { data, refetch } = useQuery({
     queryKey: ['storefront-settings'],
     queryFn: ({ signal }) => requestJson<Partial<StorefrontConfig>>('/api/settings', { signal, cache: 'no-store' }),
-    staleTime: 30_000,
+    staleTime: 60_000,
     refetchOnWindowFocus: true,
   });
   useEffect(() => {

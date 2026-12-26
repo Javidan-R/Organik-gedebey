@@ -11,7 +11,7 @@ const dependencyRequire = process.env.COMMERCE_TEST_MODULES
 const ts = dependencyRequire('typescript');
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const tables = {};
-for (const name of ['orders', 'orderItems', 'products', 'productVariants', 'baskets', 'basketVariants', 'basketContents', 'basketExtras', 'basketProducts', 'carts', 'cartItems', 'basketTemplates', 'settings', 'pickupSlots', 'users', 'financeAccounts', 'financeLedger', 'inventoryLogs', 'adminLogs', 'notifications']) {
+for (const name of ['orders', 'orderItems', 'products', 'productVariants', 'productImages', 'baskets', 'basketVariants', 'basketContents', 'basketExtras', 'basketProducts', 'carts', 'cartItems', 'basketTemplates', 'settings', 'pickupSlots', 'users', 'financeAccounts', 'financeLedger', 'inventoryLogs', 'adminLogs', 'notifications']) {
   tables[name] = new Proxy({ name }, { get: (obj, key) => key === 'name' ? obj.name : { table: name, key } });
 }
 const count = () => ({ aggregate: "count" });
@@ -51,14 +51,24 @@ const db = {
       return rows[name].filter(where ?? (() => true));
     },
   }])),
-  select(projection) {
+  selectDistinctOn(columns, projection) {
+    return db.select(projection, columns);
+  },
+  select(projection, distinctColumns = []) {
     let name, predicate = () => true;
     const query = {
       from(table) { name = table.name; return query; },
       where(condition) { predicate = condition ?? predicate; return query; },
       limit() { return query; }, orderBy() { return query; }, for() { return query; },
       then(resolve, reject) {
-        const matches = rows[name].filter(predicate);
+        const seen = new Set();
+        const matches = rows[name].filter(predicate).filter(row => {
+          if (!distinctColumns.length) return true;
+          const key = JSON.stringify(distinctColumns.map(column => row[column.key]));
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
         const result = projection?.value?.aggregate === 'count' ? [{ value: matches.length }]
           : matches.map(row => projection ? Object.fromEntries(Object.entries(projection).map(([key, column]) => [key, row[column.key]])) : row);
         return Promise.resolve(result).then(resolve, reject);
@@ -133,7 +143,7 @@ const { POST, GET: listOrders } = load('src/app/api/orders/route.ts');
 const { GET: readOrder } = load('src/app/api/orders/[id]/route.ts');
 const { POST: confirmPickup } = load('src/app/api/pickup-slots/book/route.ts');
 const { POST: submitCart } = load('src/app/api/cart/submit/route.ts');
-const { GET: readCart, PATCH: editCart, DELETE: clearCart } = load('src/app/api/cart/route.ts');
+const { GET: readCart, POST: addCart, PATCH: editCart, DELETE: clearCart } = load('src/app/api/cart/route.ts');
 const requestTo = (pathname, data) => ({
   url: `http://localhost${pathname}`,
   nextUrl: new URL(`http://localhost${pathname}`),
@@ -189,8 +199,21 @@ test('cart edit and clear never create a cart, and revoked sessions cannot acces
   assert.equal(rows.carts.length, 0);
 });
 
+test('cart line limit rejects new entries but allows adding to existing stock', async () => {
+  rows.carts.push({ id: uuid(70), userId: identity.id, status: 'active' });
+  rows.cartItems.push({ id: uuid(71), cartId: uuid(70), productId: uuid(1), variantId: uuid(2), quantity: 1 });
+  for (let index = 0; index < 49; index++) {
+    rows.cartItems.push({ id: uuid(300 + index), cartId: uuid(70), customName: 'Custom', quantity: 1 });
+  }
+  assert.equal((await addCart(requestTo('/api/cart', { customName: 'New custom' }))).status, 409);
+  assert.equal((await addCart(requestTo('/api/cart', { productId: uuid(1), variantId: uuid(2), quantity: 1 }))).status, 201);
+  assert.equal(rows.cartItems.length, 50);
+  assert.equal(rows.cartItems[0].quantity, 2);
+});
+
 test('cart reads project public prices without product and variant accounting fields', async () => {
   rows.products[0].supplier = 'internal';
+  rows.productImages.push({ productId: uuid(1), url: '/images/product.jpg' });
   rows.productVariants[0].sku = 'internal';
   rows.carts.push({ id: uuid(70), userId: identity.id, status: 'active' });
   rows.cartItems.push({ id: uuid(71), cartId: uuid(70), productId: uuid(1), variantId: uuid(2), quantity: 2 });
@@ -201,6 +224,7 @@ test('cart reads project public prices without product and variant accounting fi
   assert.equal(line.product.supplier, undefined);
   assert.equal(line.variant.costPrice, undefined);
   assert.equal(line.variant.sku, undefined);
+  assert.equal(line.image, '/images/product.jpg');
 });
 
 test('basket quote requests save the resolved variant, merge equal lines and notify staff', async () => {
@@ -259,18 +283,19 @@ test('checkout ignores client prices, owner and paid/fulfilled status', async ()
 });
 test('checkout quote reflects saved policy, counts only this account and does not create an order', async () => {
   rows.settings.push({ key: 'deliveryPolicy', value: { mode: 'percentage', amount: 5, campaignStart: '' } });
-  rows.orders.push({ id: uuid(61), userId: uuid(60) }, { id: uuid(62), userId: identity.id }, { id: uuid(63), userId: identity.id });
+  rows.orders.push({ id: uuid(61), userId: uuid(60), status: 'DELIVERED' }, { id: uuid(62), userId: identity.id, status: 'DELIVERED' }, { id: uuid(63), userId: identity.id, status: 'DELIVERED' });
+  rows.orders.push({ id: uuid(65), userId: identity.id, status: 'PENDING' });
   const quote = await post(base(), true);
   assert.equal(quote.status, 200);
   assert.deepEqual(quote.body.price, { subtotal: 800, discount: 80, delivery: 40, total: 760 });
-  assert.equal(rows.orders.length, 3);
+  assert.equal(rows.orders.length, 4);
   assert.equal(rows.orderItems.length, 0);
 
-  rows.orders.push({ id: uuid(64), userId: identity.id });
+  rows.orders.push({ id: uuid(64), userId: identity.id, status: 'DELIVERED' });
   const stale = await post({ ...base(), expectedPrice: quote.body.price });
   assert.equal(stale.status, 409);
   assert.deepEqual(stale.body.price, { subtotal: 800, discount: 0, delivery: 40, total: 840 });
-  assert.equal(rows.orders.length, 4);
+  assert.equal(rows.orders.length, 5);
   const confirmed = await post({ ...base(), expectedPrice: stale.body.price });
   assert.equal(confirmed.status, 201);
   assert.equal(rows.orders.at(-1).total, '8.40');
@@ -393,7 +418,7 @@ test('basket discount is calculated from server prices without contact details',
   items[0].priceAtOrder = '0.01';
   const result = await post({ items }, 'basket');
   assert.equal(result.status, 200);
-  assert.deepEqual(result.body, { subtotal: 800, discount: 80 });
+  assert.deepEqual(result.body, { subtotal: 800, discount: 80, introOffer: { remaining: 3, limit: 3, percent: 10, freeDeliveryMin: 10 } });
   assert.equal(rows.orders.length, 0);
 });
 test('MİDA and Kristal delivery needs only the building, block and apartment', async () => {
@@ -424,10 +449,10 @@ test('delivery orders reject missing block, apartment and street before preparin
   assert.equal(rows.orders.length, 0);
 });
 test('free delivery threshold and Baku campaign boundaries use the product subtotal', () => {
-  const { checkoutPrice } = load('src/lib/commerce/delivery.ts');
+  const { checkoutPrice, defaultIntroOffer } = load('src/lib/commerce/delivery.ts');
   const address = { ...base().deliveryAddress, complex: 'mida' };
   const policy = { mode: 'fixed', amount: 3.5, campaignStart: '2026-01-31' };
-  const price = (subtotal, time, complex = 'mida') => checkoutPrice(subtotal, 0, policy, { ...address, complex }, new Date(time));
+  const price = (subtotal, time, complex = 'mida') => checkoutPrice(subtotal, 0, policy, { ...address, complex }, new Date(time), { ...defaultIntroOffer, enabled: false });
   assert.equal(price(5000, '2026-01-30T19:59:59Z').delivery, 350);
   assert.equal(price(5001, '2026-01-30T19:59:59Z').delivery, 0);
   assert.equal(price(1000, '2026-01-30T20:00:00Z').delivery, 0);
@@ -454,7 +479,7 @@ test('custom baskets preserve stock-tracked product lines and charge all extras'
   const data = base(); data.items = [{ type: 'basket', basketId: null, basketVariantId: null, basketName: 'Custom', qty: 1, priceAtOrder: '0.01', customConfig: {
     basketSize: 'small', theme: 'classic', deliverySpeed: 'express', gifts: ['ribbon'], products: [{ productId: uuid(1), variantId: uuid(2), quantity: 2 }],
   } }];
-  assert.equal((await post(data)).status, 201); assert.equal(rows.orders[0].total, '30.00');
+  assert.equal((await post(data)).status, 201); assert.equal(rows.orders[0].total, '27.00');
   assert.equal(rows.orderItems.length, 2); assert.equal(rows.orderItems[0].qty, 2); assert.equal(rows.orderItems[0].variantId, uuid(2));
   assert.equal(rows.orderItems[1].priceAtOrder, '14.00');
 });
@@ -695,7 +720,7 @@ test('table checkout makes one order with authoritative prices, no packaging fee
   assert.equal((await post(request)).status, 201);
   assert.equal(rows.orders.length, 1);
   assert.equal(rows.orders[0].subtotal, '16.00');
-  assert.equal(rows.orders[0].total, '17.40');
+  assert.equal(rows.orders[0].total, '14.40');
   assert.equal(rows.orderItems[0].variantId, uuid(2));
   assert.equal(rows.orderItems[0].qty, 2);
   assert.equal(rows.orderItems[1].priceAtOrder, '0.00');

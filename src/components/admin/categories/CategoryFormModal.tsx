@@ -16,6 +16,7 @@ import { Input } from '@/components/atoms/input';
 import { Textarea } from '@/components/atoms/textarea';
 import { Button } from '@/components/atoms/button';
 import { Switch } from '@/components/atoms/switch';
+import { CategorySelect } from './CategorySelect';
 import type { Category, CategoryCreateInput } from '@/types/category';
 
 interface CategoryFormModalProps {
@@ -52,8 +53,46 @@ function CategoryForm({ mode, initialData, onClose, onSave }: CategoryFormModalP
   const [isUploading, setIsUploading] = useState(false);
   const [imageError, setImageError] = useState(false);
   const [slugLocked, setSlugLocked] = useState(true);
+  const [allCategories, setAllCategories] = useState<Category[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const slug = slugLocked && mode === 'create' ? generateCategorySlug(formData.name ?? '') : formData.slug ?? '';
+
+  // Ana kateqoriya seçimi üçün bütün aktiv kateqoriyalar
+  useEffect(() => {
+    let cancelled = false;
+    adminFetch<{ items: Category[] }>('/api/admin/categories?limit=200&archived=false')
+      .then((data) => { if (!cancelled) setAllCategories(data.items ?? []); })
+      .catch(() => { /* seçim opsionaldır — modal işləməyə davam edir */ });
+    return () => { cancelled = true; };
+  }, []);
+
+  // Özünü və öz nəslini (descendant) valideyn seçimi kimi göstərmə — cycle qarşısı
+  const parentOptions = (() => {
+    const byId = new Map(allCategories.map((c) => [c.id, c]));
+    const isDescendantOf = (candidate: Category, rootId: string): boolean => {
+      let cursor = candidate.parentId ?? null;
+      for (let depth = 0; cursor && depth < 50; depth++) {
+        if (cursor === rootId) return true;
+        cursor = byId.get(cursor)?.parentId ?? null;
+      }
+      return false;
+    };
+    const depthOf = (c: Category): number => {
+      let depth = 0;
+      let cursor = c.parentId ?? null;
+      for (let i = 0; cursor && i < 50; i++) {
+        depth++;
+        cursor = byId.get(cursor)?.parentId ?? null;
+      }
+      return depth;
+    };
+    return allCategories
+      .filter((c) => !initialData?.id || (c.id !== initialData.id && !isDescendantOf(c, initialData.id)))
+      .map((c) => ({
+        ...c,
+        name: `${'— '.repeat(depthOf(c))}${c.name}`,
+      }));
+  })();
 
   const handleChange = <K extends FieldPath<CategoryCreateInput>>(field: K, value: FieldPathValue<CategoryCreateInput, K>) => {
     setValue(field, value, { shouldDirty: true });
@@ -236,6 +275,22 @@ function CategoryForm({ mode, initialData, onClose, onSave }: CategoryFormModalP
                     placeholder="Kateqoriya haqqında qısa məlumat"
                   />
 
+                  {/* Parent category — alt bölmə yaratmaq üçün */}
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                      Ana kateqoriya
+                    </label>
+                    <CategorySelect
+                      categories={parentOptions}
+                      value={formData.parentId ?? null}
+                      onChange={(id) => handleChange('parentId', id)}
+                      placeholder="Yoxdur — ən üst səviyyə"
+                    />
+                    <p className="text-xs text-slate-400 mt-1">
+                      Seçsəniz bu kateqoriya alt bölmə olur və ağacda bir səviyyə aşağı düşür.
+                    </p>
+                  </div>
+
                   <div className="grid grid-cols-2 gap-4">
                     {/* Color */}
                     <div>
@@ -267,6 +322,16 @@ function CategoryForm({ mode, initialData, onClose, onSave }: CategoryFormModalP
                       value={formData.displayOrder || 0}
                       onChange={(val) => handleChange('displayOrder', Number(val))}
                       min={0}
+                    />
+
+                    {/* Icon */}
+                    <Input
+                      label="İkon"
+                      name="icon"
+                      value={formData.icon || ''}
+                      onChange={(val) => handleChange('icon', val)}
+                      placeholder="Folder"
+                      helper="Lucide ikon adı (istəyə görə)"
                     />
                   </div>
 

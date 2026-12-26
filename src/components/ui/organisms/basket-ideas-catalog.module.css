@@ -594,3 +594,20 @@
 @media (prefers-reduced-motion: reduce) {
   .tab, .emptyCta, .contents li { transition: none !important; animation: none !important; }
 }
+
+.section[data-placement='cart'] {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  gap: .5rem;
+}
+.section[data-placement='cart'] .header { padding: 0; }
+.section[data-placement='cart'] .headerText > :not(.title) { display: none; }
+.section[data-placement='cart'] .title { font-size: 1rem; }
+.section[data-placement='cart'] .exhibit { grid-template-columns: minmax(0, 1fr); box-shadow: none; }
+.section[data-placement='cart'] .media { min-height: 0; aspect-ratio: 16 / 9; }
+.section[data-placement='cart'] .mediaFrame { min-height: 0; }
+.section[data-placement='cart'] .body { padding: .875rem; gap: .5rem; }
+.section[data-placement='cart'] .name { font-size: clamp(1.15rem, 2vw, 1.5rem); }
+.section[data-placement='cart'] .contentsPanel { max-height: 6rem; overflow-y: auto; }
+.section[data-placement='cart'] .offer { gap: .5rem; }

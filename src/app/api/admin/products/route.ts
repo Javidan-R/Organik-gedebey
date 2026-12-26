@@ -1,3 +1,4 @@
+import { productDetailsSchema } from '@/lib/validations/productDetails';
 import { catalogStockChange, writeCatalogStockChanges } from '@/lib/services/catalogStockJournal';
 // src/app/api/admin/products/route.ts
 import { cleanProductOrigin } from '@/lib/commerce/regions';
@@ -5,6 +6,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { revalidateTag } from 'next/cache';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { withDbRetry, isTransientDbError } from '@/lib/db/retry';
 import { logger } from '@/lib/logger';
 import {
   products,
@@ -12,7 +14,7 @@ import {
   productImages,
   productTags,
 } from '@/lib/db/schema';
-import { eq, desc, and, like, sql } from 'drizzle-orm';
+import { eq, desc, asc, and, or, ilike, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { formatProducts, formatProductWithRelations } from '@/lib/utils/productFormatter';
 import { requireCsrf } from '@/lib/csrf';
@@ -23,11 +25,6 @@ import { sanitizeString, sanitizeUrl, containsSqlInjection, containsXss } from '
 import { productUpdateError } from '@/lib/commerce/product-validation';
 
 // ─── Coercion helpers ─────────────────────────────────────────
-const coerceNumber = z.preprocess(
-  (val: unknown) => (val === null || val === undefined || val === '' ? undefined : Number(val)),
-  z.number().optional()
-);
-
 const coerceBoolean = z.preprocess(
   (val: unknown) => (val === null || val === undefined ? undefined : val === 'true' || val === true),
   z.boolean().optional()
@@ -38,11 +35,6 @@ const coerceString = z.preprocess(
   z.string().optional()
 );
 
-const coerceStringArray = z.preprocess(
-  (val: unknown) => (val === null || val === undefined ? undefined : Array.isArray(val) ? val : []),
-  z.array(z.string()).optional()
-);
-
 const optionalUuid = z.preprocess(
   (val: unknown) => (val === '' || val === null || val === undefined ? undefined : val),
   z.string().uuid().optional()
@@ -50,7 +42,6 @@ const optionalUuid = z.preprocess(
 
 // Deprecated coercion helpers - keeping for backward compatibility if needed
 const coerceStringDeprecated = coerceString;
-const coerceNumberDeprecated = coerceNumber;
 
 // ✅ discountType üçün null və kiçik hərfləri idarə et
 const discountTypeSchema = z.preprocess(
@@ -157,6 +148,7 @@ const createProductSchema = z.object({
     .regex(/^[a-z0-9-şəğüçıö]+$/, 'Slug yalnız kiçik hərflər, rəqəmlər və tire ehtiva edə bilər'),
   description: coerceStringDeprecated,
   shortDescription: coerceStringDeprecated,
+  video: z.string().url().max(2048).refine(value => /^https:\/\//i.test(value)).nullable().optional(),
   categoryId: optionalUuid,
   basePrice: z.preprocess(
     (val: unknown) => (val === null || val === undefined ? undefined : Number(val)),
@@ -240,18 +232,14 @@ const createProductSchema = z.object({
     .max(20, '20-dən çox etiket ola bilməz')
     .optional(),
   // Allow additional fields but ignore them
-  benefits: z.array(z.string()).optional(),
-  usageTips: z.array(z.string()).optional(),
-  allergens: z.array(z.string()).optional(),
-  storageNotes: z.array(z.string()).optional(),
-  certificates: z.array(z.string()).optional(),
+  ...productDetailsSchema.shape,
   reviews: z.array(z.any()).optional(),
   origin: z.string().optional(),
   price: z.number().optional(),
   stock: z.number().optional(),
 }).passthrough().transform((data) => {
   // Filter out known fields and keep only valid ones
-  const { benefits, usageTips, allergens, storageNotes, certificates, reviews, origin, price, stock, ...validData } = data;
+  const { reviews, origin, price, stock, ...validData } = data;
   return validData;
 }).refine((data) => {
   // Business validation: Ensure at least one default variant
@@ -310,18 +298,27 @@ export async function GET(request: NextRequest) {
     const stock = searchParams.get('stock');
     const category = searchParams.get('category');
     const status = searchParams.get('status');
-    const search = sanitizeString(searchParams.get('search') || '');
+    const search = sanitizeString(searchParams.get('search') || '').trim().slice(0, 160);
 
     // Validate search for injection attacks
     if (search && (containsSqlInjection(search) || containsXss(search))) {
       return NextResponse.json({ error: 'Invalid search input' }, { status: 400 });
     }
 
-    const conditions = [];
+    const conditions: (SQL | undefined)[] = [];
     if (category && category !== 'all') conditions.push(eq(products.categoryId, category));
     if (status === 'active') conditions.push(eq(products.archived, false));
     else if (status === 'archived') conditions.push(eq(products.archived, true));
-    if (search) conditions.push(like(products.name, `%${search}%`));
+    if (search) {
+      const pattern = `%${search.replace(/[\\%_]/g, '\\$&')}%`;
+      conditions.push(or(
+        ilike(products.name, pattern),
+        ilike(products.slug, pattern),
+        ilike(products.originRegion, pattern),
+        sql`exists (select 1 from product_variants v where v.product_id = ${products.id} and (v.name ilike ${pattern} or v.sku ilike ${pattern}))`,
+        sql`exists (select 1 from product_tags t where t.product_id = ${products.id} and t.tag ilike ${pattern})`,
+      ));
+    }
     const totalStockSql = sql`coalesce((select sum(pv.stock) from product_variants pv where pv.product_id = ${products.id}), 0)`;
     if (stock === 'in_stock') conditions.push(sql`${totalStockSql} > 0`);
     if (stock === 'low_stock') conditions.push(sql`${totalStockSql} > 0 AND ${totalStockSql} <= coalesce(${products.minStock}, 10)`);
@@ -330,15 +327,16 @@ export async function GET(request: NextRequest) {
 
     const offset = (page - 1) * limit;
 
-    const productsData = await db.query.products.findMany({
+    const [productsData, countResult] = await withDbRetry(() => Promise.all([db.query.products.findMany({
       where: conditions.length > 0 ? and(...conditions) : undefined,
-      orderBy: desc(products.createdAt),
+      orderBy: [desc(products.createdAt), asc(products.id)],
       limit,
       offset,
       with: {
         variants: { orderBy: (variant, { desc, asc }) => [desc(variant.isDefault), asc(variant.createdAt)] },
         images: {
           columns: { id: true, url: true, altText: true, displayOrder: true },
+          orderBy: (image, { asc }) => [asc(image.displayOrder), asc(image.id)],
         },
         tags: {
           columns: { id: true, tag: true },
@@ -347,12 +345,10 @@ export async function GET(request: NextRequest) {
           columns: { id: true, name: true, slug: true },
         },
       },
-    });
-
-    const countResult = await db
+    }), db
       .select({ count: sql<number>`count(*)` })
       .from(products)
-      .where(conditions.length > 0 ? and(...conditions) : undefined);
+      .where(conditions.length > 0 ? and(...conditions) : undefined)]), { retries: 1, baseDelayMs: 200 });
 
     const total = Number(countResult[0]?.count ?? 0);
 
@@ -388,7 +384,9 @@ export async function GET(request: NextRequest) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    logger.error('Products GET error:', { error: error instanceof Error ? error.message : String(error) });
+    const cause = error instanceof Error ? error.cause : undefined;
+    logger.error('Products GET error:', { code: cause && typeof cause === 'object' && 'code' in cause ? cause.code : undefined, error: cause instanceof Error ? cause.message : error instanceof Error ? error.name : String(error) });
+    if (isTransientDbError(error)) return NextResponse.json({ error: 'Verilənlər bazası müvəqqəti əlçatmazdır' }, { status: 503, headers: { 'Retry-After': '2' } });
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
   }
 }
@@ -460,6 +458,12 @@ export async function POST(request: NextRequest) {
           slug: sanitizedData.slug as string,
           description: sanitizedData.description ?? null,
           shortDescription: sanitizedData.shortDescription ?? null,
+          video: data.video ?? null,
+          benefits: data.benefits ?? [],
+          usageTips: data.usageTips ?? [],
+          certificates: data.certificates ?? [],
+          allergens: data.allergens ?? [],
+          storageNotes: data.storageNotes ?? [],
           categoryId: sanitizedData.categoryId ?? null,
           basePrice: String(primary.price),
           costPrice: primaryCost != null ? String(primaryCost) : null,

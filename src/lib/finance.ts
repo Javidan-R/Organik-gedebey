@@ -67,12 +67,6 @@ type FinanceState = {
   profitQuick: () => { revenue: Money; cogs: Money; expense: Money; profit: Money; marginPct: number }
 }
 
-const seedAccounts: Account[] = [
-  { id: 'acc-cash',  name: 'Kassa', type: 'cash',  currency: 'AZN', balance: 0 },
-  { id: 'acc-bank1', name: 'Bank - Kapital', type: 'bank', currency: 'AZN', balance: 0 },
-  { id: 'acc-pos1',  name: 'POS - ABB', type: 'pos', currency: 'AZN', balance: 0 },
-]
-
 let overviewRequest: Promise<void> | undefined;
 
 export const useFinance = create<FinanceState>()((set, get) => ({

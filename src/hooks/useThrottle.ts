@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export function useThrottle<T>(value: T, limit: number): T {
-  const [throttled, setThrottled] = useState<T>(value);
+  const [throttled, setThrottled] = useState<T>(() => value);
   const publish = useThrottledCallback((nextValue: T) => setThrottled(() => nextValue), limit);
   useEffect(() => { publish(value); }, [publish, value]);
   return throttled;

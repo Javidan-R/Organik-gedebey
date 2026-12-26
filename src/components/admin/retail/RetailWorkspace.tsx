@@ -1,6 +1,7 @@
 'use client';
 
 import { useDeferredValue, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Download, BookOpen, Search, Wallet, PackagePlus, ShoppingCart, Trash2, Receipt, Boxes, PiggyBank, BarChart3, BellRing, ClipboardList } from 'lucide-react';
 import { adminFetch } from '@/lib/fetch-admin';
@@ -8,7 +9,16 @@ import { bakuToday, operationRange, shiftDate } from '@/lib/operations/contracts
 import { expenseCategories, kindLabels, type Kind } from '@/lib/retail/contracts';
 import { RetailAudit } from './RetailAudit';
 import { EntryEditor, type Send } from './EntryEditor';
-import { Alerts, Budget, Metrics, Statistics, StockTable, Summary } from './Reports';
+import { Alerts, Budget, Metrics, StockTable, Summary } from './Reports';
+
+// Recharts yalnız "statistics" tabında lazımdır — ayrıca chunk yüklənir.
+const Statistics = dynamic(
+  () => import('./RetailStatistics').then(module => module.Statistics),
+  {
+    ssr: false,
+    loading: () => <p className="retail-empty">Qrafiklər yüklənir…</p>,
+  }
+);
 import { entryCategory, exportLedger } from './export';
 import { formatMoney, formatPercent, formatQuantity, type Entry, type Ledger } from './types';
 import { WhatsAppShareButton } from '@/components/admin/WhatsAppShareButton';

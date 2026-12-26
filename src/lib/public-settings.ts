@@ -24,7 +24,7 @@ export const publicSettingKeys = [
   'heroCategoryBadges', 'headerBanners', 'headerTopBar',
   'navItems', 'mobileDockItems', 'footerCopyright', 'footerAboutText', 'footerLinks', 'footerQuickLinks',
   'socialInstagram', 'socialFacebook', 'socialWhatsapp', 'socialTelegram', 'socialYoutube', 'socialTwitter',
-  'contactEmail', 'contactPhone', 'contactAddress', 'working_hours', 'deliveryInfo', 'trustBadges', 'vatRate', 'shippingFee', 'freeShippingThreshold',
+  'contactEmail', 'contactPhone', 'contactAddress', 'working_hours', 'deliveryInfo', 'trustBadges', 'vatRate', 'shippingFee', 'freeShippingThreshold', 'deliveryPolicy', 'introOffer',
   'testimonials', 'faq',
   'enableWishlist', 'enableReviews', 'enableLiveChat', 'enableWhatsappButton',
   'enableLowStockBadge', 'enableVatOnPrices', 'productCardConfig',

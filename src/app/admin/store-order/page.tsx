@@ -29,6 +29,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Pencil,
+  Copy,
+  Layers,
 } from "lucide-react";
 import { adminFetch } from "@/lib/fetch-admin";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
@@ -159,6 +161,23 @@ export default function StoreOrderPage() {
   const [editId, setEditId] = useState<string | null>(null);
   const [editNote, setEditNote] = useState("");
   const [editCost, setEditCost] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | PlanStatus>("all");
+  const [copying, setCopying] = useState(false);
+  const [catBusy, setCatBusy] = useState<string | null>(null);
+
+  // Kompozitor rejimi: mövcud kataloq / kataloqda olmayan yeni məhsul
+  const [mode, setMode] = useState<"catalog" | "new">("catalog");
+  const [catOptions, setCatOptions] = useState<{ id: string; name: string }[]>([]);
+  const [np, setNp] = useState({
+    name: "",
+    categoryId: "",
+    variantName: "",
+    unit: "",
+    price: "",
+    cost: "",
+  });
+  // Mövcud məhsula yeni variant (selVariant === "__new__" sentinel)
+  const [nv, setNv] = useState({ name: "", unit: "", price: "", cost: "" });
 
   const today = bakuDate(0);
 
@@ -191,6 +210,17 @@ export default function StoreOrderPage() {
     }
   }, []);
 
+  const loadCategories = useCallback(async () => {
+    try {
+      const rows = await adminFetch<{ id: string; name: string }[]>(
+        "/api/admin/store-orders?view=categories",
+      );
+      setCatOptions(rows);
+    } catch {
+      /* kateqoriya seçimi opsionaldır — səhifə işləməyə davam edir */
+    }
+  }, []);
+
   useEffect(() => {
     const t = window.setTimeout(() => void loadItems(date), 0);
     return () => window.clearTimeout(t);
@@ -200,6 +230,11 @@ export default function StoreOrderPage() {
     const t = window.setTimeout(() => void loadCatalog(), 0);
     return () => window.clearTimeout(t);
   }, [loadCatalog]);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => void loadCategories(), 0);
+    return () => window.clearTimeout(t);
+  }, [loadCategories]);
 
   // Mobil pull-to-refresh — siyahı + kataloq birlikdə yenilənir
   const pull = usePullToRefresh(async () => {
@@ -224,16 +259,35 @@ export default function StoreOrderPage() {
     };
   }, [items]);
 
+  /* Hər məhsul üçün açıq plandakı cəmi miqdar — kataloq kartında
+     "Planda · N ədəd" badge-i üçün */
+  const productPlannedQty = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const i of items) {
+      if (i.status !== "PLANNED") continue;
+      map.set(i.productId, (map.get(i.productId) ?? 0) + i.quantity);
+    }
+    return map;
+  }, [items]);
+
+  const filteredItems = useMemo(
+    () =>
+      statusFilter === "all"
+        ? items
+        : items.filter((i) => i.status === statusFilter),
+    [items, statusFilter],
+  );
+
   const grouped = useMemo(() => {
     const map = new Map<string, PlanItem[]>();
-    for (const i of items) {
+    for (const i of filteredItems) {
       const key = i.categoryName || "Digər";
       const arr = map.get(key) ?? [];
       arr.push(i);
       map.set(key, arr);
     }
     return [...map.entries()].sort(([a], [b]) => a.localeCompare(b, "az"));
-  }, [items]);
+  }, [filteredItems]);
 
   const categories = useMemo(() => {
     const set = new Map<string, string>();
@@ -259,32 +313,152 @@ export default function StoreOrderPage() {
     [sel, selVariant],
   );
 
-  // ── Əməliyyatlar ──
-  const addItem = async () => {
-    if (!sel || !selVariantObj) {
-      toast.error("Məhsul və variant seçin");
-      return;
+  /* ── Əməliyyatlar ── */
+  /* Seçilmiş tarixdən bir gün əvvəlki planı cari günə köçürür —
+     adətən eyni təchizatçılar/günlər təkrarlanır. */
+  const copyPreviousDay = async () => {
+    const prev = shiftDate(date, -1);
+    setCopying(true);
+    try {
+      const rows = await adminFetch<PlanItem[]>(
+        `/api/admin/store-orders?date=${prev}`,
+      );
+      const copyable = rows.filter((r) => r.status !== "CANCELLED");
+      if (copyable.length === 0) {
+        toast("Əvvəlki günün planında köçürüləcək sətir yoxdur");
+        return;
+      }
+      let ok = 0;
+      let fail = 0;
+      for (const r of copyable) {
+        try {
+          await adminFetch("/api/admin/store-orders", {
+            method: "POST",
+            body: {
+              planDate: date,
+              productId: r.productId,
+              variantId: r.variantId,
+              quantity: r.quantity,
+              unitCost: r.unitCost ?? undefined,
+              note: r.note ?? undefined,
+            },
+          });
+          ok++;
+        } catch {
+          fail++;
+        }
+      }
+      if (fail > 0) toast.error(`${ok} sətir köçürüldü, ${fail} xəta verdi`);
+      else toast.success(`${ok} sətir köçürüldü`);
+      await loadItems(date);
+    } catch {
+      toast.error("Əvvəlki günün planı yüklənmədi");
+    } finally {
+      setCopying(false);
     }
+  };
+
+  /* Bir kateqoriyanın bütün açıq sətirlərini ardıcıl qəbul edir. */
+  const receiveCategory = async (catItems: PlanItem[]) => {
+    const open = catItems.filter((i) => i.status === "PLANNED");
+    if (open.length === 0) return;
+    setCatBusy(open[0].categoryName);
+    let ok = 0;
+    let fail = 0;
+    for (const item of open) {
+      try {
+        await adminFetch(`/api/admin/store-orders/${item.id}/receive`, {
+          method: "POST",
+        });
+        ok++;
+      } catch {
+        fail++;
+      }
+    }
+    if (fail > 0) toast.error(`${ok} qəbul olundu, ${fail} xəta verdi`);
+    else toast.success(`${ok} sətir qəbul olundu`);
+    setCatBusy(null);
+    await loadItems(date);
+  };
+
+  const addItem = async () => {
     setAdding(true);
     try {
-      await adminFetch("/api/admin/store-orders", {
-        method: "POST",
-        body: {
+      let body: Record<string, unknown>;
+      if (mode === "new") {
+        if (np.name.trim().length < 2) {
+          toast.error("Məhsul adı ən azı 2 simvol olmalıdır");
+          setAdding(false);
+          return;
+        }
+        body = {
+          planDate: date,
+          quantity: qty,
+          note: note.trim() || undefined,
+          unitCost: np.cost.trim() || undefined,
+          createProduct: {
+            name: np.name.trim(),
+            categoryId: np.categoryId || null,
+            variantName: np.variantName.trim() || undefined,
+            unit: np.unit.trim() || undefined,
+            price: np.price.trim() || undefined,
+            costPrice: np.cost.trim() || undefined,
+          },
+        };
+      } else if (!sel) {
+        toast.error("Məhsul seçin");
+        setAdding(false);
+        return;
+      } else if (selVariant === "__new__") {
+        if (!nv.name.trim()) {
+          toast.error("Yeni variantın adı lazımdır");
+          setAdding(false);
+          return;
+        }
+        body = {
+          planDate: date,
+          productId: sel.productId,
+          quantity: qty,
+          unitCost: cost.trim() || undefined,
+          note: note.trim() || undefined,
+          createVariant: {
+            name: nv.name.trim(),
+            unit: nv.unit.trim() || undefined,
+            price: nv.price.trim() || undefined,
+            costPrice: nv.cost.trim() || undefined,
+          },
+        };
+      } else {
+        if (!selVariantObj) {
+          toast.error("Variant seçin");
+          setAdding(false);
+          return;
+        }
+        body = {
           planDate: date,
           productId: sel.productId,
           variantId: selVariantObj.id,
           quantity: qty,
           unitCost: cost.trim() || undefined,
           note: note.trim() || undefined,
-        },
-      });
-      toast.success("Plana əlavə olundu");
+        };
+      }
+      await adminFetch("/api/admin/store-orders", { method: "POST", body });
+      toast.success(
+        mode === "new"
+          ? "Yeni məhsul yaradılıb və planda"
+          : selVariant === "__new__"
+            ? "Yeni variant yaradılıb və planda"
+            : "Plana əlavə olundu",
+      );
       setSel(null);
       setSelVariant("");
       setQty(1);
       setCost("");
       setNote("");
-      await loadItems(date);
+      setNp({ name: "", categoryId: "", variantName: "", unit: "", price: "", cost: "" });
+      setNv({ name: "", unit: "", price: "", cost: "" });
+      await Promise.all([loadItems(date), loadCatalog()]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Əlavə olunmadı");
     } finally {
@@ -506,6 +680,15 @@ export default function StoreOrderPage() {
           >
             Biri gün
           </button>
+          <button
+            onClick={() => void copyPreviousDay()}
+            disabled={copying}
+            className="admin-chip"
+            title="Bir gün əvvəlki planı bu günə köçür"
+          >
+            <Copy className="w-3 h-3 inline -mt-0.5 mr-1" />
+            {copying ? "Köçürülür…" : "Dünənki plan"}
+          </button>
         </div>
 
         <div className="admin-kpi-grid mt-4">
@@ -591,11 +774,138 @@ export default function StoreOrderPage() {
             <Plus className="w-4 h-4 text-emerald-600" />
             Sifarişə məhsul əlavə et
           </h2>
-          <p className="text-[11px] text-slate-400">
-            Kateqoriya: meyvə-tərəvəz, göyərti, çərəz-lavaş və s.
-          </p>
+          <div className="admin-chip-rail mt-2">
+            <button
+              onClick={() => setMode("catalog")}
+              className={`admin-chip ${mode === "catalog" ? "is-active" : ""}`}
+            >
+              Kataloqdan seç
+            </button>
+            <button
+              onClick={() => setMode("new")}
+              className={`admin-chip ${mode === "new" ? "is-active" : ""}`}
+            >
+              + Yeni məhsul yarat
+            </button>
+          </div>
         </div>
 
+        {mode === "new" ? (
+          /* ── Kataloqda olmayan məhsul: ad + kateqoriya + variant + qiymətlər ── */
+          <div className="admin-plan-form !mt-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="sm:col-span-2">
+                <label className="text-[10px] font-black text-slate-400 uppercase">
+                  Məhsul adı *
+                </label>
+                <input
+                  value={np.name}
+                  onChange={(e) => setNp((s) => ({ ...s, name: e.target.value }))}
+                  placeholder="məs. Camış pendiri 5kq"
+                  className="admin-plan-input mt-1"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-black text-slate-400 uppercase">
+                  Kateqoriya
+                </label>
+                <select
+                  value={np.categoryId}
+                  onChange={(e) => setNp((s) => ({ ...s, categoryId: e.target.value }))}
+                  className="admin-plan-input mt-1"
+                >
+                  <option value="">Seçilməyib</option>
+                  {catOptions.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-[10px] font-black text-slate-400 uppercase">
+                  Variant adı
+                </label>
+                <input
+                  value={np.variantName}
+                  onChange={(e) => setNp((s) => ({ ...s, variantName: e.target.value }))}
+                  placeholder="Standart"
+                  className="admin-plan-input mt-1"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-black text-slate-400 uppercase">
+                  Vahid
+                </label>
+                <input
+                  value={np.unit}
+                  onChange={(e) => setNp((s) => ({ ...s, unit: e.target.value }))}
+                  placeholder="kq / ədəd / qutu"
+                  className="admin-plan-input mt-1"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-black text-slate-400 uppercase">
+                  Satış qiyməti (₼)
+                </label>
+                <input
+                  type="number" step="0.01" min="0"
+                  value={np.price}
+                  onChange={(e) => setNp((s) => ({ ...s, price: e.target.value }))}
+                  placeholder="isteğe bağlı"
+                  className="admin-plan-input mt-1"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-black text-slate-400 uppercase">
+                  Alış qiyməti (₼)
+                </label>
+                <input
+                  type="number" step="0.01" min="0"
+                  value={np.cost}
+                  onChange={(e) => setNp((s) => ({ ...s, cost: e.target.value }))}
+                  placeholder="isteğe bağlı"
+                  className="admin-plan-input mt-1"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="text-[10px] font-black text-slate-400 uppercase">
+                  Miqdar *
+                </label>
+                <div className="flex items-center gap-1 mt-1">
+                  <button onClick={() => setQty((q) => Math.max(1, q - 1))} className="admin-qty-btn">
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <input
+                    type="number" min={1} value={qty}
+                    onChange={(e) => setQty(Math.max(1, parseInt(e.target.value) || 1))}
+                    className="admin-qty-input"
+                  />
+                  <button onClick={() => setQty((q) => q + 1)} className="admin-qty-btn">
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                  <input
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder="Qeyd (isteğe bağlı)"
+                    className="admin-plan-input flex-1"
+                  />
+                </div>
+              </div>
+            </div>
+            <p className="text-[10px] text-slate-400 mt-2">
+              Məhsul kataloqa əlavə olunur, “Gələcək məhsullar”a yazılır və qəbul
+              olunanda “Bu Gün Gələnlər”ə keçir — stok sıfırdan başlayır.
+            </p>
+            <button
+              onClick={() => void addItem()}
+              disabled={adding || np.name.trim().length < 2}
+              className="admin-sale-submit mt-3 w-full sm:w-auto"
+            >
+              <Plus className="w-4 h-4" />
+              {adding ? "Yaradılır…" : "Məhsulu yarat və plana əlavə et"}
+            </button>
+          </div>
+        ) : (
+        <>
         <div className="relative mt-3">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
           <input
@@ -626,6 +936,24 @@ export default function StoreOrderPage() {
           </div>
         )}
 
+        {/* Plana salınma göstəricisi — hansı məhsullar artıq
+            sifarişə düşüb, hansılar hələ əlavə oluna bilər */}
+        {!catalogLoading && catalog.length > 0 && (
+          <p className="text-[11px] text-slate-500 mt-2 flex items-center gap-1.5">
+            <Layers className="w-3.5 h-3.5 text-emerald-600" />
+            <span>
+              <b className="text-emerald-700">
+                {filteredCatalog.filter((c) => productPlannedQty.has(c.productId)).length}
+              </b>{" "}
+              məhsul plandadır ·{" "}
+              <b className="text-slate-700">
+                {filteredCatalog.filter((c) => !productPlannedQty.has(c.productId)).length}
+              </b>{" "}
+              məhsul əlavə oluna bilər
+            </span>
+          </p>
+        )}
+
         {/* Məhsul grid */}
         <div className="admin-plan-grid mt-3">
           {catalogLoading ? (
@@ -639,6 +967,7 @@ export default function StoreOrderPage() {
           ) : (
             filteredCatalog.slice(0, 60).map((c) => {
               const active = sel?.productId === c.productId;
+              const plannedQty = productPlannedQty.get(c.productId) ?? 0;
               return (
                 <button
                   key={c.productId}
@@ -677,6 +1006,12 @@ export default function StoreOrderPage() {
                     <p className="text-[11px] font-bold text-emerald-700 mt-0.5">
                       {formatCurrency(Number(c.basePrice))}
                     </p>
+                    {plannedQty > 0 && (
+                      <span className="admin-plan-chip mt-1 bg-emerald-50 text-emerald-700 border-emerald-200">
+                        <CheckCircle2 className="w-2.5 h-2.5" />
+                        Planda · {plannedQty} ədəd
+                      </span>
+                    )}
                   </div>
                 </button>
               );
@@ -721,13 +1056,80 @@ export default function StoreOrderPage() {
                     </span>
                   </button>
                 ))}
+                {/* Variant hələ bizdə yoxdur — sabah coming variant
+                    (məs. "5kq qutu") birbaşa yaradılıb plana bağlanır */}
+                <button
+                  onClick={() => setSelVariant("__new__")}
+                  className="admin-sale-variant border-dashed !border-emerald-300 !text-emerald-700"
+                  data-on={selVariant === "__new__"}
+                >
+                  + Yeni variant
+                </button>
               </div>
             )}
-            {sel.variants.length === 1 && (
+            {sel.variants.length === 1 && selVariant !== "__new__" && (
               <p className="text-[11px] text-slate-500 mt-1">
                 {sel.variants[0].name} · stok: {sel.variants[0].stock}{" "}
                 {sel.variants[0].unit ?? "ədəd"}
+                <button
+                  onClick={() => setSelVariant("__new__")}
+                  className="ml-2 text-emerald-700 font-bold underline underline-offset-2"
+                >
+                  + yeni variant
+                </button>
               </p>
+            )}
+
+            {/* Yeni variant formu — ad + vahid + qiymətlər */}
+            {selVariant === "__new__" && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-2">
+                <div className="col-span-2">
+                  <label className="text-[10px] font-black text-slate-400 uppercase">
+                    Variant adı *
+                  </label>
+                  <input
+                    value={nv.name}
+                    onChange={(e) => setNv((s) => ({ ...s, name: e.target.value }))}
+                    placeholder="məs. 5kq qutu"
+                    className="admin-plan-input mt-1"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-black text-slate-400 uppercase">
+                    Vahid
+                  </label>
+                  <input
+                    value={nv.unit}
+                    onChange={(e) => setNv((s) => ({ ...s, unit: e.target.value }))}
+                    placeholder="kq / qutu"
+                    className="admin-plan-input mt-1"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-black text-slate-400 uppercase">
+                    Satış qiyməti (₼)
+                  </label>
+                  <input
+                    type="number" step="0.01" min="0"
+                    value={nv.price}
+                    onChange={(e) => setNv((s) => ({ ...s, price: e.target.value }))}
+                    placeholder={sel.basePrice}
+                    className="admin-plan-input mt-1"
+                  />
+                </div>
+                <div className="col-span-2">
+                  <label className="text-[10px] font-black text-slate-400 uppercase">
+                    Alış qiyməti (₼)
+                  </label>
+                  <input
+                    type="number" step="0.01" min="0"
+                    value={nv.cost}
+                    onChange={(e) => setNv((s) => ({ ...s, cost: e.target.value }))}
+                    placeholder="isteğe bağlı"
+                    className="admin-plan-input mt-1"
+                  />
+                </div>
+              </div>
             )}
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3">
@@ -788,44 +1190,129 @@ export default function StoreOrderPage() {
 
             <button
               onClick={() => void addItem()}
-              disabled={adding || !selVariantObj}
+              disabled={
+                adding ||
+                (selVariant === "__new__" ? !nv.name.trim() : !selVariantObj)
+              }
               className="admin-sale-submit mt-3 w-full sm:w-auto"
             >
               <Plus className="w-4 h-4" />
-              {adding ? "Əlavə olunur…" : "Sifarişə əlavə et"}
+              {adding
+                ? "Əlavə olunur…"
+                : selVariant === "__new__"
+                  ? "Variantı yarat və plana əlavə et"
+                  : "Sifarişə əlavə et"}
             </button>
           </div>
+        )}
+        </>
         )}
       </section>
 
       {/* ── Plan siyahısı ── */}
       <section className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between flex-wrap gap-2">
           <h2 className="font-black text-slate-800 text-sm flex items-center gap-2">
             <ClipboardList className="w-4 h-4 text-emerald-600" />
             {fmtDateLong(date)}
             <span className="text-[10px] font-bold text-slate-400">
-              ({items.length} sətir)
+              ({filteredItems.length} sətir)
             </span>
           </h2>
+          {/* Status filtrleri — tarixçə baxışında qəbul/ləğv
+              edilmişləri ayrıca göstərmək üçün */}
+          <div className="admin-chip-rail">
+            {(
+              [
+                ["all", `Hamısı (${items.length})`],
+                ["PLANNED", `Açıq (${stats.openCount})`],
+                ["RECEIVED", `Qəbul (${stats.receivedCount})`],
+                ["CANCELLED", `Ləğv (${items.filter((i) => i.status === "CANCELLED").length})`],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                onClick={() => setStatusFilter(key)}
+                className={`admin-chip ${statusFilter === key ? "is-active" : ""}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
+
+        {/* Mobil: yapışqan qəbul paneli — siyahı aşağı sürüşdükdə
+            də "Qəbul et" əlçatandır */}
+        {stats.openCount > 0 && (
+          <div className="admin-plan-stickybar lg:hidden">
+            <div className="min-w-0">
+              <p className="text-[13px] font-black text-white leading-tight">
+                {stats.openCount} açıq sətir
+              </p>
+              <p className="text-[10px] text-emerald-200/80">
+                {stats.totalQty} ədəd
+                {stats.estCost > 0 && ` · ~${formatCurrency(stats.estCost)} maya`}
+              </p>
+            </div>
+            <button
+              onClick={() => void bulkReceive()}
+              disabled={bulkBusy}
+              className="admin-plan-receive !min-h-[42px] !px-4"
+            >
+              <PackageCheck className="w-4 h-4" />
+              Hamısını qəbul et
+            </button>
+          </div>
+        )}
 
         {loading ? (
           <div className="admin-plan-skeleton" />
-        ) : items.length === 0 ? (
+        ) : filteredItems.length === 0 ? (
           <div className="admin-plan-empty">
             <CalendarClock className="w-8 h-8 text-slate-300" />
             <p className="text-sm font-bold text-slate-500 mt-2">
-              Bu gün üçün hələ sifariş yoxdur
+              {items.length === 0
+                ? "Bu gün üçün hələ sifariş yoxdur"
+                : "Bu statusda sətir yoxdur"}
             </p>
             <p className="text-xs text-slate-400 mt-1">
-              Yuxarıdan məhsul əlavə edin — sabahın menyusu burada görünəcək.
+              {items.length === 0
+                ? "Yuxarıdan məhsul əlavə edin — sabahın menyusu burada görünəcək."
+                : "Başqa status filtrini yoxlayın."}
             </p>
           </div>
         ) : (
-          grouped.map(([catName, catItems]) => (
+          grouped.map(([catName, catItems]) => {
+            const openItems = catItems.filter((i) => i.status === "PLANNED");
+            const catQty = openItems.reduce((s, i) => s + i.quantity, 0);
+            const catCost = openItems.reduce(
+              (s, i) => s + (i.unitCost ? Number(i.unitCost) * i.quantity : 0),
+              0,
+            );
+            return (
             <div key={catName} className="admin-plan-group">
-              <p className="admin-plan-cat">{catName}</p>
+              <div className="admin-plan-cat">
+                <span className="truncate">{catName}</span>
+                <span className="admin-plan-cat-meta">
+                  {openItems.length > 0 && (
+                    <>
+                      <span>
+                        {openItems.length} açıq · {catQty} ədəd
+                        {catCost > 0 && ` · ~${formatCurrency(catCost)}`}
+                      </span>
+                      <button
+                        onClick={() => void receiveCategory(catItems)}
+                        disabled={catBusy === catName || bulkBusy}
+                        className="admin-plan-cat-receive"
+                        title="Bu kateqoriyanın açıq sətirlərini qəbul et"
+                      >
+                        <PackageCheck className="w-3 h-3" />
+                        Qəbul et
+                      </button>
+                    </>
+                  )}
+                </span>
+              </div>
               <div className="space-y-2">
                 {catItems.map((item) => {
                   const meta = STATUS_META[item.status];
@@ -1018,7 +1505,8 @@ export default function StoreOrderPage() {
                 })}
               </div>
             </div>
-          ))
+            );
+          })
         )}
 
         {stats.openCount > 0 && (

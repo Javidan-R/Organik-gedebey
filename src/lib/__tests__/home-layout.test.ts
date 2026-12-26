@@ -20,3 +20,10 @@ test('settings reject duplicated or unknown home sections', () => {
   expect(settingsPatchSchema.safeParse({ homeSectionLayout: [row, row] }).success).toBe(false);
   expect(settingsPatchSchema.safeParse({ homeSectionLayout: [{ ...row, id: 'unknown' }] }).success).toBe(false);
 });
+
+test('preserves section display settings and rejects invalid choices', () => {
+  const row = { id: 'regions', visible: true, width: 'wide', spacing: 'roomy', device: 'mobile' } as const;
+  expect(resolveHomeSections([row])[0]).toEqual(row);
+  expect(settingsPatchSchema.safeParse({ homeSectionLayout: [row] }).success).toBe(true);
+  expect(settingsPatchSchema.safeParse({ homeSectionLayout: [{ ...row, width: 'invalid' }] }).success).toBe(false);
+});

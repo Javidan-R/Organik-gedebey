@@ -215,6 +215,7 @@ export function formatProductWithRelations(product: unknown): Product | null {
     storageConditions: typeof product.storageConditions === 'string' && product.storageConditions.trim()
       ? [product.storageConditions.trim()] : safeArray(product.storageConditions),
     allergens: safeArray(product.allergens),
+    storageNotes: safeArray(product.storageNotes),
     benefits: safeArray(product.benefits),
     usageTips: safeArray(product.usageTips),
     certificates: safeArray(product.certificates),

@@ -1,3 +1,4 @@
+import { productDetailsSchema } from '@/lib/validations/productDetails';
 import { cleanProductOrigin } from '@/lib/commerce/regions';
 import { catalogStockChange, writeCatalogStockChanges } from '@/lib/services/catalogStockJournal';
 import { CommerceError } from '@/lib/commerce/errors';
@@ -106,6 +107,11 @@ export async function PATCH(
       return NextResponse.json({ error: 'Formatı düzgün olmayan JSON payload' }, { status: 400 });
     }
 
+    if (body.video != null && (typeof body.video !== 'string' || body.video.length > 2048 || !URL.canParse(body.video) || new URL(body.video).protocol !== 'https:')) {
+      return NextResponse.json({ error: 'Video üçün düzgün HTTPS ünvanı tələb olunur' }, { status: 400 });
+    }
+    const details = productDetailsSchema.safeParse(body);
+    if (!details.success) return NextResponse.json({ error: details.error.issues[0].message }, { status: 400 });
     const origin: unknown = body.originRegion;
     const normalizedOrigin = typeof origin === 'string' ? cleanProductOrigin(origin) : null;
     if (origin != null && (typeof origin !== 'string' || (normalizedOrigin?.length ?? 0) > 100)) {
@@ -220,6 +226,8 @@ export async function PATCH(
           slug: candidateSlug,
           description: description?.trim() || null,
           shortDescription: shortDescription?.trim() || null,
+          video: body.video === undefined ? existingProduct.video : body.video,
+          ...details.data,
           categoryId: isValidUuid(categoryId) ? categoryId : null,
           basePrice: finalBasePrice,
           costPrice: finalCostPrice,

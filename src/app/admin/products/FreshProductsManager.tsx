@@ -1,6 +1,7 @@
 // src/app/admin/products/FreshProductsManager.tsx
 'use client';
 
+import Image from 'next/image';
 import type { ProductStatus } from '@/types/products';
 import { useState, useCallback } from 'react';
 import { motion } from 'framer-motion';
@@ -159,12 +160,14 @@ const bulkSetUpcoming = useCallback(() => {
                   className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                 />
                 
-                <div className="w-12 h-12 rounded-xl bg-slate-100 overflow-hidden shrink-0">
+                <div className="w-12 h-12 rounded-xl bg-slate-100 overflow-hidden shrink-0 relative">
                   {product.images?.[0] && (
-                    <img
+                    <Image
                       src={typeof product.images[0] === 'string' ? product.images[0] : product.images[0].url}
                       alt={product.name}
-                      className="w-full h-full object-cover"
+                      fill
+                      sizes="48px"
+                      className="object-cover"
                     />
                   )}
                 </div>

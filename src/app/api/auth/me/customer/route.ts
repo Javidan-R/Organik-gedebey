@@ -24,43 +24,38 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid token' }, { status: 401 });
     }
 
-    // İki sorğu paralel işləyir — Neon soyuq başlanğıcında (pooler
-    // bağlantısı ~saniyələrlə açılır) ardıcıl gözləmə request vaxtını
-    // ikiqat artırırdı. addresses.userId = users.id = payload.sub.
-    const [userRows, userAddresses] = await Promise.all([
-      db
-        .select({
-          id: users.id,
-          email: users.email,
-          firstName: users.firstName,
-          lastName: users.lastName,
-          phone: users.phone,
-          role: users.role,
-          isActive: users.isActive,
-          isBlocked: users.isBlocked,
-          tokenVersion: users.tokenVersion,
-          avatarUrl: users.avatarUrl,
-          isEmailVerified: users.isEmailVerified,
-          loyaltyPoints: users.loyaltyPoints,
-          totalOrders: users.totalOrders,
-          totalSpent: users.totalSpent,
-          lastLoginAt: users.lastLoginAt,
-          createdAt: users.createdAt,
-        })
-        .from(users)
-        .where(eq(users.id, payload.sub))
-        .limit(1),
-      db
-        .select()
-        .from(addresses)
-        .where(eq(addresses.userId, payload.sub))
-        .orderBy(desc(addresses.isDefault), addresses.id),
-    ]);
-    const userData = userRows[0];
+    const [userData] = await db
+      .select({
+        id: users.id,
+        email: users.email,
+        firstName: users.firstName,
+        lastName: users.lastName,
+        phone: users.phone,
+        role: users.role,
+        isActive: users.isActive,
+        isBlocked: users.isBlocked,
+        tokenVersion: users.tokenVersion,
+        avatarUrl: users.avatarUrl,
+        isEmailVerified: users.isEmailVerified,
+        loyaltyPoints: users.loyaltyPoints,
+        totalOrders: users.totalOrders,
+        totalSpent: users.totalSpent,
+        lastLoginAt: users.lastLoginAt,
+        createdAt: users.createdAt,
+      })
+      .from(users)
+      .where(eq(users.id, payload.sub))
+      .limit(1);
 
     if (!userData || !userData.isActive || userData.isBlocked || !['CUSTOMER', 'COURIER'].includes(userData.role) || (payload.tokenVersion ?? 0) !== userData.tokenVersion) {
       return NextResponse.json({ error: 'İstifadəçi tapılmadı' }, { status: 401 });
     }
+
+    const userAddresses = await db
+      .select()
+      .from(addresses)
+      .where(eq(addresses.userId, payload.sub))
+      .orderBy(desc(addresses.isDefault), addresses.id);
 
     return NextResponse.json({
       user: {

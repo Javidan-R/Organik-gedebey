@@ -69,22 +69,6 @@ const createCouponSchema = z.object({
   message: 'Kupon validasiyası uğursuz oldu. Zəhmət olmasa biznes qaydalarını yoxlayın.',
 })
 
-const updateCouponSchema = z.object({
-  code: z.string().min(3).optional(),
-  discountType: z.enum(['PERCENTAGE', 'FIXED']).optional(),
-  discountValue: z.string().optional(),
-  minOrderAmount: z.string().optional(),
-  maxDiscountAmount: z.string().optional(),
-  usageLimit: z.number().optional(),
-  usagePerUser: z.number().optional(),
-  applicableTo: z.enum(['all', 'categories', 'products']).optional(),
-  categoryIds: z.array(z.string()).optional(),
-  productIds: z.array(z.string()).optional(),
-  validFrom: z.string().optional(),
-  validUntil: z.string().optional(),
-  isActive: z.boolean().optional(),
-})
-
 export async function GET(request: NextRequest) {
   try {
     await requireAuth(request, ['ADMIN', 'MANAGER', 'SUPERADMIN'])

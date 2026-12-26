@@ -43,7 +43,7 @@
   min-block-size: 44px;
   border-radius: var(--sf-radius);
   box-shadow: var(--sf-card-shadow);
-  transition: filter var(--sf-duration) ease-out;
+  transition: filter var(--sf-duration) var(--sf-easing, ease-out);
 }
 
 .storefront-palette .storefront-accent-button {
@@ -65,7 +65,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .storefront-palette[data-page-transitions="true"] #catalog-mobile-filters[open] {
-    animation: catalog-filter-sheet-in var(--sf-transition-duration) ease-out both;
+    animation: catalog-filter-sheet-in var(--sf-transition-duration) var(--sf-easing, ease-out) both;
   }
 }
 

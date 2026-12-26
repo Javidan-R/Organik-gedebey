@@ -165,9 +165,29 @@
    Yalnız hover olmayan cihazlarda aktivdir; transform-only, ucuzdur. */
 @media (hover: none) and (prefers-reduced-motion: no-preference) {
   .ui-touch-press {
-    transition: transform .12s ease-out;
+    transition: transform .12s var(--sf-easing, ease-out);
   }
   .ui-touch-press:active {
     transform: scale(.965);
   }
 }
+
+/* Per-device admin appearance. Storefront theme remains independent. */
+.admin-root[data-admin-theme="dark"] {
+  color-scheme: dark;
+  --ui-surface: #17241f;
+  --ui-tint: #101c17;
+  --ui-ink: #e9f2eb;
+  --ui-muted: #a8bcb0;
+  --ui-line: #34493e;
+  --ui-brand: #66c79b;
+  --ui-on-brand: #10251b;
+  --ui-shadow: 0 1px 4px rgb(0 0 0 / .24);
+  --ui-raised-shadow: 0 5px 20px rgb(0 0 0 / .3);
+}
+.admin-root[data-admin-theme="dark"] :is(.bg-white, .bg-white\/90, .bg-white\/95, .bg-slate-50, .bg-slate-100) {
+  background-color: var(--ui-surface);
+}
+.admin-root[data-admin-theme="dark"] :is(.text-slate-950, .text-slate-900, .text-slate-800, .text-slate-700) { color: var(--ui-ink); }
+.admin-root[data-admin-theme="dark"] :is(.text-slate-600, .text-slate-500, .text-slate-400) { color: var(--ui-muted); }
+.admin-root[data-admin-theme="dark"] :is(.border-slate-100, .border-slate-200, .border-slate-200\/60) { border-color: var(--ui-line); }

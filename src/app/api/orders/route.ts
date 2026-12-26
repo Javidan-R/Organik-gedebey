@@ -21,7 +21,7 @@ import {
 } from '@/lib/db/schema';
 import { count, eq, and, desc, isNull, isNotNull, notLike, notInArray, gte, lt, lte, sql, like, inArray, or, ilike, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
-import { assertStock, lineTotal, CUSTOM_SIZES, customExtrasPrice, ORDER_TRANSITIONS } from '@/lib/commerce/rules';
+import { MAX_CART_LINES, configuredFreeDeliveryThreshold, configuredMinimumOrder, moneyCents, assertStock, lineTotal, CUSTOM_SIZES, customExtrasPrice, ORDER_TRANSITIONS } from '@/lib/commerce/rules';
 import { checkoutPrice, checkoutPriceSchema, defaultDeliveryPolicy, defaultIntroOffer, deliveryAddressSchema, deliveryPolicySchema, formatDeliveryAddress, introductoryOffer, introOfferSchema, type CheckoutPrice, type DeliveryAddress } from '@/lib/commerce/delivery';
 import { groupBy } from '@/lib/utils/groupBy';
 import { loadVariantResolver } from '@/lib/utils/variant-utils';
@@ -288,7 +288,7 @@ const orderItemSchema = z.discriminatedUnion('type', [
  * Order yaratmaq üçün TƏK schema
  * BÜTÜN yoxlamalar .superRefine() içində
  */
-const checkoutItems = z.array(orderItemSchema).min(1, 'Ən azı 1 məhsul olmalıdır').max(50);
+const checkoutItems = z.array(orderItemSchema).min(1, 'Ən azı 1 məhsul olmalıdır').max(MAX_CART_LINES);
 
 const createOrderSchema = z
   .object({
@@ -619,26 +619,29 @@ async function resolveCheckoutItems(items: z.infer<typeof checkoutItems>, databa
   return resolvedItems;
 }
 
-async function priceOrder(database: Pick<DB, 'select'>, userId: string, subtotal: number, address?: DeliveryAddress) {
-  const [[history], [policy], [introRow]] = await Promise.all([
-    /* "İlk N sifariş" yalnız DELIVERED (çatdırılmış) sifarişləri sayır —
-       ləğv edilən və yarımçıq sifarişlər imtiyazı bağlamır. */
+async function priceOrder(database: Pick<DB, 'select'>, userId: string, subtotal: number, address?: DeliveryAddress, enforceMinimum = false) {
+  const [[history], configRows] = await Promise.all([
     database.select({ value: count() }).from(orders).where(and(eq(orders.userId, userId), eq(orders.status, 'DELIVERED'))),
-    database.select({ value: settings.value }).from(settings).where(eq(settings.key, 'deliveryPolicy')),
-    database.select({ value: settings.value }).from(settings).where(eq(settings.key, 'introOffer')),
+    database.select({ key: settings.key, value: settings.value }).from(settings).where(
+      inArray(settings.key, ['deliveryPolicy', 'introOffer', 'freeShippingThreshold', 'minimumOrderAmount']),
+    ),
   ]);
+  const config = new Map(configRows.map(row => [row.key, row.value]));
   /* Kampaniya admin paneldən tam konfiqurasiya olunur; minimum
      çatdırılma məbləği introOffer.freeDeliveryMin-ə tabedir. */
-  const intro = introOfferSchema.safeParse(introRow?.value);
+  const intro = introOfferSchema.safeParse(config.get('introOffer'));
   const introConfig = intro.success ? intro.data : defaultIntroOffer;
   const deliveredCount = history?.value ?? 0;
+  const minimum = configuredMinimumOrder(config.get('minimumOrderAmount'));
+  if (enforceMinimum && subtotal < moneyCents(minimum)) throw new RangeError(`Minimum sifariş məbləği ${minimum.toFixed(2)} ₼-dir`);
   const price = checkoutPrice(
     subtotal,
     deliveredCount,
-    deliveryPolicySchema.parse(policy ? policy.value : defaultDeliveryPolicy),
+    deliveryPolicySchema.parse(config.get('deliveryPolicy') ?? defaultDeliveryPolicy),
     address,
     new Date(),
     introConfig,
+    configuredFreeDeliveryThreshold(config.get('freeShippingThreshold')),
   );
   return { price, introConfig, deliveredCount };
 }
@@ -732,7 +735,7 @@ export async function POST(request: NextRequest) {
     // ─── Hesablamalar ────────────────────────────────────────────────
     const subtotalCents = resolvedItems.reduce((sum, item) => sum + lineTotal(item.price, item.qty), 0);
     if (quoteOnly) {
-      const { price } = await priceOrder(db, authenticatedUserId, subtotalCents, deliveryAddress);
+      const { price } = await priceOrder(db, authenticatedUserId, subtotalCents, deliveryAddress, true);
       return NextResponse.json({ price }, { headers: { 'Cache-Control': 'private, no-store' } });
     }
 
@@ -765,7 +768,7 @@ export async function POST(request: NextRequest) {
       await tx.execute(sql`select pg_advisory_xact_lock(1, hashtext(${authenticatedUserId}))`);
       const resolvedItems = await resolveCheckoutItems(validatedData.items, tx);
       const subtotalCents = resolvedItems.reduce((sum, item) => sum + lineTotal(item.price, item.qty), 0);
-      const { price } = await priceOrder(tx, authenticatedUserId, subtotalCents, deliveryAddress);
+      const { price } = await priceOrder(tx, authenticatedUserId, subtotalCents, deliveryAddress, true);
       checkoutItemsSnapshot = resolvedItems;
       const expected = validatedData.expectedPrice;
       if (expected && (price.subtotal !== expected.subtotal || price.discount !== expected.discount ||

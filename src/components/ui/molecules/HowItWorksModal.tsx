@@ -1,10 +1,11 @@
 "use client";
+import { useApp } from "@/lib/store";
 
 import { complexLabels, deliveryAddressSchema, formatDeliveryAddress, type CheckoutPrice, type DeliveryAddress } from '@/lib/commerce/delivery';
 import { calendarDay, PICKUP_BOOKING_DAYS } from '@/lib/commerce/pickup';
 import { usePickupSlots } from '@/hooks/usePickupSlots';
 import { useState, useEffect, useMemo, useRef } from "react";
-import { motion, AnimatePresence } from "@/lib/motion";
+import "./checkout-dialog.css";
 import {
   User,
   Phone,
@@ -26,6 +27,7 @@ import {
 } from "lucide-react";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { useAuth } from "@/lib/auth-store";
+import { estimateDelivery } from '@/lib/commerce/delivery';
 
 
 
@@ -144,6 +146,7 @@ export function HowItWorksModal({
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const isCheckout = cartItems.length > 0;
@@ -174,9 +177,15 @@ export function HowItWorksModal({
   /* Açıq modal arxa fonun scroll-unu kilidləyir (mobil-də "itmiş" hiss hissi üçün) */
   useEffect(() => {
     if (!open) return;
+    const element = dialogRef.current;
+    if (!element) return;
+    element.showModal();
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = previous; };
+    return () => {
+      if (element.open) element.close();
+      document.body.style.overflow = previous;
+    };
   }, [open]);
 
   const account = isAuthenticated ? user : null;
@@ -214,6 +223,18 @@ export function HowItWorksModal({
   const price = quote?.fingerprint === fingerprint ? quote.price : undefined;
   const offer = price ?? basketPrice;
   const reviewing = Boolean(price);
+
+  /* Çatdırılma haqqı təxmini — server qty-nun alınmadığı anda storefront
+     qaydası ilə eyni məntiq (subtotal > 50 ₼ → pulsuz, əks halda standart).
+     Dəqiq məbləğ ünvan növündən asılı olaraq 2/2 addımda server tərəfindən
+     yenidən hesablanır. */
+  const subtotalAzn = offer ? offer.subtotal / 100 : cartTotal;
+  const deliveryThreshold = useApp(state => state.storefrontConfig.freeShippingThreshold);
+  const deliveryPolicy = useApp(state => state.storefrontConfig.deliveryPolicy);
+  const estDelivery = estimateDelivery(subtotalAzn, deliveryThreshold, deliveryPolicy);
+  const estimatedGrandTotal =
+    subtotalAzn - (offer?.discount ?? 0) / 100 +
+    (deliveryMethod === 'pickup' ? 0 : price ? price.delivery / 100 : estDelivery.fee);
   useEffect(() => { bodyRef.current?.scrollTo({ top: 0 }); }, [reviewing]);
   const money = (cents: number) => `${(cents / 100).toFixed(2)} ₼`;
 
@@ -286,31 +307,16 @@ export function HowItWorksModal({
   if (!open) return null;
 
   return (
-    <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4"
-        onClick={() => { if (!submittingRef.current) onClose(); }}
-      >
-        <motion.div
-          initial={{ y: "100%" }}
-          animate={{ y: 0 }}
-          exit={{ y: "100%" }}
-          transition={{ type: "spring", damping: 25, stiffness: 280 }}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="checkout-heading"
-          onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-lg bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col"
-        >
+    <dialog ref={dialogRef} className="checkout-dialog" aria-labelledby="checkout-heading"
+      onCancel={event => { event.preventDefault(); if (!submittingRef.current) onClose(); }}
+      onClick={event => { if (event.target === event.currentTarget && !submittingRef.current) onClose(); }}>
+        <div className="checkout-dialog-inner">
           {/* Header */}
-          <div className="relative bg-gradient-to-r from-emerald-600 to-emerald-700 p-5 text-white flex-shrink-0">
+          <div className="checkout-dialog-header">
             <button
               onClick={onClose}
               disabled={submitting}
-              className="absolute top-4 right-4 p-2 rounded-full bg-white/20 hover:bg-white/30 transition-colors"
+              className="checkout-dialog-close"
               aria-label="Bağla"
             >
               <X className="w-4 h-4" />
@@ -346,7 +352,7 @@ export function HowItWorksModal({
           </div>
 
           {/* Modal Body */}
-          <div ref={bodyRef} className="p-5 overflow-y-auto flex-1 space-y-4">
+          <div ref={bodyRef} className="checkout-dialog-body space-y-4">
             {isCheckout && (
               <div className={`flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-xs font-bold ${
                 cutoff.urgent
@@ -407,6 +413,18 @@ export function HowItWorksModal({
                           : ' və pulsuz çatdırılma'} mövcuddur
                       </div>
                     )}
+                    {isCheckout && !price && deliveryMethod === 'delivery' && (
+                      <>
+                        <div className="flex justify-between text-xs">
+                          <span className="flex items-center gap-1"><Truck className="w-3 h-3 text-emerald-600" /> Təxmini çatdırılma</span>
+                          <strong>{estDelivery.free ? 'Pulsuz' : `~${estDelivery.fee.toFixed(2)} ₼`}</strong>
+                        </div>
+                        <div className="flex justify-between text-[11px] text-slate-500">
+                          <span>Təxmini yekun məbləğ</span>
+                          <strong className="text-slate-700">{estimatedGrandTotal.toFixed(2)} ₼</strong>
+                        </div>
+                      </>
+                    )}
                     {price && <>
                       <div className="flex justify-between"><span>Çatdırılma</span><strong>{deliveryMethod === 'pickup' ? 'Pulsuz (mağazadan)' : price.delivery ? money(price.delivery) : 'Pulsuz'}</strong></div>
                       <div className="flex justify-between border-t pt-2"><span>Yekun məbləğ</span><strong>{money(price.total)}</strong></div>
@@ -425,7 +443,7 @@ export function HowItWorksModal({
                   </dl>
                 ) : <>
                 {/* Çatdırılma Növü */}
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 min-w-0 gap-2 sm:gap-3">
                   <button
                     type="button"
                     onClick={() => setDeliveryMethod("delivery")}
@@ -437,8 +455,12 @@ export function HowItWorksModal({
                   >
                     <Truck className="w-5 h-5 text-emerald-600" />
                     <span>Ünvana Çatdırılma</span>
-                    <span className="text-[11px] font-semibold text-emerald-600">
-                      {deliveryMethod === "delivery" && price ? (price.delivery ? money(price.delivery) : "Pulsuz") : "Ünvana görə hesablanır"}
+                    <span className={`text-[11px] font-semibold ${estDelivery.free ? 'text-emerald-600' : 'text-emerald-700'}`}>
+                      {deliveryMethod === "delivery" && price
+                        ? (price.delivery ? money(price.delivery) : "Pulsuz")
+                        : estDelivery.free
+                        ? "Pulsuz"
+                        : `~${estDelivery.fee.toFixed(2)} ₼`}
                     </span>
                   </button>
 
@@ -459,9 +481,18 @@ export function HowItWorksModal({
                   </button>
                 </div>
 
+                {isCheckout && deliveryMethod === 'delivery' && !price && (
+                  <p className="flex items-start gap-1.5 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] font-medium text-slate-600">
+                    <Truck className="w-3.5 h-3.5 mt-px shrink-0 text-emerald-600" />
+                    {estDelivery.free
+                      ? `Sifarişiniz ${subtotalAzn.toFixed(2)} ₼-dir — çatdırılma tamamilə pulsuzdur.`
+                      : `Təxmini çatdırılma ${estDelivery.fee.toFixed(2)} ₼-dir. Dəqiq məbləğ ünvan növünə görə hesablanır — ${estDelivery.remaining.toFixed(2)} ₼-ə çatanda pulsuz olur.`}
+                  </p>
+                )}
+
                 {/* Müştəri Məlumatları */}
                 <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-2 min-w-0 gap-2 sm:gap-3">
                     <div>
                       <label className="text-xs font-bold text-gray-700 flex items-center gap-1 mb-1">
                         <User className="w-3.5 h-3.5 text-gray-500" /> Ad *
@@ -532,7 +563,7 @@ export function HowItWorksModal({
                   {deliveryMethod === "delivery" ? (
                     <fieldset className="space-y-2">
                       <legend className="text-xs font-bold text-gray-700 mb-2"><Home className="inline w-4 h-4" /> Çatdırılma ünvanı</legend>
-                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      <div className="grid grid-cols-2 min-w-0 gap-2 sm:grid-cols-4">
                         {[['other', 'Digər bina'], ['mida', 'MİDA'], ['kristal', 'Kristal'], ['house', 'Fərdi ev']].map(([value, label]) => (
                           <button key={value} type="button" aria-pressed={destination === value}
                             onClick={() => setDestination(value as typeof destination)}
@@ -551,7 +582,7 @@ export function HowItWorksModal({
                             onChange={event => setAddress(current => ({ ...current, location: event.target.value }))} />
                         </label>
                       )}
-                      <div className={`grid gap-2 ${destination === 'house' ? 'grid-cols-1' : 'grid-cols-3'}`}>
+                      <div className={`grid gap-2 ${destination === 'house' ? 'grid-cols-1' : 'grid-cols-2 sm:grid-cols-3'}`}>
                         {numberFields.map(([key, label]) => (
                           <label key={key} className="block text-xs font-semibold">
                             {label} *
@@ -698,9 +729,19 @@ export function HowItWorksModal({
           </div>
 
           {/* Footer */}
-          <div className="p-4 sm:p-5 border-t bg-gray-50/80 flex flex-col gap-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <div className="checkout-dialog-footer">
             {submitError && <p role="alert" className="text-sm text-red-600">{submitError}</p>}
-            <div className="flex gap-2.5">
+            {isCheckout && !reviewing && (
+              <div className="flex items-center justify-between rounded-xl bg-emerald-50/80 border border-emerald-100 px-3.5 py-2">
+                <span className="text-xs font-semibold text-emerald-900">
+                  {deliveryMethod === 'pickup' ? 'Yekun (mağazadan götürmə)' : 'Təxmini yekun'}
+                </span>
+                <strong className="text-sm font-black text-emerald-800 tabular-nums">
+                  {estimatedGrandTotal.toFixed(2)} ₼
+                </strong>
+              </div>
+            )}
+            <div className="checkout-dialog-actions">
               {reviewing && <button type="button" disabled={submitting} onClick={() => { setQuote(undefined); setSubmitError(''); }}
                 className="rounded-xl border px-3 py-2 text-sm font-semibold">Məlumatı düzəlt</button>}
               {!isCheckout && step > 0 && (
@@ -749,8 +790,7 @@ export function HowItWorksModal({
               </div>
             )}
           </div>
-        </motion.div>
-      </motion.div>
-    </AnimatePresence>
+        </div>
+    </dialog>
   );
 }

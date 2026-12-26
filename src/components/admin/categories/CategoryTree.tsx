@@ -51,6 +51,9 @@ interface CategoryTreeProps {
   onDelete: (cat: Category) => void;
   onReorder: (items: { id: string; displayOrder: number; parentId: string | null }[]) => Promise<void>;
   isLoading?: boolean;
+  /** Opsional: expand vəziyyətini xaricdən idarə et (axtarış/«hamısını aç» üçün) */
+  expandedIds?: ReadonlySet<string>;
+  onExpandedIdsChange?: (ids: Set<string>) => void;
 }
 
 // ─── Tree Item Component ──────────────────────────────────────────────────────
@@ -124,21 +127,20 @@ function TreeItem({
         <div className="w-6 flex-shrink-0" />
       )}
 
-      {/* Icon/Image */}
-      <div className="flex-shrink-0 w-8 h-8 rounded-lg bg-slate-100 overflow-hidden flex items-center justify-center">
-        {category.imageUrl ? (
+      {/* Icon/Image — Folder həmişə arxa planda, şəkil üstündə */}
+      <div className="relative flex-shrink-0 w-8 h-8 rounded-lg bg-slate-100 overflow-hidden flex items-center justify-center">
+        <Folder className="w-4 h-4 text-slate-400" />
+        {category.imageUrl && (
           <Image
             src={imageUrl}
             alt={imageAlt}
             width={32}
             height={32}
-            className="object-cover w-full h-full"
+            className="absolute inset-0 object-cover w-full h-full"
             onError={(e) => {
               (e.target as HTMLImageElement).style.display = 'none';
             }}
           />
-        ) : (
-          <Folder className="w-4 h-4 text-slate-400" />
         )}
       </div>
 
@@ -156,6 +158,11 @@ function TreeItem({
           {category.isFeatured && (
             <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400 flex-shrink-0" />
           )}
+          {(category.productsCount ?? category._count?.products ?? 0) > 0 && (
+            <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 font-semibold flex-shrink-0">
+              {category.productsCount ?? category._count?.products} məhsul
+            </span>
+          )}
           {category.archived && (
             <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 flex-shrink-0">
               Arxivdə
@@ -172,8 +179,8 @@ function TreeItem({
         )}
       </div>
 
-      {/* Actions */}
-      <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+      {/* Actions — toxunuş cihazlarda hover yoxdur, həmişə görünür; smb-də hover-da açılır */}
+      <div className="flex items-center gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
         <Button
           variant="ghost"
           size="xs"
@@ -229,8 +236,16 @@ export function CategoryTree({
   onDelete,
   onReorder,
   isLoading = false,
+  expandedIds: controlledExpanded,
+  onExpandedIdsChange,
 }: CategoryTreeProps) {
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  const [internalExpanded, setInternalExpanded] = useState<Set<string>>(new Set());
+  const expandedIds = controlledExpanded ?? internalExpanded;
+  const setExpandedIds = (updater: (prev: Set<string>) => Set<string>) => {
+    const next = updater(new Set(expandedIds));
+    if (onExpandedIdsChange) onExpandedIdsChange(next);
+    else setInternalExpanded(next);
+  };
   const [activeId, setActiveId] = useState<UniqueIdentifier | null>(null);
   const [isReordering, setIsReordering] = useState(false);
   const reorderPending = useRef(false);

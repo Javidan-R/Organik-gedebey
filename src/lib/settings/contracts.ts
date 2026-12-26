@@ -1,11 +1,15 @@
-import { homeSectionIds } from '@/lib/storefront/home-layout';
+import { homeSectionIds, homeSectionWidths, homeSectionSpacings, homeSectionDevices } from '@/lib/storefront/home-layout';
 import { editorialSceneIds, homeSceneIds } from '@/data/home-scenes';
 import { pickupOpeningHours } from '@/lib/commerce/pickup';
 import { deliveryPolicySchema, introOfferSchema } from '@/lib/commerce/delivery';
 import { z } from 'zod';
 import { CUSTOMER_SETTINGS_PREFIX } from '@/lib/account/contracts';
-const booleanKeys = new Set(['maintenanceMode','topBannerEnabled','heroTableEnabled','heroSliderEnabled', 'heroCarouselEnabled', 'heroCarouselAutoplay', 'heroSpotlightEnabled', 'heroPhotoStoriesEnabled', 'heroRegionCollectionEnabled','heroTimelineEnabled','heroLiveActivityEnabled','heroWeatherEnabled','enablePageTransitions','enableHoverEffects','enableShadows','enableRoundedCorners','enableGradients','showAddToCartNotification','enableReviews','enableWishlist','showProductDescription','showStockQuantity']);
+const booleanKeys = new Set(['maintenanceMode','topBannerEnabled','heroTableEnabled','heroSliderEnabled', 'heroCarouselEnabled', 'heroCarouselAutoplay', 'heroSpotlightEnabled', 'heroPhotoStoriesEnabled', 'heroRegionCollectionEnabled','heroTimelineEnabled','heroLiveActivityEnabled','heroWeatherEnabled','enablePageTransitions','enableHoverEffects','enableShadows','enableRoundedCorners','enableGradients','showAddToCartNotification','enableReviews','enableWishlist','enableLiveChat','enableWhatsappButton','enableLowStockBadge','enableVatOnPrices','showAnnouncementBanner','showProductDescription','showStockQuantity']);
 const text = z.string().max(2000);
+const hexColor = z.union([
+  z.literal(''),
+  z.string().regex(/^#(?:[a-f\d]{3}|[a-f\d]{6}|[a-f\d]{8})$/i, 'Rəng HEX formatında olmalıdır'),
+]);
 const sceneImage = text.refine(value => !unsafeLink(value) && (!value || value.startsWith('/') || /^https:\/\//i.test(value)));
 const homeStoryCard = z.object({
   title: z.string().max(120).optional(),
@@ -18,6 +22,14 @@ const fields: Record<string, z.ZodType> = {
   siteDescription: text, contactEmail: z.union([z.literal(''), z.email()]),
   contactPhone: z.string().max(30), currency: z.string().regex(/^[A-Z]{3}$/, 'Valyuta 3 böyük hərfdən ibarət olmalıdır'),
   working_hours: z.string().refine(value => pickupOpeningHours(value) !== null, 'İş saatını 09:00-18:00 formatında daxil edin'),
+  businessHours: z.object({
+    open: z.string().optional(),
+    close: z.string().optional(),
+    label: z.string().max(120).optional(),
+  }).refine(value => (value.open === undefined && value.close === undefined) || pickupOpeningHours(`${value.open ?? ''}-${value.close ?? ''}`) !== null,
+    'Açılış və bağlanış saatları düzgün ardıcıllıqda olmalıdır'),
+  freeShippingThreshold: z.number().finite().min(0).max(100000),
+  minimumOrderAmount: z.object({ enabled: z.boolean().optional(), amount: z.number().finite().min(0).max(100000).optional(), message: z.string().max(500).optional() }),
   deliveryPolicy: deliveryPolicySchema,
   introOffer: introOfferSchema,
   shippingFee: z.number().finite().min(0, 'Çatdırılma haqqı mənfi ola bilməz').max(10000),
@@ -90,7 +102,17 @@ const fields: Record<string, z.ZodType> = {
   animationSpeed: z.enum(['slow', 'normal', 'fast', 'instant']),
   containerWidth: z.enum(['narrow', 'default', 'wide', 'full']),
   spacingSize: z.enum(['compact', 'medium', 'relaxed', 'spacious']),
-  homeSectionLayout: z.array(z.object({ id: z.enum(homeSectionIds), visible: z.boolean() }).strict())
+  // Genişləndirilmiş dizayn tokenləri (null = avtomatik/brenddən törəmə)
+  canvasColor: hexColor.nullable(),
+  surfaceColor: hexColor.nullable(),
+  inkColor: hexColor.nullable(),
+  mutedColor: hexColor.nullable(),
+  lineColor: hexColor.nullable(),
+  fontSizeScale: z.number().min(0.8).max(1.25).nullable(),
+  radiusSize: z.enum(['small', 'medium', 'large']).nullable(),
+  shadowStyle: z.enum(['none', 'soft', 'medium', 'dramatic']).nullable(),
+  animationEasing: z.enum(['ease', 'ease-out', 'ease-in-out', 'snappy']).nullable(),
+  homeSectionLayout: z.array(z.object({ id: z.enum(homeSectionIds), visible: z.boolean(), width: z.enum(homeSectionWidths).optional(), spacing: z.enum(homeSectionSpacings).optional(), device: z.enum(homeSectionDevices).optional() }).strict())
     .max(homeSectionIds.length).refine(rows => new Set(rows.map(row => row.id)).size === rows.length),
   heroMarketTitle: z.string().max(90),
   heroMarketDescription: z.string().max(200),

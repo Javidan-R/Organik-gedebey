@@ -38,6 +38,9 @@ export function useCartAvailability(enabled = true) {
     upsert(query.data.products);
     useBasketStore.getState().refreshCatalogItems(query.data.baskets, query.data.products);
   }, [query.data, upsert]);
-  return { ...query, missingProductIds: query.data ? ids.filter(id => !query.data.products.some(p => p.id === id)) : [],
+  // Reading every field via a spread defeats React Query's tracked-property subscriptions.
+  return { data: query.data, isSuccess: query.isSuccess, isPending: query.isPending,
+    isFetching: query.isFetching, isError: query.isError, refetch: query.refetch,
+    missingProductIds: query.data ? ids.filter(id => !query.data.products.some(p => p.id === id)) : [],
     missingBasketIds: query.data ? basketIds.filter(id => !query.data.baskets.some(b => b.id === id)) : [] };
 }

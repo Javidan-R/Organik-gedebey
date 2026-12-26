@@ -59,3 +59,17 @@
 @media(prefers-reduced-motion:reduce){
   .hps-story,.hps-story-link,.hps-story-media img,.hps-story-cta svg{transition:none!important;transform:none!important}
 }
+
+/* Compact single-story presentation used in the cart. */
+.hps-story[data-compact="true"] { margin: 0; grid-column: auto; grid-row: auto; }
+.hps-story[data-compact="true"] .hps-story-link {
+  grid-template-rows: minmax(0, 1fr) auto !important;
+  border-radius: var(--sf-radius); background: var(--sf-surface); border-color: var(--sf-line); color: var(--sf-ink); box-shadow: none; overflow: hidden;
+}
+.hps-story[data-compact="true"] .hps-story-media { min-height: 0; aspect-ratio: 16 / 9; border-radius: 0; }
+.hps-story[data-compact="true"] .hps-story-tape { display: none; }
+.hps-story[data-compact="true"] .hps-story-title { color: var(--sf-ink); font-size: clamp(1.15rem, 2vw, 1.5rem); }
+.hps-story[data-compact="true"] .hps-story-kicker { color: var(--sf-primary); background: var(--sf-tint); border-color: var(--sf-line); }
+.hps-story[data-compact="true"] .hps-story-desc, .hps-story[data-compact="true"] .hps-story-tag { color: var(--sf-muted); }
+.hps-story[data-compact="true"] .hps-story-foot { gap: .5rem; flex-wrap: wrap; border-color: var(--sf-line); }
+.hps-story[data-compact="true"] .hps-story-cta { color: var(--sf-primary); }

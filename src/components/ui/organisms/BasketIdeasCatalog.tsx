@@ -9,7 +9,7 @@ import { selectBasketIdeas } from '@/lib/commerce/basket-ideas';
 import { formatAzeriMoney } from '@/lib/format-money';
 import styles from './basket-ideas-catalog.module.css';
 
-type BasketIdeasVariant = 'preview' | 'catalog' | 'builder';
+type BasketIdeasVariant = 'preview' | 'catalog' | 'builder' | 'cart';
 type Idea = ReturnType<typeof selectBasketIdeas>[number];
 
 const VARIANT_LABELS = {
@@ -87,17 +87,17 @@ function BasketIdeasSkeleton() {
   );
 }
 
-export function BasketIdeasCatalog({ variant = 'catalog' }: { variant?: BasketIdeasVariant }) {
+export function BasketIdeasCatalog({ variant = 'catalog', excludeIds = [] }: { variant?: BasketIdeasVariant; excludeIds?: readonly string[] }) {
   const id = useId();
   const catalog = useBaskets();
-  const ideas = useMemo(() => selectBasketIdeas(catalog.data ?? []), [catalog.data]);
+  const ideas = useMemo(() => selectBasketIdeas((catalog.data ?? []).filter(basket => !excludeIds.includes(basket.id)), variant === 'cart' ? 1 : 4), [catalog.data, excludeIds, variant]);
   const [selected, setSelected] = useState<string>();
   const tabs = useRef<HTMLDivElement>(null);
   const active = ideas.find(idea => idea.id === selected) ?? ideas[0];
-  const title = 'Kənd süfrəsi üçün səbət ideyaları';
+  const title = variant === 'cart' ? 'Hazır səbət' : 'Kənd süfrəsi üçün səbət ideyaları';
 
   if (catalog.isPending) {
-    if (variant === 'preview') return null; // ana səhifədə skeleton layout-u pozmasın
+    if (variant === 'preview' || variant === 'cart') return null; // ana səhifədə skeleton layout-u pozmasın
     return (
       <section aria-busy="true" aria-labelledby={id} className={styles.section} data-placement={variant}>
         <header className={styles.header}>
@@ -201,7 +201,7 @@ export function BasketIdeasCatalog({ variant = 'catalog' }: { variant?: BasketId
                   <Link href={active.href} className="storefront-buy-button inline-flex min-h-11 items-center gap-2 px-5 text-sm font-semibold">
                     Tərkibə bax <ArrowRight size={16} aria-hidden="true" />
                   </Link>
-                  {variant !== 'builder' && (
+                  {variant !== 'builder' && variant !== 'cart' && (
                     <Link href="/baskets/build" className={styles.secondary}>
                       Öz səbətimi <ArrowRight size={14} aria-hidden="true" />
                     </Link>

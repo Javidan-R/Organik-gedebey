@@ -111,30 +111,6 @@ function useWishlist() {
   return { wishlist, loading, toggle };
 }
 
-// ========== TƏZƏLİK DƏİRƏVİ PROQRESS (düzəldilmiş) ==========
-const FreshnessRing = ({ percent }: { percent: number }) => {
-  const radius = 18;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (percent / 100) * circumference;
-  return (
-    <div className="relative w-12 h-12">
-      <svg className="w-full h-full transform -rotate-90">
-        <circle cx="24" cy="24" r={radius} stroke="#e2e8f0" strokeWidth="3" fill="none" />
-        <circle
-          cx="24" cy="24" r={radius} stroke="#10b981" strokeWidth="3"
-          fill="none" strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={offset}
-          className="transition-[stroke-dashoffset] duration-700 ease-out"
-        />
-      </svg>
-      <div className="absolute inset-0 flex items-center justify-center text-[10px] font-black text-emerald-600">
-        {percent}%
-      </div>
-    </div>
-  );
-};
-
 // ========== QUICK VIEW MODAL ==========
 const QuickViewModal = ({ product, onClose }: { product: Product | null; onClose: () => void }) => {
   const addToCart = useApp(s => s.addToCart);

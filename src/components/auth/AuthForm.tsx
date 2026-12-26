@@ -15,6 +15,7 @@ import { safeReturnPath } from '@/lib/auth/contracts';
 import { useAuthCooldown } from '@/hooks/useAuthCooldown';
 import { AuthExperience, PasswordChecklist } from './AuthExperience';
 import { PasswordTools } from './PasswordTools';
+import { PhoneInput } from './PhoneInput';
 
 const emptyForm = { firstName: '', lastName: '', phone: '', email: '', password: '', confirmPassword: '' };
 type Field = keyof typeof emptyForm;
@@ -108,7 +109,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
               {signupMode && <>
                 <div className="auth-form-section-label">01 · Şəxsi məlumatlar</div>
                 <div className="grid gap-4 sm:grid-cols-2"><Input name="firstName" label="Ad" autoComplete="given-name" value={values.firstName} onChange={update('firstName')} error={errors.firstName} maxLength={50} required /><Input name="lastName" label="Soyad" autoComplete="family-name" value={values.lastName} onChange={update('lastName')} error={errors.lastName} maxLength={50} required /></div>
-                <Input name="phone" label="Telefon (istəyə görə)" type="tel" autoComplete="tel" inputMode="tel" placeholder="+994 50 123 45 67" value={values.phone} onChange={update('phone')} error={errors.phone} maxLength={24} />
+                <PhoneInput name="phone" label="Telefon (istəyə görə)" value={values.phone} onChange={update('phone')} error={errors.phone} helper="Ölkə kodu və operator prefiksini seçin" />
               </>}
               {signupMode && <div className="auth-form-section-label">02 · Giriş məlumatları</div>}
               <Input name="email" label="Email" type="email" autoComplete={signupMode ? "email" : "username"} autoCapitalize="none" spellCheck={false} value={values.email} onChange={update('email')} error={errors.email} maxLength={254} required />

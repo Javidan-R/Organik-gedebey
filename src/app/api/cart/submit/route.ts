@@ -6,7 +6,7 @@ import { inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { requireCustomerAuth, AuthError } from '@/lib/auth';
 import { loadVariantResolver } from '@/lib/utils/variant-utils';
-import { lineTotal, MAX_LINE_QUANTITY } from '@/lib/commerce/rules';
+import { lineTotal, MAX_LINE_QUANTITY, MAX_CART_LINES } from '@/lib/commerce/rules';
 import { CommerceError } from '@/lib/commerce/errors';
 import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
@@ -45,7 +45,7 @@ const submitSchema = z.object({
     .optional(),
   items: z.array(itemSchema)
     .min(1, 'Ən azı bir məhsul əlavə edin')
-    .max(50, 'Bir sifarişdə 50-dən çox məhsul ola bilməz'),
+    .max(MAX_CART_LINES, 'Bir sifarişdə 50-dən çox məhsul ola bilməz'),
 }).transform((data) => {
   // Sanitize input data
   return {

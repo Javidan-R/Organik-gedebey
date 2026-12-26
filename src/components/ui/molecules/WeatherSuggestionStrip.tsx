@@ -1,6 +1,7 @@
 // src/components/ui/molecules/WeatherSuggestionStrip.tsx
 'use client';
 
+import Image from 'next/image';
 import { motion } from '@/lib/motion';
 import type { LucideIcon } from 'lucide-react';
 import { CloudSun, CloudRain, Snowflake, Sun, Thermometer, Droplets, Wind, ArrowRight } from 'lucide-react';
@@ -119,10 +120,12 @@ export function WeatherSuggestionStrip({
                 className="flex-shrink-0 bg-ui-surface rounded-ui p-2.5 shadow-xs hover:shadow-md transition-all cursor-pointer w-28 border border-ui-line"
               >
                 <div className="relative aspect-square rounded-ui-sm overflow-hidden mb-1.5 bg-ui-tint">
-                  <img
+                  <Image
                     src={product.image}
                     alt={product.name}
-                    className="w-full h-full object-cover"
+                    fill
+                    sizes="112px"
+                    className="object-cover"
                   />
                 </div>
                 <p className="text-[11px] font-bold text-slate-800 truncate">{product.name}</p>

@@ -34,10 +34,11 @@ async function fetchPublicBaskets(params: FetchPublicBasketsParams | undefined, 
   return rows;
 }
 
-export function useBaskets(params?: FetchPublicBasketsParams) {
+export function useBaskets(params?: FetchPublicBasketsParams, initialData?: Basket[]) {
   return useQuery({
     queryKey: [...BASKETS_QUERY_KEY, 'public', params],
     queryFn: ({ signal }) => fetchPublicBaskets(params, signal),
+    initialData,
     staleTime: 1000 * 60 * 3, // 3 dəqiqə
     retry: retryPublicBasketRead,
   });

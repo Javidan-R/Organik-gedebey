@@ -1,5 +1,6 @@
 // src/app/api/admin/baskets/[id]/unarchive/route.ts
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidateTag } from 'next/cache';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { baskets } from '@/lib/db/schema';
@@ -44,6 +45,7 @@ export async function POST(
       })
       .where(eq(baskets.id, id));
 
+    revalidateTag('baskets', { expire: 0 });
     return NextResponse.json({
       message: 'Səbət arxivdən çıxarıldı',
       success: true,

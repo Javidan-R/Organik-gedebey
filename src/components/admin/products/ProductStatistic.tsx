@@ -1,8 +1,8 @@
 'use client';
 import { AdvancedHighlights } from "@/components/admin/molecules/AdvancedHighlights";
 import { StatBox } from "@/components/admin/molecules/StatBox";
-import { currency, LOW_STOCK_THRESHOLD } from "@/helpers";
-import { useApp } from "@/lib/store";
+import { LOW_STOCK_THRESHOLD } from "@/helpers";
+import type { Product } from "@/types/products";
 import { 
   BarChart2, 
   Layers, 
@@ -15,15 +15,28 @@ import {
 
   AlertTriangle,     // Əlavə edirik
 } from "lucide-react";
-import { useMemo, } from "react";
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { adminFetch } from "@/lib/fetch-admin";
+import { ANALYTICS_PERIODS, type AnalyticsPeriod } from "@/lib/analytics/contracts";
 
-export function ProductStatistic ()  {
-  const products = useApp((state) => state.products || []);
+const EMPTY_PRODUCTS: Product[] = [];
+export function ProductStatistic ({ products: loadedProducts, loading = false, failed = false }: { products?: Product[]; loading?: boolean; failed?: boolean })  {
+  const products = loadedProducts ?? EMPTY_PRODUCTS;
+  const available = loadedProducts !== undefined;
+  const [period, setPeriod] = useState<AnalyticsPeriod>('30d');
+  const sales = useQuery({
+    queryKey: ['admin-analytics', 'product-sales', period],
+    queryFn: ({ signal }) => adminFetch<{ products: { id: string; name: string; qty: number; revenue: number }[] }>(`/api/admin/products/top-sales?period=${period}`, { signal }),
+    enabled: available,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+  });
   
   // GLOBAL ANALYTICS - Bütün hesablama məntiqi buradadır
   const globalStats = useMemo(() => {
     const activeProducts = products.filter(p => !p.archived);
-    const allVariants = activeProducts.flatMap((p) => p.variants || []);
+    const allVariants = activeProducts.flatMap(p => (p.variants ?? []).map(v => ({ ...v, productName: p.name, minStock: v.minStock ?? p.minStock ?? LOW_STOCK_THRESHOLD })));
 
     const stock = allVariants.reduce((s, v) => s + (v.stock ?? 0), 0);
 
@@ -50,26 +63,17 @@ export function ProductStatistic ()  {
     const avgRating = totalReviewCount === 0 ? 0 : totalReviewScore / totalReviewCount;
 
     const lowStockCount = allVariants.filter(
-      (v) => (v.stock ?? 0) < LOW_STOCK_THRESHOLD && (v.stock ?? 0) > 0,
+      (v) => (v.stock ?? 0) <= v.minStock && (v.stock ?? 0) > 0,
     ).length;
 
     const zeroStockCount = allVariants.filter(
       (v) => (v.stock ?? 0) === 0,
     ).length;
 
-    // --- Premium Simulyasiya Datası (Realda calc.ts-dən gəlməlidir) ---
-    const simulatedTopSellers = [
-        { name: 'Gədəbəy Balı', qty: 150 },
-        { name: 'Kənd Yağı', qty: 120 },
-        { name: 'Təbii Alma', qty: 95 },
-        { name: 'Qoz Mürəbbəsi', qty: 88 },
-        { name: 'Qara Çay', qty: 70 },
-    ];
-    
     // Stok Deffisiti Simulyasiyası
     const lowStockDetails = allVariants
-      .filter(v => (v.stock ?? 0) < LOW_STOCK_THRESHOLD && (v.stock ?? 0) > 0)
-      .map(v => ({ id: v.id, name: `${products.find(p => p.variants?.some(pv => pv.id === v.id))?.name || 'Məhsul'} (${v.name})`, stock: v.stock || 0 }));
+      .filter(v => (v.stock ?? 0) <= v.minStock && (v.stock ?? 0) > 0)
+      .map(v => ({ id: v.id, name: `${v.productName} (${v.name})`, stock: v.stock || 0 }));
 
     return {
       totalProducts: activeProducts.length,
@@ -83,7 +87,6 @@ export function ProductStatistic ()  {
       avgRating,
       lowStockCount,
       zeroStockCount,
-      topSellers: simulatedTopSellers, // Simulyasiya
       lowStockDetails: lowStockDetails, // Detallı stok siyahısı
     };
   }, [products]);
@@ -92,45 +95,47 @@ export function ProductStatistic ()  {
   const profitColor = globalStats.profit >= 0 ? 'emerald' : 'red';
 
   return (
-        <section className="rounded-ui border border-ui-line bg-ui-surface p-6 shadow-2xl">
+        <section className="rounded-ui border border-ui-line bg-ui-surface p-3 shadow-ui sm:p-6">
           <h2 className="mb-6 flex items-center gap-3 text-2xl font-extrabold text-slate-900 border-b border-slate-100 pb-3">
             <BarChart2 className="h-6 w-6 text-emerald-600" />
-            Ultimate Analitika İdarəetmə Paneli
+            Məhsul analitikası
           </h2>
           
+          {!available && <p role="status" className="mb-3 rounded-ui-sm bg-ui-tint p-3 text-sm text-ui-muted">{failed ? 'Məhsul məlumatları müvəqqəti əlçatmazdır. Göstəricilər bağlantı bərpa olunanda yenilənəcək.' : 'Maliyyə göstəriciləri yüklənir…'}</p>}
+          {available && failed && <p role="status" className="mb-3 text-xs text-ui-muted">Son uğurlu yükləmənin göstəriciləri göstərilir.</p>}
           {/* FİNANSAL PERFORMANS */}
           <h3 className="mb-4 text-lg font-bold text-slate-800">1. Maliyyə Metrikaları (Potensial)</h3>
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
             <StatBox
-              label="Ümumi Mənfəət"
-              value={globalStats.profit}
+              label="Potensial mənfəət"
+              value={available ? globalStats.profit : '—'}
               icon={<BadgeDollarSign className="h-5 w-5" />}
               color={profitColor}
               isCurrency
-              helperText={`Maya Dəyəri: ${typeof currency === 'function' ? currency(globalStats.cost) : `${globalStats.cost.toFixed(2)} ₼`}`}
+              helperText="Potensial satış dəyəri çıxılsın maya dəyəri."
             />
             <StatBox
               label="Ümumi Satış Dəyəri"
-              value={globalStats.revenue}
+              value={available ? globalStats.revenue : '—'}
               icon={<TrendingUp className="h-5 w-5" />}
               color="blue"
               isCurrency
               helperText="Satış qiymətinə əsaslanan potensial gəlir."
             />
             <StatBox
-              label="Orta Satış Qiyməti"
-              value={globalStats.avgPrice}
+              label="Ümumi maya dəyəri"
+              value={available ? globalStats.cost : '—'}
               icon={<Wallet className="h-5 w-5" />}
               color="amber"
               isCurrency
-              helperText={`Orta Alış Qiyməti: ${typeof currency === 'function' ? currency(globalStats.avgCost) : `${globalStats.avgCost.toFixed(2)} ₼`}`}
+              helperText="Stok üzrə maya və əlavə alış xərcləri."
             />
              <StatBox
               label="Aktiv Məhsul Sayı"
-              value={`${globalStats.totalProducts} ədəd`}
+              value={available ? `${globalStats.totalProducts} ədəd` : '—'}
               icon={<Package className="h-5 w-5" />}
               color="slate"
-              helperText={`Cəmi ${products.length} məhsul qeydiyyatdadır.`}
+              helperText={available ? `Cəmi ${products.length} məhsul qeydiyyatdadır.` : 'Məhsullar yüklənir.'}
             />
           </div>
 
@@ -141,21 +146,21 @@ export function ProductStatistic ()  {
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
             <StatBox
               label="Ümumi Stok Vahidi"
-              value={`${globalStats.stock} vahid`}
+              value={available ? `${globalStats.stock} vahid` : '—'}
               icon={<Layers className="h-5 w-5" />}
               color="emerald"
               helperText="Bütün variantlar üzrə cəmi stok sayı."
             />
             <StatBox
               label="Kritik Stok Varianı"
-              value={`${globalStats.lowStockCount} variant`}
+              value={available ? `${globalStats.lowStockCount} variant` : '—'}
               icon={<MinusCircle className="h-5 w-5" />}
               color={globalStats.lowStockCount > 0 ? 'amber' : 'blue'}
-              helperText={`Limit: ${LOW_STOCK_THRESHOLD} vahiddən az qalanlar.`}
+              helperText="Variantın minimum stok həddinə çatanlar."
             />
             <StatBox
               label="Stokda Olmayan Varian"
-              value={`${globalStats.zeroStockCount} variant`}
+              value={available ? `${globalStats.zeroStockCount} variant` : '—'}
               icon={<XSquare className="h-5 w-5" />}
               color={globalStats.zeroStockCount > 0 ? 'red' : 'blue'}
               helperText="Təcili sifariş tələb edən variantlar."
@@ -164,11 +169,14 @@ export function ProductStatistic ()  {
           </div>
           
           {/* ƏSAS VURĞULAYICILAR */}
-          <AdvancedHighlights 
+          {available && <AdvancedHighlights
             margin={globalStats.margin} 
-            topSellers={globalStats.topSellers}
-            lowStockItems={globalStats.lowStockDetails.length}
-          />
+            topSellers={sales.data?.products ?? []}
+            loading={sales.isPending || loading}
+            failed={sales.isError}
+            onRetry={() => void sales.refetch()}
+            periodControl={<select aria-label="Satış dövrü" value={period} onChange={event => setPeriod(event.target.value as AnalyticsPeriod)} className="min-h-11 rounded-ui-sm border border-ui-line bg-ui-surface px-2 text-sm">{ANALYTICS_PERIODS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select>}
+          />}
 
           {/* ƏLAVƏ İNVENTAR FİÇERİ: Kritik Stok Detalları */}
           {globalStats.lowStockDetails.length > 0 && (

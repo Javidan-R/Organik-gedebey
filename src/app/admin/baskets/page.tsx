@@ -133,9 +133,6 @@ export default function AdminBaskets() {
     [baskets, filters]
   );
 
-  const activeCount = baskets.filter((b) => !b.archived).length;
-  const archivedCount = baskets.filter((b) => b.archived).length;
-
   // ══════════════════════════════════════════════════════
   // Bulk seçim
   // ══════════════════════════════════════════════════════

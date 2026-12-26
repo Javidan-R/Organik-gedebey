@@ -302,12 +302,15 @@ const EnhancedProductCardBase = ({
     </div>
   );
 
+  const [restoring, setRestoring] = useState(false);
   const renderArchivedOverlay = () =>
     isArchived && (
-      <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/15 backdrop-blur-[2px]">
-        <span className="rotate-[-10deg] rounded-xl bg-black/70 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-2xl ring-2 ring-red-500">
-          ARXİVDƏDİR
-        </span>
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 border-b border-ui-line bg-ui-tint p-3">
+        <span className="text-xs font-semibold text-ui-muted">Arxivdə</span>
+        <button type="button" disabled={restoring} className="inline-flex min-h-11 items-center gap-2 rounded-ui-sm bg-ui-brand px-3 text-sm font-semibold text-ui-on-brand disabled:opacity-50"
+          onClick={async () => { setRestoring(true); try { await unarchiveProduct(p.id); } finally { setRestoring(false); } }}>
+          <RotateCcw size={16} />{restoring ? 'Bərpa edilir…' : 'Arxivdən çıxar'}
+        </button>
       </div>
     );
 
@@ -411,7 +414,7 @@ const EnhancedProductCardBase = ({
           whileHover={{ boxShadow: '0 10px 30px rgba(0,0,0,0.09)' }}
           transition={{ type: 'spring', stiffness: 300, damping: 25 }}
           className={`admin-product-card admin-card-enter group relative overflow-hidden rounded-2xl border bg-white shadow-sm transition-all duration-300 ${
-            isArchived ? 'border-slate-300 opacity-60' : 'border-slate-200 hover:border-emerald-300'
+            isArchived ? 'border-ui-line' : 'border-slate-200 hover:border-emerald-300'
           }`}
         >
           {renderArchivedOverlay()}
@@ -616,7 +619,7 @@ const EnhancedProductCardBase = ({
         whileHover={{ y: -6, boxShadow: '0 22px 50px rgba(0,0,0,0.13)' }}
         transition={{ type: 'spring', stiffness: 280, damping: 20 }}
         className={`admin-product-card admin-card-enter group relative flex flex-col overflow-hidden rounded-2xl border bg-white shadow-lg transition-all duration-300 ${
-          isArchived ? 'border-slate-300 opacity-60' : 'border-slate-200 hover:border-emerald-300'
+          isArchived ? 'border-ui-line' : 'border-slate-200 hover:border-emerald-300'
         }`}
       >
         {renderArchivedOverlay()}

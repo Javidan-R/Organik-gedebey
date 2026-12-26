@@ -1,5 +1,4 @@
 // Inspect startup prerequisites without printing secrets or blocking on cloud files.
-const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');

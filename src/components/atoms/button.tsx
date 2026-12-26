@@ -1,5 +1,5 @@
 // src/components/atoms/Button.tsx
-import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { forwardRef, Children, cloneElement, isValidElement, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { motion, type MotionProps } from '@/lib/motion';
 
@@ -185,6 +185,39 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     ]
       .filter(Boolean) // undefined, null və ya boş stringləri təmizləyir
       .join(' '); // Aralarında boşluq qoyaraq tək stringə çevirir
+
+    // ── asChild: Slot pattern — tək child elementini klonla ──────
+    // `<Button asChild><Link href="/x">…</Link></Button>` halında
+    // <button> əvəzinə birbaşa child render olunur (düzgün semantika).
+    if (asChild) {
+      const child = Children.only(children);
+      if (isValidElement<Record<string, unknown>>(child)) {
+        // eslint-disable-next-line react-hooks/refs -- cloneElement-ə ref ötürmək Slot pattern-in standart hissəsidir
+        const slotContent = cloneElement(child, {
+          ref,
+          className: [
+            combinedClasses,
+            typeof child.props.className === 'string' ? child.props.className : '',
+          ]
+            .filter(Boolean)
+            .join(' '),
+          title: tooltip,
+          'data-variant': variant,
+          'data-size': size,
+          'data-loading': loading,
+          'data-testid': dataTestId,
+          ...props,
+        });
+        if (animation !== 'none' || motionProps) {
+          return (
+            <motion.div {...getAnimationProps()} style={{ display: 'inline-flex' }}>
+              {slotContent}
+            </motion.div>
+          );
+        }
+        return slotContent;
+      }
+    }
 
     // ── Button Element ─────────────────────────────────────────────
     const buttonContent = (

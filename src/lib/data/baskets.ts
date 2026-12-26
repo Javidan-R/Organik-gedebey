@@ -1,5 +1,6 @@
-import { and, asc, eq, getTableColumns, inArray } from 'drizzle-orm';
+import { and, asc, count, desc, eq, getTableColumns, inArray } from 'drizzle-orm';
 import { db } from '@/lib/db';
+import { unstable_cache } from 'next/cache';
 import { baskets, basketMedia, basketVariants, basketContents, basketExtras, basketProducts, products } from '@/lib/db/schema';
 import { groupBy } from '@/lib/utils/groupBy';
 
@@ -43,3 +44,26 @@ export async function loadBasketRelations<T extends { id: string }>(rows: readon
     })),
   }));
 }
+
+
+export async function getPublicBasketCatalog({ limit = 50, offset = 0, type }: {
+  limit?: number;
+  offset?: number;
+  type?: typeof baskets.$inferSelect.type;
+} = {}) {
+  const condition = and(visibleBaskets, type ? eq(baskets.type, type) : undefined);
+  const [rows, [totalRow]] = await Promise.all([
+    db.select().from(baskets).where(condition)
+      .orderBy(desc(baskets.displayOrder), desc(baskets.createdAt), desc(baskets.id)).limit(limit).offset(offset),
+    db.select({ total: count() }).from(baskets).where(condition),
+  ]);
+  const total = totalRow?.total ?? 0;
+  return { baskets: await loadBasketRelations(rows), pagination: { total, limit, offset, totalPages: Math.ceil(total / limit) } };
+}
+
+
+export const getInitialPublicBasketCatalog = unstable_cache(
+  () => getPublicBasketCatalog(),
+  ['baskets-page-catalog-v1'],
+  { revalidate: 15, tags: ['baskets'] },
+);

@@ -1,45 +1,125 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
-import { ArrowRight, Check, Eye, Globe, Palette, ShieldCheck, X } from 'lucide-react';
+import { useEffect, useId, useRef } from 'react';
+import { ArrowRight, Check, Eye, Palette, ShieldCheck, CircleAlert, X } from 'lucide-react';
+import { settingChanges, storefrontSettingChanges } from '@/lib/settings/draft';
 import './settings-premium.css';
 
 type Settings = object;
-export function settingChanges(baseline: Settings, draft: Settings) {
-  const before = baseline as Record<string, unknown>;
-  const after = draft as Record<string, unknown>;
-  return [...new Set([...Object.keys(before), ...Object.keys(after)])]
-    .filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
-    .map(key => ({ key, before: before[key], after: after[key] }));
+type ValidationIssue = { field: string; message: string };
+
+const labels: Record<string, string> = {
+  siteTitle: 'Mağaza adı', siteDescription: 'Mağaza təsviri', contactEmail: 'Əlaqə emaili',
+  contactPhone: 'Əlaqə telefonu', currency: 'Valyuta', primaryColor: 'Əsas rəng', secondaryColor: 'İkinci rəng',
+  locale: 'Dil və format', heroTitle: 'Ana səhifə başlığı', heroSubtitle: 'Ana səhifə alt başlığı',
+  logoUrl: 'Loqo', shippingFee: 'Çatdırılma haqqı', deliveryPolicy: 'Çatdırılma qaydası', introOffer: 'İlk sifariş kampaniyası',
+  working_hours: 'Mağazadan təhvil saatları', businessHours: 'İş saatları', vatRate: 'ƏDV', theme: 'Panel mövzusu',
+  sidebarOpen: 'Yan menyu', notifications: 'Bildirişlər', homeSectionLayout: 'Ana səhifə düzülüşü',
+  heroSlides: 'Hero slaydları', minimumOrderAmount: 'Minimum sifariş', freeShippingThreshold: 'Pulsuz çatdırılma həddi',
+  productCardConfig: 'Məhsul kartları', fontSizeScale: 'Şrift ölçüsü', radiusSize: 'Künc radiusu',
+};
+
+function labelFor(key: string) {
+  return labels[key] || key.replace(/([a-z])([A-Z])/g, '$1 $2');
 }
-const LABELS: Record<string, string> = { siteTitle: 'Mağaza adı', siteDescription: 'Mağaza təsviri', contactEmail: 'Əlaqə emaili', contactPhone: 'Əlaqə telefonu', currency: 'Valyuta', primaryColor: 'Əsas rəng', secondaryColor: 'İkinci rəng', locale: 'Dil və format', heroTitle: 'Ana səhifə başlığı', heroSubtitle: 'Ana səhifə alt başlığı', logoUrl: 'Loqo', shippingFee: 'Çatdırılma haqqı', deliveryPolicy: 'Çatdırılma və kampaniya', working_hours: 'Mağazadan təhvil saatları', vatRate: 'ƏDV', theme: 'Panel mövzusu', sidebarOpen: 'Yan menyu', notifications: 'Bildirişlər' };
+
+const sensitive = /password|secret|token|api.?key|authorization/i;
+
 function valueText(value: unknown, key: string): string {
-  if (/password|secret|token|api.?key/i.test(key)) return 'Gizli dəyər';
-  if (value === undefined || value === null || value === '') return 'Təyin edilməyib';
+  if (sensitive.test(key)) return 'Gizli dəyər';
+  if (value === undefined || value === null || value === '') return 'Standart / təyin edilməyib';
   if (typeof value === 'boolean') return value ? 'Aktiv' : 'Deaktiv';
   if (Array.isArray(value)) return `${value.length} element`;
-  if (typeof value === 'object') return 'Daxili seçimlər yenilənib';
-  return String(value).slice(0, 120);
+  if (typeof value === 'object') return 'Daxili seçimlər';
+  return String(value).slice(0, 180);
 }
-export function SettingsReview({ baseline, draft, baselineUI, draftUI, onClose, onSave, pending, error }: { baseline: Settings; draft: Settings; baselineUI: Settings; draftUI: Settings; onClose: () => void; onSave: () => Promise<void>; pending: boolean; error: string }) {
+
+function detailText(value: unknown) {
+  return JSON.stringify(value, (key, item) => sensitive.test(key) ? '[Gizli]' : item, 2) ?? 'Təyin edilməyib';
+}
+
+function ChangeRow({ change }: { change: ReturnType<typeof settingChanges>[number] }) {
+  const structured = !sensitive.test(change.key) && (typeof change.before === 'object' && change.before !== null || typeof change.after === 'object' && change.after !== null);
+  return (
+    <article className="settings-change-row">
+      <h4>{labelFor(change.key)}</h4>
+      <div className="settings-change-values">
+        <div><small>Əvvəl</small><span>{valueText(change.before, change.key)}</span></div>
+        <ArrowRight size={16} aria-hidden="true" />
+        <div><small>Sonra</small><strong>{valueText(change.after, change.key)}</strong></div>
+      </div>
+      {structured && <details className="settings-change-details">
+        <summary>Ətraflı müqayisə</summary>
+        <div><pre>{detailText(change.before)}</pre><pre>{detailText(change.after)}</pre></div>
+      </details>}
+    </article>
+  );
+}
+
+export function SettingsReview({ baseline, draft, baselineUI, draftUI, onClose, onSave, pending, error, issues = [] }: {
+  baseline: Settings; draft: Settings; baselineUI: Settings; draftUI: Settings;
+  onClose: () => void; onSave: () => Promise<void>; pending: boolean; error: string; issues?: ValidationIssue[];
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const storeChanges = settingChanges(baseline, draft);
+  const titleId = useId();
+  const storeChanges = storefrontSettingChanges(baseline, draft);
   const uiChanges = settingChanges(baselineUI, draftUI);
-  useEffect(() => { const node = dialog.current; node?.showModal(); const previous = document.body.style.overflow; document.body.style.overflow = 'hidden'; return () => { node?.close(); document.body.style.overflow = previous; }; }, []);
-  return <dialog ref={dialog} className="settings-review-dialog" aria-labelledby="settings-review-title" onCancel={event => { event.preventDefault(); if (!pending) onClose(); }} onClick={event => { if (event.target === event.currentTarget && !pending) onClose(); }}>
-    <div className="settings-review-content"><header><span className="settings-review-icon"><Eye size={22}/></span><div><span className="settings-kicker">YADDA SAXLAMADAN ƏVVƏL</span><h2 id="settings-review-title">Dəyişikliklərə nəzər salın</h2></div><button disabled={pending} onClick={onClose} aria-label="Nəzərdən keçirməni bağla"><X size={20}/></button></header>
-      <p className="settings-review-description">{storeChanges.length + uiChanges.length} ayar dəyişib. Mağaza seçimləri serverdə, admin görünüşü bu cihazda saxlanılır.</p>
-      {error && <p role="alert" className="settings-review-error">{error}</p>}
-      <div className="settings-review-list">{[{ title: 'Mağaza seçimləri', changes: storeChanges }, { title: 'Bu cihazdakı admin görünüşü', changes: uiChanges }].map(group => group.changes.length ? <section key={group.title}><h3>{group.title}</h3>{group.changes.map(change => <div key={change.key} className="settings-change-row"><strong>{LABELS[change.key] || change.key.replace(/([a-z])([A-Z])/g, '$1 $2')}</strong><div><span>{valueText(change.before, change.key)}</span><ArrowRight size={14}/><b>{valueText(change.after, change.key)}</b></div></div>)}</section> : null)}{!storeChanges.length && !uiChanges.length && <p className="settings-review-description">Saxlanılacaq dəyişiklik yoxdur.</p>}</div>
-      <footer><button className="settings-review-back" disabled={pending} onClick={onClose}>Redaktəyə qayıt</button><button className="settings-review-save" disabled={pending || (!storeChanges.length && !uiChanges.length)} onClick={() => void onSave()}><Check size={17}/>{pending ? 'Saxlanılır…' : 'Təsdiqlə və yadda saxla'}</button></footer>
-    </div>
-  </dialog>;
+  const count = storeChanges.length + uiChanges.length;
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      if (element?.open) element.close();
+      document.body.style.overflow = previous;
+    };
+  }, []);
+
+  return (
+    <dialog ref={dialog} className="settings-review-dialog" aria-labelledby={titleId}
+      onCancel={event => { event.preventDefault(); if (!pending) onClose(); }}
+      onClick={event => { if (event.target === event.currentTarget && !pending) onClose(); }}>
+      <div className="settings-review-content">
+        <header>
+          <span className="settings-review-icon"><Eye size={22} aria-hidden="true" /></span>
+          <div><h2 id={titleId}>Dəyişikliklərə nəzər salın</h2><p>{count} ayar nəzərdən keçirilir</p></div>
+          <button type="button" disabled={pending} onClick={onClose} aria-label="Bağla"><X size={20} /></button>
+        </header>
+        <div className="settings-review-list">
+          {error && <p role="alert" className="settings-review-error">{error}</p>}
+          {issues.length > 0 && <div className="settings-review-error" role="alert">
+            <strong>Saxlamadan əvvəl yoxlayın</strong>
+            <ul>{issues.map((issue, index) => <li key={`${issue.field}-${index}`}>{labelFor(issue.field)} · {issue.message}</li>)}</ul>
+          </div>}
+          {[{ title: 'Mağaza seçimləri', changes: storeChanges }, { title: 'Admin görünüşü', changes: uiChanges }].map(group => group.changes.length > 0 && (
+            <section key={group.title}><h3>{group.title} · {group.changes.length}</h3>
+              {group.changes.map(change => <ChangeRow key={change.key} change={change} />)}
+            </section>
+          ))}
+        </div>
+        <footer>
+          <button type="button" className="settings-subtle-button" disabled={pending} onClick={onClose}>Redaktəyə qayıt</button>
+          <button type="button" className="settings-primary-button" disabled={pending || !count || issues.length > 0} onClick={() => void onSave()}>
+            <Check size={17} aria-hidden="true" />{pending ? 'Saxlanılır…' : 'Təsdiqlə və saxla'}
+          </button>
+        </footer>
+      </div>
+    </dialog>
+  );
 }
 
-export function SettingsQuickAccess({ title, color, onSelect }: { title?: string; color?: string; onSelect: (tab: string) => void }) {
-  return <div className="settings-quick-access"><div className="settings-store-preview"><span style={{ backgroundColor: /^#[a-fA-F0-9]{3,8}$/.test(color || '') ? color : '#426b43' }}><Globe size={21}/></span><div><small>MAĞAZA PROFİLİ</small><strong>{title || 'Yaylaq mağazası'}</strong></div><i>Canlı ayarlar</i></div><button onClick={() => onSelect('store-finance')}><Globe size={20}/><span>Mağaza və maliyyə<small>Valyuta və çatdırılma seçimləri</small></span><ArrowRight size={16}/></button><button onClick={() => onSelect('premium-ui')}><Palette size={20}/><span>Görünüş studiyası<small>Rənglər və interfeys detalları</small></span><ArrowRight size={16}/></button><button onClick={() => onSelect('security-data')}><ShieldCheck size={20}/><span>Giriş və təhlükəsizlik<small>Şəxsi admin şifrəniz</small></span><ArrowRight size={16}/></button></div>;
-}
-
-export function SettingsReadiness({ changes, editable, issues }: { changes: number; editable: boolean; issues: { field: string; message: string }[] }) {
-  return <section className="settings-readiness" aria-label="Ayarların vəziyyəti"><div><ShieldCheck size={20}/><span><small>MAĞAZA SƏLAHİYYƏTİ</small><strong>{editable ? 'Redaktə açıqdır' : 'Yalnız baxış'}</strong></span></div><div><Palette size={20}/><span><small>GÖZLƏYƏN DƏYİŞİKLİK</small><strong>{changes ? `${changes} ayar` : 'Dəyişiklik yoxdur'}</strong></span></div><div><Check size={20}/><span><small>YOXLAMA</small><strong>{issues.length ? `${issues.length} məsələni düzəldin` : 'Sahələr uyğundur'}</strong></span></div>{issues.length > 0 && <details><summary>Saxlamadan əvvəl yoxlayın</summary><ul>{issues.map((issue, index) => <li key={`${issue.field}-${index}`}><b>{LABELS[issue.field] || issue.field}:</b> {issue.message}</li>)}</ul></details>}</section>;
+export function SettingsReadiness({ changes, editable, issues }: { changes: number; editable: boolean; issues: ValidationIssue[] }) {
+  return (
+    <section className="settings-readiness" aria-label="Ayarların vəziyyəti">
+      <div><ShieldCheck size={19} aria-hidden="true" /><span><small>Səlahiyyət</small><strong>{editable ? 'Redaktə açıqdır' : 'Yalnız baxış'}</strong></span></div>
+      <div><Palette size={19} aria-hidden="true" /><span><small>Dəyişikliklər</small><strong>{changes ? `${changes} gözləyir` : 'Dəyişiklik yoxdur'}</strong></span></div>
+      <div data-invalid={issues.length > 0}>{issues.length ? <CircleAlert size={19} aria-hidden="true" /> : <Check size={19} aria-hidden="true" />}
+        <span><small>Validasiya</small><strong>{issues.length ? `${issues.length} sahəni yoxlayın` : 'Sahələr uyğundur'}</strong></span>
+      </div>
+      {issues.length > 0 && <details open><summary>Saxlamadan əvvəl düzəldilməli sahələr</summary>
+        <ul>{issues.map((issue, index) => <li key={`${issue.field}-${index}`}><strong>{labelFor(issue.field)}</strong> · {issue.message}</li>)}</ul>
+      </details>}
+    </section>
+  );
 }

@@ -14,7 +14,7 @@ const getPublicSettings = unstable_cache(async () => {
     { retries: 3, baseDelayMs: 200, maxDelayMs: 2200 },
   );
   return Object.fromEntries(rows.map(row => [row.key, row.value]));
-}, ['public-storefront-settings-v3'], { revalidate: 60, tags: ['settings'] });
+}, ['public-storefront-settings-v4'], { revalidate: 60, tags: ['settings'] });
 
 export async function GET() {
   try {

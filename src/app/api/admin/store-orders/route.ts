@@ -19,6 +19,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { isBusinessDate } from '@/lib/commerce/reporting';
+import { slugify } from '@/lib/utils/slug';
 import {
   STORE_ORDER_ROLES,
   assertPlanDate,
@@ -27,17 +28,62 @@ import {
 
 const privateHeaders = { 'Cache-Control': 'private, no-store' } as const;
 
-const addSchema = z.object({
-  planDate: z.string(),
-  productId: z.string().uuid(),
-  variantId: z.string().uuid(),
-  quantity: z.number().int().min(1).max(100000),
-  unitCost: z
-    .string()
-    .regex(/^\d{1,8}(?:\.\d{1,2})?$/)
-    .optional(),
-  note: z.string().trim().max(500).optional(),
-});
+const money = z
+  .string()
+  .regex(/^\d{1,8}(?:\.\d{1,2})?$/)
+  .optional();
+
+const addSchema = z
+  .object({
+    planDate: z.string(),
+    productId: z.string().uuid().optional(),
+    variantId: z.string().uuid().optional(),
+    quantity: z.number().int().min(1).max(100000),
+    unitCost: money,
+    note: z.string().trim().max(500).optional(),
+    /* Kataloqda olmayan məhsul — məhsul + default variant bir
+       transaction-da yaradılır, plan sətri onlara bağlanır */
+    createProduct: z
+      .object({
+        name: z.string().trim().min(2).max(255),
+        categoryId: z.string().uuid().nullish(),
+        variantName: z.string().trim().max(120).optional(),
+        unit: z.string().trim().max(50).optional(),
+        price: money,
+        costPrice: money,
+      })
+      .optional(),
+    /* Mövcud məhsulun hələ bizdə olmayan variantı — sabah
+       coming variant (məs. "5kq qutu" ayrıca ştamplı) */
+    createVariant: z
+      .object({
+        name: z.string().trim().min(1).max(255),
+        unit: z.string().trim().max(50).optional(),
+        price: money,
+        costPrice: money,
+      })
+      .optional(),
+  })
+  .superRefine((v, ctx) => {
+    const hasCatalogTarget = Boolean(v.productId && v.variantId);
+    const hasNewProduct = Boolean(v.createProduct);
+    const hasNewVariant = Boolean(v.createVariant && v.productId);
+    if (!hasCatalogTarget && !hasNewProduct && !hasNewVariant) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Məhsul seçin və ya yeni məhsul/variant yaradın',
+      });
+    }
+    if (hasNewProduct && (v.productId || v.variantId || v.createVariant)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Yeni məhsul üçün mövcud variant seçilməməlidir',
+      });
+    }
+    if (v.createVariant && !v.productId) {
+      ctx.addIssue({ code: 'custom', message: 'Yeni variant üçün məhsul seçilməlidir' });
+    }
+  });
 
 export async function GET(request: NextRequest) {
   try {
@@ -95,6 +141,16 @@ export async function GET(request: NextRequest) {
           })),
         { headers: privateHeaders },
       );
+    }
+
+    // ── Kateqoriya siyahısı: yeni məhsul formu üçün ──
+    if (params.get('view') === 'categories') {
+      const rows = await db
+        .select({ id: categories.id, name: categories.name })
+        .from(categories)
+        .where(and(eq(categories.archived, false), eq(categories.isActive, true)))
+        .orderBy(asc(categories.name));
+      return NextResponse.json(rows, { headers: privateHeaders });
     }
 
     // ── Plan siyahısı ──
@@ -184,44 +240,119 @@ export async function POST(request: NextRequest) {
     const input = addSchema.parse(await request.json());
     const planDate = assertPlanDate(input.planDate);
 
-    const [variant] = await db
-      .select({ id: productVariants.id, productId: productVariants.productId })
-      .from(productVariants)
-      .where(
-        and(
-          eq(productVariants.id, input.variantId),
-          eq(productVariants.productId, input.productId),
-        ),
-      )
-      .limit(1);
-    if (!variant) {
-      return NextResponse.json({ error: 'Variant tapılmadı.' }, { status: 404 });
-    }
-
-    const [product] = await db
-      .select({ id: products.id, archived: products.archived })
-      .from(products)
-      .where(eq(products.id, input.productId))
-      .limit(1);
-    if (!product || product.archived) {
-      return NextResponse.json({ error: 'Məhsul tapılmadı və ya arxivdədir.' }, { status: 404 });
-    }
-
-    // Eyni məhsul+variant+gün üçün açıq plan varsa miqdarı birləşdir
-    const [existing] = await db
-      .select({ id: storeOrderPlans.id, quantity: storeOrderPlans.quantity })
-      .from(storeOrderPlans)
-      .where(
-        and(
-          eq(storeOrderPlans.planDate, planDate),
-          eq(storeOrderPlans.productId, input.productId),
-          eq(storeOrderPlans.variantId, input.variantId),
-          eq(storeOrderPlans.status, 'PLANNED'),
-        ),
-      )
-      .limit(1);
-
     const result = await db.transaction(async (tx) => {
+      let productId: string;
+      let variantId: string;
+
+      if (input.createProduct) {
+        /* ── Kataloqda olmayan məhsul: product + default variant
+           bir transaction-da yaradılır ── */
+        const cp = input.createProduct;
+        const baseSlug = slugify(cp.name) || 'mehsul';
+        let slug = baseSlug;
+        for (let n = 2; ; n++) {
+          const [clash] = await tx
+            .select({ id: products.id })
+            .from(products)
+            .where(eq(products.slug, slug))
+            .limit(1);
+          if (!clash) break;
+          slug = `${baseSlug}-${n}`;
+        }
+        const [product] = await tx
+          .insert(products)
+          .values({
+            name: cp.name,
+            slug,
+            categoryId: cp.categoryId ?? null,
+            basePrice: cp.price ?? '0',
+            costPrice: cp.costPrice ?? input.unitCost ?? '0',
+            unit: cp.unit?.trim() || 'ədəd',
+            isNewArrival: false,
+          })
+          .returning({ id: products.id });
+        const [variant] = await tx
+          .insert(productVariants)
+          .values({
+            productId: product.id,
+            name: cp.variantName?.trim() || 'Standart',
+            basePrice: cp.price ?? '0',
+            costPrice: cp.costPrice ?? input.unitCost ?? '0',
+            stock: 0,
+            unit: cp.unit?.trim() || 'ədəd',
+            isDefault: true,
+          })
+          .returning({ id: productVariants.id });
+        productId = product.id;
+        variantId = variant.id;
+      } else if (input.createVariant) {
+        /* ── Mövcud məhsulun yeni variantı ── */
+        const cv = input.createVariant;
+        const [product] = await tx
+          .select({
+            id: products.id,
+            archived: products.archived,
+            basePrice: products.basePrice,
+          })
+          .from(products)
+          .where(eq(products.id, input.productId!))
+          .limit(1);
+        if (!product || product.archived) {
+          throw new Error('Məhsul tapılmadı və ya arxivdədir.');
+        }
+        const [variant] = await tx
+          .insert(productVariants)
+          .values({
+            productId: product.id,
+            name: cv.name,
+            basePrice: cv.price ?? product.basePrice,
+            costPrice: cv.costPrice ?? input.unitCost ?? '0',
+            stock: 0,
+            unit: cv.unit?.trim() || 'ədəd',
+            isDefault: false,
+          })
+          .returning({ id: productVariants.id });
+        productId = product.id;
+        variantId = variant.id;
+      } else {
+        /* ── Mövcud məhsul + variant ── */
+        const [variant] = await tx
+          .select({ id: productVariants.id, productId: productVariants.productId })
+          .from(productVariants)
+          .where(
+            and(
+              eq(productVariants.id, input.variantId!),
+              eq(productVariants.productId, input.productId!),
+            ),
+          )
+          .limit(1);
+        if (!variant) throw new Error('Variant tapılmadı.');
+        const [product] = await tx
+          .select({ id: products.id, archived: products.archived })
+          .from(products)
+          .where(eq(products.id, input.productId!))
+          .limit(1);
+        if (!product || product.archived) {
+          throw new Error('Məhsul tapılmadı və ya arxivdədir.');
+        }
+        productId = product.id;
+        variantId = variant.id;
+      }
+
+      // Eyni məhsul+variant+gün üçün açıq plan varsa miqdarı birləşdir
+      const [existing] = await tx
+        .select({ id: storeOrderPlans.id, quantity: storeOrderPlans.quantity })
+        .from(storeOrderPlans)
+        .where(
+          and(
+            eq(storeOrderPlans.planDate, planDate),
+            eq(storeOrderPlans.productId, productId),
+            eq(storeOrderPlans.variantId, variantId),
+            eq(storeOrderPlans.status, 'PLANNED'),
+          ),
+        )
+        .limit(1);
+
       let row;
       if (existing) {
         const merged = existing.quantity + input.quantity;
@@ -241,8 +372,8 @@ export async function POST(request: NextRequest) {
           .insert(storeOrderPlans)
           .values({
             planDate,
-            productId: input.productId,
-            variantId: input.variantId,
+            productId,
+            variantId,
             quantity: input.quantity,
             unitCost: input.unitCost ?? null,
             note: input.note?.trim() || null,
@@ -252,7 +383,7 @@ export async function POST(request: NextRequest) {
           .returning();
       }
       // Məhsul "gələcək məhsullar"da görünsün (fresh-today upcoming tab)
-      await markProductPlanned(tx, input.productId);
+      await markProductPlanned(tx, productId);
       return row;
     });
 
@@ -275,6 +406,12 @@ export async function POST(request: NextRequest) {
     }
     if (error instanceof Error && error.message === 'PLAN_LIMIT') {
       return NextResponse.json({ error: 'Plan miqdarı limiti aşıldı.' }, { status: 400 });
+    }
+    if (
+      error instanceof Error &&
+      ['Məhsul tapılmadı və ya arxivdədir.', 'Variant tapılmadı.'].includes(error.message)
+    ) {
+      return NextResponse.json({ error: error.message }, { status: 404 });
     }
     logger.error('[store-orders] POST error:', error);
     return NextResponse.json({ error: 'Sifariş əlavə olunmadı.' }, { status: 500 });

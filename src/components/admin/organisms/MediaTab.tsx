@@ -16,19 +16,24 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import toast from "react-hot-toast";
+import { adminFetch } from "@/lib/fetch-admin";
+import { Video } from "lucide-react";
 import { INPUT_BASE } from "../products/productEditorFields";
 import FormGroup from "../../shared/FormGroup";
 import StorefrontImage from "@/components/StorefrontImage";
+import { YaylaqPhotoPicker } from "@/components/admin/media/YaylaqPhotoPicker";
 
 const MAX_IMAGES = 10;
-const MAX_FILE_SIZE = 10 * 1024 * 1024; // server ilə eyni limit
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const MAX_CAMERA_FILE_SIZE = 35 * 1024 * 1024; // server ilə eyni limit
 const ACCEPTED_TYPES = /^image\/(png|jpe?g|webp|avif|gif)$/i;
 
 type MediaTabProps = {
   product: Product;
   setProduct: React.Dispatch<React.SetStateAction<Product>>;
+  onBusyChange?: (busy: boolean) => void;
 };
 
 function useStableImageIds(images: ProductImage[]) {
@@ -85,11 +90,12 @@ async function optimizeImageFile(file: File): Promise<File> {
   }
 }
 
-export function MediaTab({ product, setProduct }: MediaTabProps) {
+export function MediaTab({ product, setProduct, onBusyChange }: MediaTabProps) {
   const images = (product.images as ProductImage[]) ?? [];
   const normalizedImages = useStableImageIds(images);
   const [urlInput, setUrlInput] = useState('');
   const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(null);
+  const busyRef = useRef(false);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
 
   const updateImages = useCallback(
@@ -100,9 +106,9 @@ export function MediaTab({ product, setProduct }: MediaTabProps) {
   );
 
   /* 🔹 1. Link ilə şəkil əlavə etmək */
-  const handleAddUrlImage = () => {
-    const url = urlInput.trim();
-    if (!url) return;
+  const addImage = (source: string, alt = '') => {
+    const url = source.trim();
+    if (!url || busyRef.current) return;
     if (normalizedImages.length >= MAX_IMAGES) {
       toast.error(`Ən çox ${MAX_IMAGES} şəkil əlavə oluna bilər`);
       return;
@@ -111,14 +117,20 @@ export function MediaTab({ product, setProduct }: MediaTabProps) {
     const newImage: ProductImage = {
       id: cryptoId(),
       url,
-      alt: '',
+      alt,
       source: 'url',
     };
 
+    if (normalizedImages.some(image => image.url === url)) {
+      toast.error('Bu şəkil artıq əlavə edilib');
+      return;
+    }
     updateImages([...normalizedImages, newImage]);
     setUrlInput('');
     toast.success('Şəkil əlavə edildi');
   };
+
+  const handleAddUrlImage = () => addImage(urlInput);
 
   const handleUrlInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
@@ -129,7 +141,7 @@ export function MediaTab({ product, setProduct }: MediaTabProps) {
 
   /* 🔹 2. Paralel upload + client-side optimizasiya + validasiya */
   const handleFileUpload = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
+    if (!files || files.length === 0 || busyRef.current) return;
 
     const remaining = MAX_IMAGES - normalizedImages.length;
     if (remaining <= 0) {
@@ -139,13 +151,13 @@ export function MediaTab({ product, setProduct }: MediaTabProps) {
 
     const all = Array.from(files);
     const accepted = all.filter(
-      (f) => ACCEPTED_TYPES.test(f.type) && f.size <= MAX_FILE_SIZE
+      (f) => ACCEPTED_TYPES.test(f.type) && f.size <= MAX_CAMERA_FILE_SIZE
     );
     const rejected = all.length - accepted.length;
     const batch = accepted.slice(0, remaining);
 
     if (rejected > 0) {
-      toast.error(`${rejected} fayl qəbul edilmədi (yalnız PNG/JPG/WebP/AVIF/GIF, maks 10MB)`);
+      toast.error(`${rejected} fayl qəbul edilmədi (yalnız PNG/JPG/WebP/AVIF/GIF, maks 35MB mənbə)`);
     }
     if (batch.length === 0) return;
     if (batch.length < accepted.length) {
@@ -154,6 +166,8 @@ export function MediaTab({ product, setProduct }: MediaTabProps) {
       });
     }
 
+    busyRef.current = true;
+    onBusyChange?.(true);
     setUploadProgress({ done: 0, total: batch.length });
     let finished = 0;
     const bumpProgress = () => {
@@ -161,32 +175,21 @@ export function MediaTab({ product, setProduct }: MediaTabProps) {
       setUploadProgress({ done: finished, total: batch.length });
     };
 
-    // Paralel — ardıcıl gözləmə yoxdur; hər fayl əvvəlcə optimallaşdırılır
-    const results = await Promise.allSettled(
-      batch.map((file) =>
-        (async (): Promise<ProductImage> => {
-          const optimized = await optimizeImageFile(file);
-          const formData = new FormData();
-          formData.append('file', optimized);
-          formData.append('folder', 'products');
-
-          const res = await fetch('/api/upload', { method: 'POST', body: formData });
-          if (!res.ok) {
-            const err = await res.json().catch(() => ({}));
-            throw new Error(err?.error || `Yükləmə xətası (${res.status})`);
-          }
-          const data = await res.json();
-          if (!data?.url) throw new Error('Serverdən URL qaytarılmadı');
-
-          return {
-            id: cryptoId(),
-            url: data.url as string,
-            alt: file.name.replace(/\.[^/.]+$/, ''),
-            source: 'upload',
-          };
-        })().finally(bumpProgress)
-      )
-    );
+    // Two concurrent decodes/uploads bound mobile memory consumption.
+    const results: PromiseSettledResult<ProductImage>[] = [];
+    for (let offset = 0; offset < batch.length; offset += 2) {
+      const group = await Promise.allSettled(batch.slice(offset, offset + 2).map(async file => {
+        const optimized = await optimizeImageFile(file);
+        if (optimized.size > MAX_FILE_SIZE) throw new Error('Optimallaşdırılmış şəkil 10 MB həddini aşır');
+        const body = new FormData();
+        body.append('file', optimized);
+        body.append('folder', 'products');
+        const data = await adminFetch<{ url: string }>('/api/upload', { method: 'POST', body, signal: AbortSignal.timeout(90_000) });
+        if (!data.url) throw new Error('Serverdən URL qaytarılmadı');
+        return { id: cryptoId(), url: data.url, alt: file.name.replace(/\.[^/.]+$/, ''), source: 'upload' } satisfies ProductImage;
+      }).map(task => task.finally(bumpProgress)));
+      results.push(...group);
+    }
 
     const created = results
       .filter((r): r is PromiseFulfilledResult<ProductImage> => r.status === 'fulfilled')
@@ -194,7 +197,7 @@ export function MediaTab({ product, setProduct }: MediaTabProps) {
     const failed = results.length - created.length;
 
     if (created.length > 0) {
-      updateImages([...normalizedImages, ...created]);
+      setProduct(current => ({ ...current, images: [...(current.images || []), ...created].slice(0, MAX_IMAGES) }));
     }
     if (failed > 0) {
       toast.error(`${failed} şəkil yüklənmədi — yenidən cəhd edin`);
@@ -202,6 +205,33 @@ export function MediaTab({ product, setProduct }: MediaTabProps) {
       toast.success(`${created.length} şəkil əlavə edildi`);
     }
     setUploadProgress(null);
+    busyRef.current = false;
+    onBusyChange?.(false);
+  };
+
+  const uploadVideo = async (file?: File) => {
+    if (!file || busyRef.current) return;
+    if (!['video/mp4', 'video/webm', 'video/quicktime'].includes(file.type) || file.size > MAX_FILE_SIZE) {
+      toast.error('MP4, MOV və ya WebM formatında maksimum 10 MB video seçin');
+      return;
+    }
+    busyRef.current = true;
+    onBusyChange?.(true);
+    setUploadProgress({ done: 0, total: 1 });
+    try {
+      const body = new FormData();
+      body.append('file', file);
+      body.append('folder', 'products/videos');
+      const result = await adminFetch<{ url: string }>('/api/upload', { method: 'POST', body, signal: AbortSignal.timeout(120_000) });
+      setProduct(current => ({ ...current, video: result.url }));
+      toast.success('Video əlavə edildi');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Video yüklənmədi');
+    } finally {
+      busyRef.current = false;
+      setUploadProgress(null);
+      onBusyChange?.(false);
+    }
   };
 
   const resetFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -265,12 +295,12 @@ export function MediaTab({ product, setProduct }: MediaTabProps) {
   }, [previewIndex, goPreview]);
 
   return (
-    <div className="space-y-6 rounded-ui bg-ui-surface p-4 shadow-inner">
+    <div className="min-w-0 space-y-5 rounded-ui bg-ui-surface p-2 sm:p-4">
       {/* Üst panel: kamera + qalereya + URL ilə əlavə */}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
         {/* Kamera ilə şəkil çək */}
         <label
-          className={`flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-100 px-3 py-2 text-xs font-semibold text-emerald-800 shadow-sm transition hover:bg-emerald-200 ${
+          className={`flex cursor-pointer items-center gap-2 min-h-11 rounded-ui-sm bg-ui-tint px-3 py-2 text-xs font-semibold text-emerald-800 shadow-sm transition hover:bg-emerald-200 ${
             uploadProgress ? 'pointer-events-none opacity-60' : ''
           }`}
         >
@@ -281,14 +311,14 @@ export function MediaTab({ product, setProduct }: MediaTabProps) {
             accept="image/*"
             capture="environment"
             onChange={resetFileInput}
-            className="hidden"
+            className="sr-only"
             disabled={uploadProgress !== null}
           />
         </label>
 
         {/* Qalereyadan şəkil seç */}
         <label
-          className={`flex cursor-pointer items-center gap-2 rounded-xl bg-blue-100 px-3 py-2 text-xs font-semibold text-blue-800 shadow-sm transition hover:bg-blue-200 ${
+          className={`flex cursor-pointer items-center gap-2 min-h-11 rounded-ui-sm bg-ui-tint px-3 py-2 text-xs font-semibold text-blue-800 shadow-sm transition hover:bg-blue-200 ${
             uploadProgress ? 'pointer-events-none opacity-60' : ''
           }`}
         >
@@ -299,14 +329,14 @@ export function MediaTab({ product, setProduct }: MediaTabProps) {
             accept="image/*"
             multiple
             onChange={resetFileInput}
-            className="hidden"
+            className="sr-only"
             disabled={uploadProgress !== null}
           />
         </label>
 
         {/* URL ilə əlavə */}
-        <div className="flex flex-1 items-center gap-2">
-          <div className="relative flex-1">
+        <div className="col-span-2 flex min-w-0 flex-1 items-center gap-2">
+          <div className="relative min-w-0 flex-1">
             <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2 text-gray-400">
               <Link2 className="h-4 w-4" />
             </span>
@@ -329,6 +359,9 @@ export function MediaTab({ product, setProduct }: MediaTabProps) {
           </button>
         </div>
       </div>
+
+      <YaylaqPhotoPicker allowedCategories={['product']}
+        onSelect={photo => addImage(photo.src, photo.label)} />
 
       {/* Upload progress */}
       {uploadProgress && (
@@ -379,7 +412,7 @@ export function MediaTab({ product, setProduct }: MediaTabProps) {
           <Droppable droppableId="product-images">
             {(provided) => (
               <div
-                className="grid grid-cols-2 gap-4 md:grid-cols-4"
+                className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-2 md:grid-cols-4"
                 ref={provided.innerRef}
                 {...provided.droppableProps}
               >
@@ -422,7 +455,7 @@ export function MediaTab({ product, setProduct }: MediaTabProps) {
                             src={img.url || ''}
                             alt={img.alt || `Məhsul şəkli ${index + 1}`}
                             fill
-                            sizes="240px"
+                            sizes="(max-width: 379px) 86vw, (max-width: 767px) 43vw, 240px"
                             className="object-cover transition-transform duration-300 group-hover:scale-105"
                           />
                           {index === 0 && (
@@ -478,7 +511,7 @@ export function MediaTab({ product, setProduct }: MediaTabProps) {
                               type="button"
                               onClick={() => handleDelete(img.id!)}
                               aria-label="Şəkli sil"
-                              className="rounded-full bg-red-50 p-1 text-red-600 transition hover:bg-red-100"
+                              className="grid size-11 place-items-center rounded-ui-sm bg-red-50 text-red-600 transition hover:bg-red-100"
                             >
                               <Trash2 className="h-3 w-3" />
                             </button>
@@ -500,8 +533,23 @@ export function MediaTab({ product, setProduct }: MediaTabProps) {
       <FormGroup
         label="Video URL (opsional)"
         icon={<ImageIcon className="h-4 w-4" />}
-        description="Məs: YouTube və ya digər platformadakı tanıtım videosu."
+        description="Qısa MP4, MOV, WebM videosu və ya video keçidi."
       >
+        <div className="mb-3 grid gap-2 sm:grid-cols-2">
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-ui-sm border border-ui-line bg-ui-tint px-3 text-sm">
+            <Video size={18} /> Video çək
+            <input type="file" accept="video/*" capture="environment" className="sr-only" disabled={!!uploadProgress}
+              onChange={event => { void uploadVideo(event.target.files?.[0]); event.target.value = ''; }} />
+          </label>
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-ui-sm border border-ui-line bg-ui-tint px-3 text-sm">
+            <Video size={18} /> Videonu seç
+            <input type="file" accept="video/mp4,video/webm,video/quicktime" className="sr-only" disabled={!!uploadProgress}
+              onChange={event => { void uploadVideo(event.target.files?.[0]); event.target.value = ''; }} />
+          </label>
+        </div>
+        {product.video && /\.(mp4|webm|mov)(\?|$)/i.test(product.video) && (
+          <video src={product.video} controls playsInline preload="none" className="mb-3 max-h-72 w-full rounded-ui bg-black" />
+        )}
         <input
           type="text"
           className={INPUT_BASE}

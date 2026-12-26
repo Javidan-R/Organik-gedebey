@@ -4,6 +4,7 @@ export const STANDARD_DELIVERY_FEE = 3;
 // orders/order_items store money in numeric(10,2).
 export const MAX_ORDER_MINOR_UNITS = 9_999_999_999;
 export const MAX_LINE_QUANTITY = 100;
+export const MAX_CART_LINES = 50;
 
 export const ORDER_TRANSITIONS: Record<string, readonly string[]> = {
   PENDING: ['CONFIRMED', 'CANCELLED'],
@@ -66,16 +67,35 @@ export function customExtrasPrice(size: string, gifts: string[], speed: string):
  * client-də bilinmir — son məbləğ checkout-da server tərəfindən hesablanır).
  * `subtotal` məhsullar + səbət əlavələri daxil cəmdir.
  */
-export function estimatedDeliveryFee(subtotal: number): number {
+export function estimatedDeliveryFee(subtotal: number, threshold = FREE_DELIVERY_THRESHOLD): number {
   if (!Number.isFinite(subtotal) || subtotal <= 0) return 0;
-  return moneyCents(subtotal) <= moneyCents(FREE_DELIVERY_THRESHOLD) ? STANDARD_DELIVERY_FEE : 0;
+  return moneyCents(subtotal) <= moneyCents(configuredFreeDeliveryThreshold(threshold)) ? STANDARD_DELIVERY_FEE : 0;
 }
 
-/** Pulsuza çatmaq üçün qalan məbləğ — server qaydası `subtotal > 50` sərt,
- *  ona görə tam 50.00-da belə 0.01₼ qalır (göstərici "artıq pulsuz" demir). */
-export function freeDeliveryRemaining(subtotal: number): number {
-  if (!Number.isFinite(subtotal) || subtotal <= 0) return FREE_DELIVERY_THRESHOLD;
-  const cents = moneyCents(subtotal);
-  if (cents > moneyCents(FREE_DELIVERY_THRESHOLD)) return 0;
-  return (moneyCents(FREE_DELIVERY_THRESHOLD) - cents + 1) / 100;
+/** The checkout boundary is strict: 50.00 requires another 0.01. */
+export function deliveryProgress(subtotal: number, threshold = FREE_DELIVERY_THRESHOLD) {
+  const target = moneyCents(configuredFreeDeliveryThreshold(threshold)) + 1;
+  const cents = Number.isFinite(subtotal) && subtotal > 0 ? moneyCents(subtotal) : 0;
+  return {
+    remaining: Math.max(0, target - cents) / 100,
+    percent: Math.min(100, cents / target * 100),
+    eligible: cents >= target,
+  };
+}
+
+export function freeDeliveryRemaining(subtotal: number, threshold = FREE_DELIVERY_THRESHOLD): number {
+  return deliveryProgress(subtotal, threshold).remaining;
+}
+
+/** A missing admin setting retains the historical checkout boundary. */
+export function configuredFreeDeliveryThreshold(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100000
+    ? value : FREE_DELIVERY_THRESHOLD;
+}
+
+export function configuredMinimumOrder(value: unknown): number {
+  if (!value || typeof value !== 'object') return 0;
+  const config = value as { enabled?: unknown; amount?: unknown };
+  return config.enabled === true && typeof config.amount === 'number'
+    && Number.isFinite(config.amount) && config.amount >= 0 && config.amount <= 100000 ? config.amount : 0;
 }

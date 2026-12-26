@@ -173,9 +173,8 @@ function WishButton({ saved, disabled, onClick }: { saved: boolean; disabled?: b
 // ─── Gələcək məhsul təklif paneli (RusticProductCard altında) ──────────────
 
 function FreshOfferPanel({
-  product, offers, saved, wishDisabled, onWish, onReserve, onRequest, openRequest, now,
+  offers, saved, wishDisabled, onWish, onReserve, onRequest, openRequest, now,
 }: {
-  product: Product;
   offers: FreshCampaign[];
   saved: boolean;
   wishDisabled: boolean;
@@ -571,7 +570,6 @@ export default function FreshReservations({ initialTab = 'upcoming' }: Props) {
                       }
                     />
                     <FreshOfferPanel
-                      product={product}
                       offers={campaigns.data?.campaigns.filter(c => c.productId === product.id) ?? []}
                       saved={productWished}
                       wishDisabled={!user || mutation.isPending || !me.isSuccess}

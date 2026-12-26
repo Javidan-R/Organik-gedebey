@@ -103,7 +103,7 @@ export async function GET(request: NextRequest) {
     // Cache for 30 seconds, revalidate in background
     response.headers.set(
       'Cache-Control',
-      'public, s-maxage=30, stale-while-revalidate=60'
+      'private, no-store'
     );
 
     return response;

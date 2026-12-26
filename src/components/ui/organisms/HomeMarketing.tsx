@@ -14,22 +14,22 @@ import { useBasketStore } from '@/stores/basketStore';
 import { customBasketQuote } from '@/lib/commerce/custom-quote';
 import { useApp } from '@/lib/store';
 import { productOffer } from '@/lib/commerce/product-offer';
-import { FREE_DELIVERY_THRESHOLD } from '@/lib/commerce/rules';
+import { configuredFreeDeliveryThreshold } from '@/lib/commerce/rules';
 import { getFirstImageUrl } from '@/utils/product';
 import { useHydrated } from '@/hooks/useHydrated';
 import { HOME_MARKET_FAQ } from '@/data/home-marketing';
 
 const OCCASIONS = [
-  { id: 'breakfast', label: 'Səhər süfrəsi', icon: Sun, photo: '/images/home/yaylaq-sufre.jpg', eyebrow: 'GÜNƏ DOĞMA BİR BAŞLANĞIC', title: 'Birlikdə açılan\nsəhərlərin dadı.', text: 'Çay dəmlənsin, süfrə açılsın. Bal, pendir və kənd nemətləri ilə gününüzə ləzzət qatın.', match: /bal|pendir|qaymaq|yağ|yumurta|süd|qatıq|kəsmik/i },
-  { id: 'family', label: 'Ailə bazarlığı', icon: ShoppingBasket, photo: '/images/home/table.jpg', eyebrow: 'HƏR GÜNÜN ÖZ SÜFRƏSİ', title: 'Evdə hər kəsə\nbir sevimli dad.', text: 'Gündəlik alış-verişinizi bir yerdə tamamlayın. Nəyin süfrənizə gələcəyini özünüz seçin.', match: /./ },
-  { id: 'gift', label: 'Dadlı hədiyyə', icon: Gift, photo: '/images/home/yaylaq-sovqat.jpg', eyebrow: 'BİR DADLA XATIRLANIN', title: 'Kiçik bir diqqət.\nBöyük bir təbəssüm.', text: 'Qonaq gedəndə və ya sevdiyinizi sevindirmək istəyəndə, doğma dadları bir araya gətirin.', match: /bal|çay|bəhməz|mürəbbə|quru|fındıq|qoz|şirə|şərbət/i },
+  { id: 'breakfast', label: 'Səhər süfrəsi', icon: Sun, photo: '/images/home/collection/table-mountain-breakfast.webp', eyebrow: 'GÜNƏ DOĞMA BİR BAŞLANĞIC', title: 'Birlikdə açılan\nsəhərlərin dadı.', text: 'Çay dəmlənsin, süfrə açılsın. Bal, pendir və kənd nemətləri ilə gününüzə ləzzət qatın.', match: /bal|pendir|qaymaq|yağ|yumurta|süd|qatıq|kəsmik/i },
+  { id: 'family', label: 'Ailə bazarlığı', icon: ShoppingBasket, photo: '/images/home/collection/basket-family-market.webp', eyebrow: 'HƏR GÜNÜN ÖZ SÜFRƏSİ', title: 'Evdə hər kəsə\nbir sevimli dad.', text: 'Gündəlik alış-verişinizi bir yerdə tamamlayın. Nəyin süfrənizə gələcəyini özünüz seçin.', match: /./ },
+  { id: 'gift', label: 'Dadlı hədiyyə', icon: Gift, photo: '/images/home/collection/basket-honey-nuts.webp', eyebrow: 'BİR DADLA XATIRLANIN', title: 'Kiçik bir diqqət.\nBöyük bir təbəssüm.', text: 'Qonaq gedəndə və ya sevdiyinizi sevindirmək istəyəndə, doğma dadları bir araya gətirin.', match: /bal|çay|bəhməz|mürəbbə|quru|fındıq|qoz|şirə|şərbət/i },
 ] as const;
 
 export function HomeTablePlanner({ products }: { products: Product[] }) {
   const [occasionId, setOccasionId] = useState<string>('breakfast');
   const [excluded, setExcluded] = useState<string[]>([]);
   const [status, setStatus] = useState<{ message: string; added: number } | null>(null);
-  const { data: templates = [], isError: templatesFailed } = useBasketTemplates({ limit: 100 });
+  const { data: templates = [], isError: templatesFailed, isPending: templatesPending } = useBasketTemplates({ limit: 100 });
   const configured = templates.filter(t => t.config?.placement === 'home-table');
   const tabs = configured.length
     ? configured.map(t => ({
@@ -47,7 +47,12 @@ export function HomeTablePlanner({ products }: { products: Product[] }) {
   const { data: extraData, isPending: extraPending, isError: extraFailed } = useQuery({
     queryKey: ['table-products', missingIds],
     enabled: missingIds.length > 0,
-    queryFn: ({ signal }) => requestJson<{ products: Product[] }>(`/api/products?ids=${missingIds.join(',')}&limit=100&includeCategories=false`, { signal }),
+    queryFn: async ({ signal }) => {
+      const pages = await Promise.all(Array.from({ length: Math.ceil(missingIds.length / 50) }, (_, index) =>
+        requestJson<{ products: Product[] }>(`/api/products?ids=${missingIds.slice(index * 50, index * 50 + 50).join(',')}&limit=100&includeCategories=false`, { signal }),
+      ));
+      return { products: pages.flatMap(page => page.products) };
+    },
     staleTime: 30_000,
   });
   const catalogById = useMemo(() => {
@@ -83,14 +88,14 @@ export function HomeTablePlanner({ products }: { products: Product[] }) {
     const store = useBasketStore.getState();
     const existing = store.getItem(identity, identity);
     if (existing && existing.quantity >= Math.min(100, quote.stock)) { setStatus({ added: 0, message: 'Bu dəst üçün mövcud stok həddinə çatmısınız.' }); return; }
-    store.addItem({ basketId: identity, variantId: identity, basketName: config.tableName, variantName: 'Süfrə dəsti',
+    const added = store.addItem({ basketId: identity, variantId: identity, basketName: config.tableName, variantName: 'Süfrə dəsti',
       price: total, stock: quote.stock, image: template?.image || occasion.photo,
       contents: selected.map(({ product, offer, quantity }) => `${quantity} × ${product.name}${offer.variant?.name ? ` · ${offer.variant.name}` : ''}`),
       extras: [], customConfig: config });
-    setStatus({ added: 1, message: 'Süfrəniz 1 dəst kimi səbətə əlavə edildi.' });
+    setStatus({ added, message: added ? 'Süfrəniz 1 dəst kimi səbətə əlavə edildi.' : 'Səbət limiti və ya stok qalığı kifayət etmir.' });
   };
   const photo = template?.image || occasion.photo;
-  const loading = missingIds.length > 0 && extraPending;
+  const loading = templatesPending || (missingIds.length > 0 && extraPending);
   return <section id="table-planner" className="market-planner relative overflow-hidden" aria-labelledby="table-planner-title">
     {/* Marketinq dekorları — üzən elementlər */}
     <div className="market-deco" aria-hidden="true">
@@ -137,7 +142,7 @@ export function HomeDeliveryProgress() {
   const subtotal = productSubtotal + basketSubtotal;
   const ready = useHydrated();
   const current = ready ? subtotal : 0;
-  const target = FREE_DELIVERY_THRESHOLD + 0.01;
+  const target = configuredFreeDeliveryThreshold(useApp(state => state.storefrontConfig.freeShippingThreshold)) + 0.01;
   const remaining = Math.max(0, Math.round((target - current) * 100) / 100);
   const percent = Math.min(100, current / target * 100);
   return <aside className="market-delivery" aria-label="Pulsuz çatdırılma üçün səbət məbləği"><span className="market-delivery-icon"><Truck size={25} /></span><div className="market-delivery-info"><strong>{remaining > 0 ? <>Pulsuz çatdırılmaya <em>{remaining.toFixed(2)} ₼</em> qaldı</> : 'Səbətiniz pulsuz çatdırılma həddinə çatdı!'}</strong><div className="market-delivery-bar" role="progressbar" aria-label="Pulsuz çatdırılma həddi" aria-valuemin={0} aria-valuemax={target} aria-valuenow={Math.min(current, target)}><span style={{ width: `${percent}%` }} /></div><small>{current.toFixed(2)} ₼ / {target.toFixed(2)} ₼</small></div><Link href="/cart">Səbətim <ArrowUpRight size={17} /></Link></aside>;

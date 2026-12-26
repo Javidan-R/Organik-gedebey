@@ -1,5 +1,6 @@
 import {
   checkoutPrice,
+  estimateDelivery,
   introductoryOffer,
   defaultDeliveryPolicy,
   defaultIntroOffer,
@@ -73,5 +74,23 @@ describe('checkoutPrice — ümumi', () => {
   it('sıfır səbət pulsuz və 0-dır', () => {
     const price = checkoutPrice(0, 0, policy, house, NOW, intro);
     expect(price).toEqual({ subtotal: 0, discount: 0, delivery: 0, total: 0 });
+  });
+});
+
+describe('Admin delivery policy parity', () => {
+  const percentage = { ...defaultDeliveryPolicy, mode: 'percentage' as const, amount: 7.5 };
+  it.each([0.01, 10, 24.99, 25, 25.01, 100])('matches checkout at %s AZN', subtotal => {
+    const estimate = estimateDelivery(subtotal, 25, percentage);
+    const order = checkoutPrice(moneyCents(subtotal), 99, percentage, house, NOW, intro, 25);
+    expect(moneyCents(estimate.fee)).toBe(order.delivery);
+  });
+  it('preserves the strict cent boundary and supports zero threshold', () => {
+    expect(estimateDelivery(25, 25).remaining).toBe(0.01);
+    expect(estimateDelivery(25.01, 25).free).toBe(true);
+    expect(estimateDelivery(0.01, 0).free).toBe(true);
+  });
+  it('does not charge an empty basket', () => {
+    expect(estimateDelivery(0, 25).fee).toBe(0);
+    expect(estimateDelivery(0, 25).free).toBe(false);
   });
 });

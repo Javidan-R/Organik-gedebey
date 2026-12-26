@@ -32,6 +32,7 @@ import type { HomeHeroSlide, StorefrontConfig } from '@/lib/types';
 import Link from 'next/link';
 import Image from '@/components/StorefrontImage';
 import { productRegions, type ProductRegionSetting } from '@/lib/commerce/regions';
+import { YaylaqPhotoPicker } from '@/components/admin/media/YaylaqPhotoPicker';
 import { editorialSceneIds, getHomeScene, homeScenes } from '@/data/home-scenes';
 
 interface ValidationError {
@@ -557,6 +558,10 @@ function BasicSettings({ config, updateConfig, products }: {
                     <input className="rounded-lg border p-2" placeholder={preview.image} value={saved?.image ?? ''}
                       onChange={event => updateScene(scene.id, { image: event.target.value })} />
                   </label>
+                  <div className="min-w-0 md:col-span-2">
+                    <YaylaqPhotoPicker value={preview.image} allowedCategories={['hero', 'basket', 'table']}
+                      onSelect={photo => updateScene(scene.id, { image: photo.src, position: photo.position })} />
+                  </div>
                   <label className="grid gap-1 text-sm">Düymə mətni
                     <input maxLength={60} className="rounded-lg border p-2" placeholder={scene.action}
                       value={saved?.ctaText ?? ''} onChange={event => updateScene(scene.id, { ctaText: event.target.value })} />

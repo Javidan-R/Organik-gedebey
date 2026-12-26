@@ -3,7 +3,7 @@ import { unstable_cache } from 'next/cache';
 import { getTableColumns } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { categories, products } from '@/lib/db/schema';
-import { eq, desc, sql, and } from 'drizzle-orm';
+import { eq, asc, desc, sql, and } from 'drizzle-orm';
 import { withDbRetry } from '@/lib/db/retry';
 
 export const getCategoryIndex = unstable_cache(async () => {
@@ -14,7 +14,7 @@ export const getCategoryIndex = unstable_cache(async () => {
     .leftJoin(products, and(eq(products.categoryId, categories.id), eq(products.archived, false)))
     .where(and(eq(categories.archived, false), eq(categories.isActive, true)))
     .groupBy(categories.id)
-    .orderBy(desc(categories.isFeatured), desc(categories.displayOrder), desc(categories.createdAt)),
+    .orderBy(desc(categories.isFeatured), asc(categories.displayOrder), asc(categories.createdAt)),
   { retries: 3, baseDelayMs: 200, maxDelayMs: 2200 });
 
   return cats.map((cat) => ({

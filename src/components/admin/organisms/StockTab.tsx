@@ -4,6 +4,7 @@ import { Check, Copy, Layers, Plus, Star, Trash2 } from 'lucide-react';
 import { variantFinalPrice } from '@/lib/calc';
 import { INPUT_BASE } from '../products/productEditorFields';
 import FormGroup from '../../shared/FormGroup';
+import { DecimalInput } from '../molecules/DecimalInput';
 
 type Props = { product: Product; updateVariant: (index: number, key: keyof Variant, value: string) => void;
   addVariant: () => void; removeVariant: (id: ID) => void; setDefaultVariant: (id: ID) => void;
@@ -23,23 +24,23 @@ export default function StockTab({ product, updateVariant, addVariant, removeVar
       const cost = Number(variant.costPrice ?? 0) + Number(variant.arrivalCost ?? 0);
       return <fieldset disabled={disabled} key={variant.id} className={`min-w-0 space-y-4 rounded-2xl border p-4 sm:p-5 ${variant.isDefault ? 'border-emerald-400 bg-emerald-50/30' : 'border-slate-200 bg-white'}`}>
         <legend className="px-2 text-xs font-bold text-slate-700">{index + 1}. {variant.name || 'Adsız variant'}</legend>
-        <div className="flex flex-wrap items-center justify-between gap-3"><button type="button" aria-pressed={Boolean(variant.isDefault)} onClick={() => setDefaultVariant(variant.id)} className={`flex min-h-9 items-center gap-2 rounded-lg px-3 text-xs font-semibold ${variant.isDefault ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}><Star size={14} fill={variant.isDefault ? 'currentColor' : 'none'} />{variant.isDefault ? 'Əsas variant' : 'Əsas variant et'}{variant.isDefault && <Check size={13} />}</button><div className="flex items-center gap-2"><button type="button" disabled={variants.length >= 20} onClick={() => duplicateVariant(variant.id)} className="flex min-h-9 items-center gap-1 rounded-lg bg-slate-100 px-3 text-xs text-slate-600 disabled:opacity-40"><Copy size={13} /> Kopyala</button>{isProtected ? (
+        <div className="flex flex-wrap items-center justify-between gap-3"><button type="button" aria-pressed={Boolean(variant.isDefault)} onClick={() => setDefaultVariant(variant.id)} className={`flex min-h-11 items-center gap-2 rounded-lg px-3 text-xs font-semibold ${variant.isDefault ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}><Star size={14} fill={variant.isDefault ? 'currentColor' : 'none'} />{variant.isDefault ? 'Əsas variant' : 'Əsas variant et'}{variant.isDefault && <Check size={13} />}</button><div className="flex items-center gap-2"><button type="button" disabled={variants.length >= 20} onClick={() => duplicateVariant(variant.id)} className="flex min-h-11 items-center gap-1 rounded-lg bg-slate-100 px-3 text-xs text-slate-600 disabled:opacity-40"><Copy size={13} /> Kopyala</button>{isProtected ? (
             <button type="button" disabled={variant.stock === 0}
               onClick={() => updateVariant(index, 'stock', '0')}
-              className="min-h-9 rounded-lg bg-amber-50 px-3 text-xs font-medium text-amber-900 disabled:opacity-50">
+              className="min-h-11 rounded-lg bg-amber-50 px-3 text-xs font-medium text-amber-900 disabled:opacity-50">
               {variant.stock === 0 ? 'Stok sıfırdır' : 'Stoku sıfırla'}
             </button>
           ) : (
             <button type="button" disabled={!canRemoveVariants || variants.length <= 1}
               onClick={() => removeVariant(variant.id)}
-              className="flex min-h-9 items-center gap-1 rounded-lg bg-red-50 px-3 text-xs text-red-700 disabled:opacity-40">
+              className="flex min-h-11 items-center gap-1 rounded-lg bg-red-50 px-3 text-xs text-red-700 disabled:opacity-40">
               <Trash2 size={13} /> Sil
             </button>
           )}</div></div>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <FormGroup label="Paket / variant adı"><input aria-label={`Variant ${index + 1} adı`} maxLength={100} className={INPUT_BASE} value={variant.name} onChange={e => updateVariant(index, 'name', e.target.value)} placeholder="Məs: Bal — 500 q şüşə qab" /></FormGroup>
           <FormGroup label="SKU (istəyə bağlı)"><input className={INPUT_BASE} value={variant.sku ?? ''} maxLength={100} onChange={e => updateVariant(index, 'sku', e.target.value)} placeholder="Unikal anbar kodu" /></FormGroup>
-          {([{ key: 'price', label: 'Paketin satış qiyməti (₼)', step: '0.01' }, { key: 'stock', label: 'Stok (paket sayı)', step: '1' }, { key: 'costPrice', label: 'Paketin maya dəyəri (₼)', step: '0.01' }, { key: 'arrivalCost', label: 'Əlavə alış xərci (₼)', step: '0.01' }, { key: 'minStock', label: 'Minimum stok xəbərdarlığı', step: '1' }] as const).map(field => <FormGroup key={field.key} label={field.label}><input type="number" min={0} step={field.step} className={INPUT_BASE} value={variant[field.key] ?? 0} onChange={e => updateVariant(index, field.key, e.target.value)} /></FormGroup>)}
+          {([{ key: 'price', label: 'Paketin satış qiyməti (₼)', step: '0.01' }, { key: 'stock', label: 'Stok (paket sayı)', step: '1' }, { key: 'costPrice', label: 'Paketin maya dəyəri (₼)', step: '0.01' }, { key: 'arrivalCost', label: 'Əlavə alış xərci (₼)', step: '0.01' }, { key: 'minStock', label: 'Minimum stok xəbərdarlığı', step: '1' }] as const).map(field => <FormGroup key={field.key} label={field.label}><DecimalInput aria-label={field.label} integer={field.step === '1'} max={field.step === '1' ? 10000 : 100000} value={variant[field.key] ?? 0} onValueChange={value => updateVariant(index, field.key, value)} /></FormGroup>)}
           <FormGroup label="Vahid"><select className={INPUT_BASE} value={variant.unit ?? 'ədəd'} onChange={e => updateVariant(index, 'unit', e.target.value)}>{units.map(unit => <option key={unit} value={unit}>{unit}</option>)}</select></FormGroup>
           <FormGroup label="Keyfiyyət sinfi"><select className={INPUT_BASE} value={variant.grade ?? 'A'} onChange={e => updateVariant(index, 'grade', e.target.value)}>{['A', 'B', 'C', 'Unsorted'].map(grade => <option key={grade} value={grade}>{grade === 'Unsorted' ? 'Çeşidlənməmiş' : grade}</option>)}</select></FormGroup>
           <FormGroup label="Partiya nömrəsi"><input className={INPUT_BASE} value={variant.batchNumber ?? ''} onChange={e => updateVariant(index, 'batchNumber', e.target.value)} /></FormGroup>

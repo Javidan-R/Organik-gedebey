@@ -7,7 +7,7 @@ import { revalidateTag } from 'next/cache';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { categories } from '@/lib/db/schema';
-import { eq, desc, like, or, and, isNull } from 'drizzle-orm';
+import { eq, ne, asc, like, or, and, isNull, count } from 'drizzle-orm';
 import { generateCategorySlug } from '@/lib/category-helpers';
 import { logger } from '@/lib/logger';
 
@@ -19,7 +19,7 @@ import { createCategorySchema, updateCategorySchema } from '@/lib/validations/ca
 // ─── GET: Kateqoriyaları listələ (caching ilə) ──────────────────────────────
 export async function GET(request: NextRequest) {
   try {
-    const { user } = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
+    await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
 
     const searchParams = request.nextUrl.searchParams;
     const search = searchParams.get('search');
@@ -75,14 +75,14 @@ export async function GET(request: NextRequest) {
             columns: { id: true, name: true, slug: true },
           },
         },
-        orderBy: [desc(categories.isFeatured), desc(categories.displayOrder), desc(categories.createdAt)],
+        orderBy: [asc(categories.displayOrder), asc(categories.createdAt)],
         limit,
         offset,
       }),
-      db.select({ count: categories.id }).from(categories).where(whereClause),
+      db.select({ value: count() }).from(categories).where(whereClause),
     ]);
 
-    const total = totalResult.length;
+    const total = Number(totalResult[0]?.value ?? 0);
 
     const formattedItems = items.map((cat) => ({
       ...cat,
@@ -216,10 +216,10 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: 'Kateqoriya tapılmadı' }, { status: 404 });
     }
 
-    // Slug unikallığını yoxla (dəyişirsə)
+    // Slug unikallığını yoxla (dəyişirsə) — eyni id-nin köhnə slug-ı sayılmır
     if (validated.slug && validated.slug !== existing.slug) {
       const duplicate = await db.query.categories.findFirst({
-        where: and(eq(categories.slug, validated.slug), eq(categories.id, id)),
+        where: and(eq(categories.slug, validated.slug), ne(categories.id, id)),
       });
       if (duplicate) {
         return NextResponse.json(
@@ -229,12 +229,41 @@ export async function PUT(request: NextRequest) {
       }
     }
 
-    // Parent özünə bağlanmağa qarşı yoxlama
-    if (validated.parentId && validated.parentId === id) {
-      return NextResponse.json(
-        { error: 'Kateqoriya özünə ana kateqoriya ola bilməz' },
-        { status: 400 }
-      );
+    // Parent özünə və ya öz dəvfindənə bağlanmağa qarşı yoxlama
+    if (validated.parentId) {
+      if (validated.parentId === id) {
+        return NextResponse.json(
+          { error: 'Kateqoriya özünə ana kateqoriya ola bilməz' },
+          { status: 400 }
+        );
+      }
+      // Dövrə (cycle) yoxlaması: yeni parent-in əcdadları arasında bu kateqoriya olmamalıdır
+      let cursor: string | null = validated.parentId;
+      for (let depth = 0; cursor && depth < 50; depth++) {
+        if (cursor === id) {
+          return NextResponse.json(
+            { error: 'Bu ana kateqoriya seçimi dövrə yaradır — qadağandır' },
+            { status: 400 }
+          );
+        }
+        const parent: { parentId: string | null } | null | undefined =
+          await db.query.categories.findFirst({
+            where: eq(categories.id, cursor),
+            columns: { parentId: true },
+          });
+        cursor = parent?.parentId ?? null;
+      }
+      // Parent-in mövcudluğu
+      const parentExists = await db.query.categories.findFirst({
+        where: eq(categories.id, validated.parentId),
+        columns: { id: true },
+      });
+      if (!parentExists) {
+        return NextResponse.json(
+          { error: 'Seçilmiş ana kateqoriya tapılmadı' },
+          { status: 400 }
+        );
+      }
     }
 
     const updatePayload: Record<string, unknown> = {

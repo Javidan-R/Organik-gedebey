@@ -21,6 +21,9 @@ import {
   UserX,
   Download,
   RefreshCw,
+  Users,
+  Copy,
+  ChevronRight,
 } from 'lucide-react';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { Input } from '@/components/atoms/input';
@@ -53,6 +56,31 @@ type Statistics = {
   blocked: number;
 };
 
+type DuplicateUser = {
+  id: string;
+  email: string;
+  firstName: string | null;
+  lastName: string | null;
+  phone: string | null;
+  role: string;
+  isActive: boolean;
+  isBlocked: boolean;
+  createdAt: string;
+  orderCount: number;
+};
+
+type DuplicateGroup = { users: DuplicateUser[] };
+
+/** "+994 50 123 45 67" formatına salır; tanınmaz nömrəni olduğu kimi qaytarır */
+const formatPhone = (p: string | null) => {
+  if (!p) return null;
+  const d = p.replace(/\D/g, '');
+  if (d.length === 9) return `+994 ${d.slice(0, 2)} ${d.slice(2, 5)} ${d.slice(5)}`;
+  if (d.length === 12 && d.startsWith('994'))
+    return `+994 ${d.slice(3, 5)} ${d.slice(5, 8)} ${d.slice(8)}`;
+  return p;
+};
+
 export default function UsersPage() {
   const router = useRouter();
   const { user: adminUser } = useAdminAuth();
@@ -62,9 +90,13 @@ export default function UsersPage() {
   const search = useDebounce(searchQuery.trim(), 250);
   const [roleFilter, setRoleFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [sortBy, setSortBy] = useState('createdAt');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+  const [tab, setTab] = useState<'list' | 'duplicates'>('list');
   const [requestedPage, setPage] = useState(1);
   const [userToDelete, setUserToDelete] = useState<User | null>(null);
-  const filters = new URLSearchParams({ search, role: roleFilter, status: statusFilter });
+  const [dupBusy, setDupBusy] = useState<string | null>(null);
+  const filters = new URLSearchParams({ search, role: roleFilter, status: statusFilter, sortBy, sortOrder });
   const params = new URLSearchParams(filters);
   params.set('page', String(requestedPage));
   params.set('limit', '50');
@@ -83,6 +115,43 @@ export default function UsersPage() {
   const statistics = list.data?.statistics;
   const page = list.data?.pagination.page ?? requestedPage;
   const totalPages = list.data?.pagination.totalPages ?? 1;
+
+  const duplicates = useQuery({
+    queryKey: ['admin', 'users', 'duplicates'],
+    queryFn: ({ signal }) =>
+      adminFetch<{
+        groups: DuplicateGroup[];
+        totalGroups: number;
+        totalUsers: number;
+      }>('/api/admin/users?view=duplicates', { signal, cache: 'no-store' }),
+    enabled: tab === 'duplicates',
+    retry: false,
+  });
+  const dupGroups = duplicates.data?.groups ?? [];
+
+  /** Qrupda "əsas" hesab: ən çox sifariş → ən köhnə qeydiyyat */
+  const suggestPrimary = (g: DuplicateGroup) =>
+    [...g.users].sort(
+      (a, b) =>
+        b.orderCount - a.orderCount ||
+        new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+    )[0];
+
+  const blockOthers = async (g: DuplicateGroup) => {
+    const primary = suggestPrimary(g);
+    const ids = g.users.filter((u) => u.id !== primary.id).map((u) => u.id);
+    if (ids.length === 0) return;
+    setDupBusy(primary.id);
+    try {
+      await adminFetch('/api/admin/users/bulk', {
+        method: 'POST',
+        body: { action: 'block', userIds: ids, reason: 'Dublikat hesab' },
+      });
+      await client.invalidateQueries({ queryKey: ['admin', 'users'] });
+    } finally {
+      setDupBusy(null);
+    }
+  };
   const mutation = useMutation({
     mutationFn: (action: { user: User; type: 'delete' | 'block' }) => action.type === 'delete'
       ? adminFetch(`/api/admin/users?${new URLSearchParams({ id: action.user.id })}`, { method: 'DELETE' })
@@ -173,6 +242,52 @@ export default function UsersPage() {
         </div>
       )}
 
+      {/* Tab-lar: siyahı / dublikatlar */}
+      <div className="flex gap-2 border-b border-ui-line">
+        <button
+          type="button"
+          onClick={() => setTab('list')}
+          className={`px-4 py-2.5 text-sm font-bold border-b-2 -mb-px transition-colors ${
+            tab === 'list'
+              ? 'border-emerald-700 text-emerald-800'
+              : 'border-transparent text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          <Users className="w-4 h-4 inline-block mr-1.5 -mt-0.5" />
+          İstifadəçilər
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('duplicates')}
+          className={`px-4 py-2.5 text-sm font-bold border-b-2 -mb-px transition-colors ${
+            tab === 'duplicates'
+              ? 'border-emerald-700 text-emerald-800'
+              : 'border-transparent text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          <Copy className="w-4 h-4 inline-block mr-1.5 -mt-0.5" />
+          Dublikatlar
+          {duplicates.data && duplicates.data.totalGroups > 0 && (
+            <span className="ml-2 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs">
+              {duplicates.data.totalGroups}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {tab === 'duplicates' ? (
+        <DuplicatesPanel
+          loading={duplicates.isPending}
+          error={duplicates.error}
+          groups={dupGroups}
+          totalUsers={duplicates.data?.totalUsers ?? 0}
+          busyId={dupBusy}
+          onBlockOthers={(g) => void blockOthers(g)}
+          onRetry={() => void duplicates.refetch()}
+          onOpenUser={(id) => router.push(`/admin/users/${id}`)}
+        />
+      ) : (
+      <>
       <section className="grid gap-3 md:grid-cols-3" aria-label="İşçi rolları">
         {[
           { role: 'SUPERADMIN', description: 'Admin hesablarını və aşağı rolları idarə edir.' },
@@ -229,7 +344,7 @@ export default function UsersPage() {
         <div className="flex flex-col lg:flex-row gap-4">
           <div className="flex-1">
             <Input
-              placeholder="İstifadəçi axtar..."
+              placeholder="Ad, email və ya telefon axtar..."
               value={searchQuery}
               onChange={value => { setSearchQuery(value); setPage(1); }}
               aria-label="İstifadəçi axtar"
@@ -237,7 +352,25 @@ export default function UsersPage() {
               iconPosition="left"
             />
           </div>
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
+            <select
+              value={`${sortBy}:${sortOrder}`}
+              onChange={e => {
+                const [s, o] = e.target.value.split(':');
+                setSortBy(s);
+                setSortOrder(o as 'asc' | 'desc');
+                setPage(1);
+              }}
+              aria-label="Sıralama"
+              className="px-4 py-2.5 rounded-ui-sm border border-slate-300 bg-ui-surface text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            >
+              <option value="createdAt:desc">Ən yeni qeydiyyat</option>
+              <option value="createdAt:asc">Ən köhnə qeydiyyat</option>
+              <option value="firstName:asc">Ad (A→Z)</option>
+              <option value="lastName:asc">Soyad (A→Z)</option>
+              <option value="email:asc">Email (A→Z)</option>
+              <option value="role:asc">Rol</option>
+            </select>
             <select
               value={roleFilter}
               onChange={e => { setRoleFilter(e.target.value); setPage(1); }}
@@ -311,7 +444,7 @@ export default function UsersPage() {
                         </p>
                         <p className="text-sm text-slate-600">{user.email}</p>
                         {user.phone && (
-                          <p className="text-xs text-slate-500">{user.phone}</p>
+                          <p className="text-xs text-slate-500">{formatPhone(user.phone)}</p>
                         )}
                       </div>
                     </div>
@@ -418,6 +551,8 @@ export default function UsersPage() {
           </div>
         )}
       </div>
+      </>
+      )}
 
       <ConfirmDialog open={userToDelete !== null} mode="danger" title="Hesabı deaktiv et"
         description={userToDelete ? `${userToDelete.email} hesabı deaktiv və bloklanmış vəziyyətə keçiriləcək.` : ''}
@@ -425,6 +560,144 @@ export default function UsersPage() {
         onClose={() => { mutation.reset(); setUserToDelete(null); }}
         onConfirm={() => { if (userToDelete) mutation.mutate({ user: userToDelete, type: 'delete' }); }} />
 
+    </div>
+  );
+}
+
+/** Dublikat hesab qrupları — eyni telefon və ya oxşar ad üzrə bir neçə qeydiyyat */
+function DuplicatesPanel({
+  loading,
+  error,
+  groups,
+  totalUsers,
+  busyId,
+  onBlockOthers,
+  onRetry,
+  onOpenUser,
+}: {
+  loading: boolean;
+  error: unknown;
+  groups: DuplicateGroup[];
+  totalUsers: number;
+  busyId: string | null;
+  onBlockOthers: (g: DuplicateGroup) => void;
+  onRetry: () => void;
+  onOpenUser: (id: string) => void;
+}) {
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-48" role="status" aria-label="Dublikatlar yoxlanılır">
+        <RefreshCw className="w-7 h-7 text-emerald-600 animate-spin" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800 flex items-center justify-between gap-3">
+        <span>{error instanceof Error ? error.message : 'Dublikatlar yüklənmədi'}</span>
+        <Button size="sm" variant="secondary" onClick={onRetry}>Təkrar yoxla</Button>
+      </div>
+    );
+  }
+
+  if (groups.length === 0) {
+    return (
+      <div className="bg-ui-surface rounded-ui border border-ui-line p-12 text-center">
+        <UserCheck className="w-12 h-12 text-emerald-300 mx-auto mb-4" />
+        <p className="font-semibold text-slate-800">Dublikat tapılmadı</p>
+        <p className="text-sm text-slate-500 mt-1">
+          Eyni telefon nömrəsi və ya oxşar adla bir neçə hesab yoxdur.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <p className="text-sm text-slate-600">
+          <strong className="text-slate-900">{groups.length}</strong> mümkün dublikat qrup ·{' '}
+          <strong className="text-slate-900">{totalUsers}</strong> hesab
+        </p>
+        <p className="text-xs text-slate-400">
+          Qruplaşdırma: eyni telefon (son 9 rəqəm) və ya oxşar ad. Ehtiyatlı ol — fərqli
+          insanlar da qruplaşa bilər.
+        </p>
+      </div>
+
+      {groups.map((g, gi) => {
+        const sorted = [...g.users].sort(
+          (a, b) => b.orderCount - a.orderCount ||
+            new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+        );
+        const primary = sorted[0];
+        const rest = sorted.slice(1);
+        const busy = busyId === primary.id;
+        return (
+          <section
+            key={gi}
+            className="bg-ui-surface rounded-ui border border-ui-line shadow-ui overflow-hidden"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 border-b border-ui-line bg-amber-50/60">
+              <p className="text-sm font-bold text-amber-900">
+                Qrup {gi + 1} · {g.users.length} hesab
+              </p>
+              {rest.length > 0 && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => onBlockOthers(g)}
+                >
+                  <UserX className="w-4 h-4" />
+                  {busy
+                    ? 'Bloklanır…'
+                    : `Əsas hesabı saxla, ${rest.length} dublikatı blokla`}
+                </Button>
+              )}
+            </div>
+            <ul className="divide-y divide-slate-100">
+              {sorted.map((u, i) => (
+                <li key={u.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
+                  <div className="w-9 h-9 rounded-full bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center text-white text-xs font-bold shrink-0">
+                    {[u.firstName, u.lastName].map((n) => n?.[0] ?? '').join('') || u.email[0]}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-slate-900 truncate">
+                      {u.firstName} {u.lastName}
+                      {i === 0 && (
+                        <span className="ml-2 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase">
+                          Tövsiyə olunan əsas
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-xs text-slate-500 truncate">
+                      {u.email}
+                      {u.phone ? ` · ${formatPhone(u.phone)}` : ''}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className="text-xs text-slate-600">{u.orderCount} sifariş</p>
+                    <p className="text-[10px] text-slate-400">
+                      {new Date(u.createdAt).toLocaleDateString('az-AZ')}
+                      {u.isBlocked && ' · bloklanıb'}
+                      {!u.isActive && !u.isBlocked && ' · qeyri-aktiv'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onOpenUser(u.id)}
+                    className="shrink-0 inline-flex items-center gap-1 text-xs font-bold text-emerald-700 hover:text-emerald-900 px-2 py-1 rounded-lg hover:bg-emerald-50"
+                  >
+                    Bax <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
     </div>
   );
 }

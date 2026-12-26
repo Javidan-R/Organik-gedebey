@@ -12,10 +12,8 @@ export { default as TagInput } from '../shared/TagInput';
 export { default as LoadingButton } from './LoadingButton';
 
 // Media & Display
-export { LazyImage } from './LazyImage';
 export { SkeletonLoader } from './SkeletonLoader';
 
 // Navigation & UI
 export { NotificationDrawer } from './NotificationDrawer';
 export { ScrollProgressBar } from './ScrollProgressBar';
-export { PerformanceMonitor } from './PerformanceMonitor';

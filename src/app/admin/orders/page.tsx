@@ -3,7 +3,6 @@
 
 'use client';
 
-import { csvCell, downloadBlob } from '@/lib/utils/download';
 import { confirmOrderAction } from '@/lib/commerce/admin-order-action';
 import { adminFetch, adminRequest, HttpError } from '@/lib/fetch-admin';
 import { useQueryClient } from '@tanstack/react-query';
@@ -162,16 +161,6 @@ function AdminOrders() {
     };
   }, [fetchOrders]);
 
-
-  function exportVisibleOrders() {
-    const heading = ['Sifariş', 'Müştəri', 'Telefon', 'Təhvil üsulu', 'Status', 'Ödəniş', 'Məbləğ (AZN)', 'Tarix'];
-    const rows = orders.map(order => [
-      order.orderNumber, order.customerName, order.customerPhone,
-      fulfillmentSummary(order).label, orderStatusLabel(order.status, isPickupOrder(order)),
-      paymentLabels[order.paymentStatus] ?? order.paymentStatus, order.total, orderDate(order.createdAt, true),
-    ]);
-    downloadBlob(new Blob(['\uFEFF', [heading, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }), 'yaylaq-sifarisler.csv');
-  }
 
   const handleRefresh = () => {
     setIsRefreshing(true);

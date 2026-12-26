@@ -20,7 +20,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { user } = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
+    await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
     const { id } = await params;
 
     const category = await db.query.categories.findFirst({

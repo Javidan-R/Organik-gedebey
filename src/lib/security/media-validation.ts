@@ -5,7 +5,8 @@ export function matchesMediaSignature(type: string, bytes: Uint8Array): boolean 
   if (type === 'image/png') return [137, 80, 78, 71, 13, 10, 26, 10].every((value, i) => bytes[i] === value);
   if (type === 'image/webp') return ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP';
   if (type === 'image/gif') return ['GIF87a', 'GIF89a'].includes(ascii(0, 6));
-  if (type === 'video/mp4') return ascii(4, 4) === 'ftyp';
+  if (type === 'image/avif') return ascii(4, 4) === 'ftyp' && ['avif', 'avis'].includes(ascii(8, 4));
+  if (type === 'video/mp4' || type === 'video/quicktime') return ascii(4, 4) === 'ftyp';
   if (type === 'video/webm') return [0x1a, 0x45, 0xdf, 0xa3].every((value, i) => bytes[i] === value);
   return false;
 }

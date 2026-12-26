@@ -1,7 +1,10 @@
 // src/components/admin/products/ProductEditModal.tsx
 'use client';
 
-import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
+import dynamic from 'next/dynamic';
+import toast from 'react-hot-toast';
+import { ProductContentAssistant } from '@/components/admin/products/ProductContentAssistant';
 import {
   X,
   Save,
@@ -25,6 +28,8 @@ import {
 
 import { useQueryClient } from '@tanstack/react-query';
 import { useProduct } from '@/hooks/useProducts';
+import { useAdminAuth } from '@/hooks/useAdminAuth';
+import { productDraftKey, readProductDraft, writeProductDraft, removeProductDraft } from '@/lib/commerce/product-editor-draft';
 import { invalidateCommerce } from '@/lib/commerce/query-invalidation';
 import { useApp } from '@/lib/store';
 import type { Variant, ID } from '@/lib/types';
@@ -39,11 +44,11 @@ import {
 import BasicTab from '@/components/admin/molecules/BasicTab';
 import SettingsTab from '@/components/admin/molecules/SettingsTab';
 import SummaryCard from '@/components/admin/molecules/SummaryCard';
-import BenefitsTab from '@/components/admin/organisms/BenefitsTab';
+const BenefitsTab = dynamic(() => import('@/components/admin/organisms/BenefitsTab'), { loading: () => <p role="status" className="p-4 text-sm text-ui-muted">Bölmə yüklənir…</p> });
 import DiscountTab from '@/components/admin/organisms/DiscountTab';
-import MediaTab from '@/components/admin/organisms/MediaTab';
-import ReviewsTab from '@/components/admin/organisms/ReviewsTab';
-import StockTab from '@/components/admin/organisms/StockTab';
+const MediaTab = dynamic(() => import('@/components/admin/organisms/MediaTab'), { loading: () => <p role="status" className="p-4 text-sm text-ui-muted">Bölmə yüklənir…</p> });
+const ReviewsTab = dynamic(() => import('@/components/admin/organisms/ReviewsTab'), { loading: () => <p role="status" className="p-4 text-sm text-ui-muted">Bölmə yüklənir…</p> });
+const StockTab = dynamic(() => import('@/components/admin/organisms/StockTab'), { loading: () => <p role="status" className="p-4 text-sm text-ui-muted">Bölmə yüklənir…</p> });
 import LoadingButton from '@/components/shared/LoadingButton';
 import LabelsTab from '@/components/admin/molecules/LabelsTab';
 import { Button } from '@/components/atoms/button';
@@ -203,39 +208,54 @@ interface ProductEditModalProps {
   mode?: 'create' | 'edit';
 }
 
-export default function ProductEditModal({
+export default function ProductEditModal(props: ProductEditModalProps) {
+  const { user } = useAdminAuth();
+  if (!props.open || !user) return null;
+  const mode = props.mode ?? (props.initial ? 'edit' : 'create');
+  const identity = mode === 'edit' ? props.initial?.id ?? 'edit' : props.initial ? `duplicate:${props.initial.id}` : 'create';
+  const draftKey = productDraftKey(user.id, identity);
+  return <ProductEditorSession key={draftKey} {...props} mode={mode} draftKey={draftKey} />;
+}
+
+function ProductEditorSession({
   open,
   onClose,
   initial = null,
   mode = initial ? 'edit' : 'create',
-}: ProductEditModalProps) {
-  const {
-    categories,
-    addProduct,
-    updateProduct,
-    approveReview,
-    deleteReview,
-  } = useApp();
+  draftKey,
+}: ProductEditModalProps & { draftKey: string }) {
+  const categories = useApp(state => state.categories);
+  const addProduct = useApp(state => state.addProduct);
+  const updateProduct = useApp(state => state.updateProduct);
+  const approveReview = useApp(state => state.approveReview);
+  const deleteReview = useApp(state => state.deleteReview);
 
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<TabKey>('basic');
+  const [restoredDraft] = useState(() => readProductDraft(draftKey));
+  const [tab, setTab] = useState<TabKey>(restoredDraft?.tab ?? 'basic');
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const [mediaBusy, setMediaBusy] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [product, setProduct] = useState<Product>(() =>
-    buildInitialProduct(initial)
+    restoredDraft ? { ...restoredDraft.product, reviews: initial?.reviews ?? [] } : buildInitialProduct(initial)
   );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [formSource, setFormSource] = useState({ initial, open });
-  if (formSource.initial !== initial || formSource.open !== open) {
-    setFormSource({ initial, open });
-    if (open) {
-      setProduct(buildInitialProduct(initial));
-      setTab('basic');
-      setSubmitted(false);
-      setErrorMsg(null);
+  const [baseline] = useState(() => JSON.stringify(restoredDraft?.product ?? product));
+  const dirty = restoredDraft !== null || JSON.stringify(product) !== baseline;
+  const finalized = useRef(false);
+  const warnedStorage = useRef(false);
+  useEffect(() => {
+    if (!dirty || finalized.current) return;
+    if (!writeProductDraft(draftKey, product, tab) && !warnedStorage.current) {
+      warnedStorage.current = true;
+      toast.error('Qaralama yaddaşı əlçatan deyil. Səhifəni bağlamadan əvvəl məhsulu saxlayın.');
     }
-  }
+    const flush = () => { if (!finalized.current) writeProductDraft(draftKey, product, tab); };
+    window.addEventListener('pagehide', flush);
+    return () => window.removeEventListener('pagehide', flush);
+  }, [dirty, draftKey, product, tab]);
 
   const isNew = mode === 'create';
   const productDetails = useProduct(open && !isNew ? product.id : '');
@@ -288,7 +308,9 @@ export default function ProductEditModal({
   const baseValid = nameValid && categoryValid;
 
   const handleClose = () => {
-    if (saving) return;
+    if (saving || mediaBusy) return;
+    if (dirty && !window.confirm('Dəyişikliklər qaralama kimi saxlanacaq. Redaktoru bağlamaq istəyirsiniz?')) return;
+    if (dirty) writeProductDraft(draftKey, product, tab);
     onClose();
   };
 
@@ -375,7 +397,7 @@ export default function ProductEditModal({
 
   // ─── PREMIUM HANDLESAVE ──────────────────────────────────────────────
   const handleSave = async () => {
-    if (saving) return;
+    if (savingRef.current || saving || mediaBusy) return;
     setSubmitted(true);
     setErrorMsg(null);
 
@@ -400,6 +422,7 @@ export default function ProductEditModal({
     const variantError = productUpdateError(product as unknown as Record<string, unknown>);
     if (variantError) { setErrorMsg(variantError); setTab('stock'); return; }
 
+    savingRef.current = true;
     setSaving(true);
 
     try {
@@ -488,7 +511,7 @@ export default function ProductEditModal({
         categoryId: product.categoryId,
         basePrice: primary.price,
         costPrice: primary.costPrice,
-        minStock: Number(product.minStock) || primary.minStock || 5,
+        minStock: Number(product.minStock ?? primary.minStock ?? 5),
         unit: product.unit || primary.unit || 'ədəd',
         grade: product.grade || primary.grade || 'A',
         originRegion: (product.originRegion || '').trim(),
@@ -504,6 +527,12 @@ export default function ProductEditModal({
         tags: tagList,
         variants: cleanVariants,
         images: cleanImages,
+        video: product.video || null,
+        benefits: (product.benefits ?? []).map(v => v.trim()).filter(Boolean),
+        usageTips: (product.usageTips ?? []).map(v => v.trim()).filter(Boolean),
+        certificates: (product.certificates ?? []).map(v => v.trim()).filter(Boolean),
+        allergens: (product.allergens ?? []).map(v => v.trim()).filter(Boolean),
+        storageNotes: (product.storageNotes ?? []).map(v => v.trim()).filter(Boolean),
       };
 
       const url = isNew ? '/api/admin/products' : `/api/admin/products/${product.id}`;
@@ -537,8 +566,10 @@ export default function ProductEditModal({
         });
       }
 
+      finalized.current = true;
+      removeProductDraft(draftKey);
       await invalidateCommerce(queryClient);
-      handleClose();
+      onClose();
     } catch (error) {
       // Server validasiya detalları (məs. {path, message}[]) varsa sahə adı ilə göstər
       let msg = error instanceof Error ? error.message : 'Məhsul saxlanmadı. Yenidən cəhd edin.';
@@ -556,6 +587,7 @@ export default function ProductEditModal({
       }
       setErrorMsg(msg);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -577,8 +609,9 @@ export default function ProductEditModal({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-stretch justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-200 sm:items-center sm:p-4">
-      <div className="admin-modal-sheet flex h-[100dvh] w-full max-w-none flex-col overflow-hidden bg-ui-surface shadow-2xl pt-[env(safe-area-inset-top)] sm:h-[95dvh] sm:max-w-6xl sm:rounded-ui-lg sm:border sm:border-ui-line sm:pt-0">
+    <div className="fixed inset-0 z-[100] flex items-stretch justify-center bg-black/60 motion-safe:animate-in motion-safe:fade-in sm:items-center sm:p-4">
+      <div role="dialog" aria-modal="true" aria-label="Məhsul redaktəsi"
+      className="admin-modal-sheet overscroll-contain flex h-[100dvh] w-full max-w-none flex-col overflow-hidden bg-ui-surface shadow-2xl pt-[env(safe-area-inset-top)] sm:h-[95dvh] sm:max-w-6xl sm:rounded-ui-lg sm:border sm:border-ui-line sm:pt-0">
         {/* Header */}
         <div className="flex items-center justify-between gap-3 border-b px-4 py-3 sm:px-6 sm:py-4 bg-ui-surface">
           <div className="min-w-0">
@@ -609,7 +642,8 @@ export default function ProductEditModal({
             <button
               type="button"
               onClick={handleClose}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-ui-line bg-ui-surface text-gray-500 shadow-ui hover:bg-gray-100 transition-colors"
+              aria-label="Redaktoru bağla"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-ui-line bg-ui-surface text-gray-500 shadow-ui hover:bg-gray-100 transition-colors"
             >
               <X className="h-5 w-5" />
             </button>
@@ -617,7 +651,7 @@ export default function ProductEditModal({
         </div>
 
         {/* Xülasə Kartları */}
-        <div className="grid grid-cols-2 gap-2 border-b bg-gray-50/80 px-4 py-3 text-[11px] sm:px-6 sm:text-xs md:grid-cols-4">
+        <div className="grid shrink-0 grid-cols-2 gap-2 border-b bg-ui-tint px-3 py-2 text-[11px] sm:px-6 sm:text-xs md:grid-cols-4">
           <SummaryCard
             label="Ümumi stok"
             value={totalStock}
@@ -648,8 +682,10 @@ export default function ProductEditModal({
             <button
               key={t.key}
               type="button"
+              disabled={mediaBusy || saving}
+              aria-pressed={tab === t.key}
               onClick={() => setTab(t.key)}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-medium transition ${
+              className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-ui-sm px-3.5 py-1.5 font-medium transition ${
                 tab === t.key
                   ? 'bg-emerald-600 text-white shadow-md shadow-emerald-500/20'
                   : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
@@ -667,7 +703,19 @@ export default function ProductEditModal({
         </div>
 
         {/* Əsas Kontent */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-6">
+          {(restoredDraft || dirty) && (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-ui-sm border border-ui-line bg-ui-tint p-3 text-xs text-ui-ink">
+              <span>{restoredDraft ? 'Əvvəlki qaralama bərpa edildi.' : 'Dəyişikliklər bu brauzer sessiyasında qaralama kimi qorunur.'}</span>
+              <button type="button" disabled={saving || mediaBusy} className="min-h-11 text-ui-brand underline"
+                onClick={() => {
+                  if (!window.confirm('Qaralamanı silib başlanğıc məlumatlarına qayıtmaq istəyirsiniz?')) return;
+                  removeProductDraft(draftKey);
+                  finalized.current = true;
+                  onClose();
+                }}>Qaralamanı sil</button>
+            </div>
+          )}
           {errorMsg && (
             <div className="mb-5 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 flex items-start gap-2 shadow-sm animate-in slide-in-from-top-2">
               <AlertTriangle className="h-5 w-5 text-red-500 flex-shrink-0 mt-0.5" />
@@ -678,6 +726,7 @@ export default function ProductEditModal({
             </div>
           )}
 
+          <fieldset disabled={saving} className="min-w-0 space-y-3">
           {tab === 'basic' && (
             <BasicTab
               product={product}
@@ -698,12 +747,12 @@ export default function ProductEditModal({
               canRemoveVariants={canRemoveVariants}
               setDefaultVariant={setDefaultVariant}
               duplicateVariant={duplicateVariant}
-              disabled={saving}
+              disabled={saving || mediaBusy}
             />
           )}
 
           {tab === 'media' && (
-            <MediaTab product={product} setProduct={setProduct} />
+            <MediaTab product={product} setProduct={setProduct} onBusyChange={setMediaBusy} />
           )}
 
           {tab === 'labels' && (
@@ -726,6 +775,7 @@ export default function ProductEditModal({
 
           {tab === 'tips' && (
             <div className="space-y-6">
+              <ProductContentAssistant product={product} setProduct={setProduct} />
               {/* İstifadə Məsləhətləri */}
               <div className="rounded-2xl border border-ui-line p-5 bg-gray-50/50">
                 <div className="flex items-center justify-between mb-4">
@@ -841,10 +891,11 @@ export default function ProductEditModal({
           {tab === 'settings' && (
             <SettingsTab product={product} setProduct={setProduct} />
           )}
+          </fieldset>
         </div>
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t bg-gray-50 px-4 py-3 sm:px-6 sm:py-4">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-ui-line bg-ui-surface px-3 pt-2 pb-[max(.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4">
           <div className="flex flex-col gap-1 text-xs">
             {!baseValid && submitted && (
               <div className="flex items-center gap-1.5 text-red-600 font-medium">
@@ -860,12 +911,12 @@ export default function ProductEditModal({
             )}
           </div>
 
-          <div className="ml-auto flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row sm:items-center sm:gap-3">
+          <div className="ml-auto grid w-full grid-cols-[auto_minmax(0,1fr)] gap-2 sm:flex sm:w-auto sm:items-center sm:gap-3">
             <LoadingButton
               variant="secondary"
               onClick={handleClose}
               isLoading={false}
-              disabled={saving}
+              disabled={saving || mediaBusy}
               className="w-full sm:w-auto"
             >
               Ləğv et
@@ -874,6 +925,7 @@ export default function ProductEditModal({
               variant="primary"
               onClick={handleSave}
               isLoading={saving}
+              disabled={mediaBusy}
               className="w-full sm:w-auto"
             >
               <Save className="h-4 w-4 mr-1.5" />

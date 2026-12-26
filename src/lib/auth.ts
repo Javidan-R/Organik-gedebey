@@ -11,6 +11,7 @@ import {
 } from '@/lib/auth/jwt';
 import { AuthError } from '@/lib/auth/server';
 import { isTrustedMutationOrigin } from '@/lib/auth/request-origin';
+import { withDbRetry } from '@/lib/db/retry';
 
 export type SessionUser = {
   id: string;
@@ -38,6 +39,7 @@ const USER_CACHE_MAX_ENTRIES = 5000;
 
 type CachedUser = { user: SessionUser; expiresAt: number };
 const userCache = new Map<string, CachedUser>();
+const pendingUserReads = new Map<string, Promise<SessionUser | null>>();
 
 function getCachedUser(key: string): SessionUser | null {
   const hit = userCache.get(key);
@@ -57,6 +59,8 @@ function setCachedUser(key: string, user: SessionUser): void {
 export function invalidateUserCache(userId: string): void {
   userCache.delete(`admin:${userId}`);
   userCache.delete(`customer:${userId}`);
+  pendingUserReads.delete(`admin:${userId}`);
+  pendingUserReads.delete(`customer:${userId}`);
 }
 
 class AuthUnavailableError extends Error {
@@ -84,7 +88,7 @@ async function getUserRowById(userId: string): Promise<UserRow | null> {
     const { users } = await import('@/lib/db/schema');
     const { eq } = await import('drizzle-orm');
 
-    const result = await db
+    const result = await withDbRetry(() => db
       .select({
         id: users.id,
         email: users.email,
@@ -98,11 +102,12 @@ async function getUserRowById(userId: string): Promise<UserRow | null> {
       })
       .from(users)
       .where(eq(users.id, userId))
-      .limit(1);
+      .limit(1), { retries: 1, baseDelayMs: 200, maxDelayMs: 500 });
 
     return (result[0] as UserRow | undefined) || null;
   } catch (error) {
-    logger.error('[auth] Failed to get user row:', { error });
+    const cause = error instanceof Error ? error.cause : undefined;
+    logger.error('[auth] Failed to get user row:', { code: cause && typeof cause === 'object' && 'code' in cause ? cause.code : undefined, message: cause instanceof Error ? cause.message : error instanceof Error ? error.name : 'Unknown error' });
     throw new AuthUnavailableError();
   }
 }
@@ -118,34 +123,35 @@ async function resolveUserFromDb(
   const cached = getCachedUser(cacheKey);
   if (cached && !fresh) return cached;
 
-  let row: UserRow | null = null;
-  try {
-    row = await getUserRowById(userId);
-  } catch (error) {
-    logger.error('[auth] DB resolve failed — failing closed:', { error });
-    throw new AuthUnavailableError();
+  if (!fresh) {
+    const pending = pendingUserReads.get(cacheKey);
+    if (pending) return pending;
   }
-
-  if (!row) return null;
-  if (row.isBlocked === true) return null;
-  if (row.isActive === false) return null;
-
-  if (type === 'admin' && !ADMIN_ROLES.includes(row.role as AdminRole)) return null;
-  if (type === 'customer' && !CUSTOMER_ROLES.includes(row.role)) return null;
-
-  const name = [row.firstName, row.lastName].filter(Boolean).join(' ').trim() || row.email;
-
-  const user: SessionUser = {
-    id: row.id,
-    email: row.email,
-    role: row.role,
-    name,
-    type,
-    tokenVersion: row.tokenVersion,
+  const read = async (): Promise<SessionUser | null> => {
+    const row = await getUserRowById(userId);
+    if (!row || row.isBlocked === true || row.isActive === false) return null;
+    if (type === 'admin' && !ADMIN_ROLES.includes(row.role as AdminRole)) return null;
+    if (type === 'customer' && !CUSTOMER_ROLES.includes(row.role)) return null;
+    return {
+      id: row.id, email: row.email, role: row.role,
+      name: [row.firstName, row.lastName].filter(Boolean).join(' ').trim() || row.email,
+      type, tokenVersion: row.tokenVersion,
+    };
   };
-
-  setCachedUser(cacheKey, user);
-  return user;
+  if (fresh) {
+    // Mutation authorization always reads the current database state.
+    invalidateUserCache(userId);
+    return read();
+  }
+  const pending = read();
+  pendingUserReads.set(cacheKey, pending);
+  try {
+    const user = await pending;
+    if (pendingUserReads.get(cacheKey) === pending && user) setCachedUser(cacheKey, user);
+    return user;
+  } finally {
+    if (pendingUserReads.get(cacheKey) === pending) pendingUserReads.delete(cacheKey);
+  }
 }
 
 async function validateTokenUser(

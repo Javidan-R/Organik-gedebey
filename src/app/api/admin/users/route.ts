@@ -52,6 +52,91 @@ export async function GET(request: NextRequest) {
     }
     
     const { searchParams } = new URL(request.url)
+
+    // Dublikat qrupları: eyni telefon (son 9 rəqəm) və ya eyni
+    // normallaşdırılmış ad altında bir neçə hesab ola bilər.
+    // Hər iki açarı birləşdirib (union-find) qruplaşdırırıq.
+    if (searchParams.get('view') === 'duplicates') {
+      const allUsers = await db.query.users.findMany({
+        columns: {
+          id: true, email: true, firstName: true, lastName: true,
+          phone: true, role: true, isActive: true, isBlocked: true,
+          createdAt: true,
+        },
+        extras: {
+          orderCount: sql<number>`(select count(*)::int from orders o where o.user_id = "users"."id")`.as('order_count'),
+        },
+        orderBy: [asc(users.createdAt)],
+      })
+
+      const normName = (s: string | null) =>
+        (s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zəöüğşı]/g, ' ').replace(/\s+/g, ' ').trim()
+      const normPhone = (s: string | null) => {
+        const d = (s ?? '').replace(/\D/g, '')
+        return d.length >= 9 ? d.slice(-9) : null
+      }
+
+      // union-find
+      const parent = new Map<string, string>()
+      const find = (x: string): string => {
+        let r = x
+        while (parent.get(r) !== r) r = parent.get(r)!
+        let c = x
+        while (parent.get(c) !== c) { const n = parent.get(c)!; parent.set(c, r); c = n }
+        return r
+      }
+      const union = (a: string, b: string) => {
+        const ra = find(a), rb = find(b)
+        if (ra !== rb) parent.set(ra, rb)
+      }
+      for (const u of allUsers) parent.set(u.id, u.id)
+
+      const byKey = new Map<string, string[]>()
+      const addKey = (key: string | null, id: string) => {
+        if (!key) return
+        const list = byKey.get(key) ?? []
+        list.push(id)
+        byKey.set(key, list)
+      }
+      for (const u of allUsers) {
+        addKey(u.phone ? `ph:${normPhone(u.phone)}` : null, u.id)
+        const full = normName(`${u.firstName ?? ''} ${u.lastName ?? ''}`)
+        addKey(full.length >= 5 ? `nm:${full}` : null, u.id)
+        const first = normName(u.firstName ?? '')
+        const lastInitial = normName(u.lastName ?? '').slice(0, 1)
+        addKey(first && lastInitial ? `fi:${first}.${lastInitial}` : null, u.id)
+      }
+      for (const ids of byKey.values()) {
+        for (let i = 1; i < ids.length; i++) union(ids[0], ids[i])
+      }
+
+      const groups = new Map<string, typeof allUsers>()
+      for (const u of allUsers) {
+        const root = find(u.id)
+        const g = groups.get(root) ?? []
+        g.push(u)
+        groups.set(root, g)
+      }
+
+      const result = [...groups.values()]
+        .filter((g) => g.length > 1)
+        .map((g) => ({
+          users: g.map((u) => ({
+            id: u.id, email: u.email, firstName: u.firstName,
+            lastName: u.lastName, phone: u.phone, role: u.role,
+            isActive: u.isActive, isBlocked: u.isBlocked,
+            createdAt: u.createdAt, orderCount: u.orderCount,
+          })),
+        }))
+        .sort((a, b) => b.users.length - a.users.length)
+
+      return NextResponse.json({
+        groups: result,
+        totalGroups: result.length,
+        totalUsers: result.reduce((n, g) => n + g.users.length, 0),
+      })
+    }
+
     const filter = parseAdminUserFilters(searchParams)
     if (!filter) return NextResponse.json({ error: 'İstifadəçi filtri düzgün deyil' }, { status: 400 })
     const sortBy = searchParams.get('sortBy') || 'createdAt'

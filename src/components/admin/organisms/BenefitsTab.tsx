@@ -5,6 +5,7 @@
 import { Product } from "@/types/products";
 import { Info } from "lucide-react";
 import EditableList from "./EditableList";
+import { ProductContentAssistant } from "../products/ProductContentAssistant";
 
 type BenefitsTabProps = {
   product: Product;
@@ -21,6 +22,7 @@ function BenefitsTab({ product, setProduct }: BenefitsTabProps) {
         </h3>
       </div>
 
+      <ProductContentAssistant product={product} setProduct={setProduct} />
       <div className="grid gap-4 md:grid-cols-2">
         <EditableList
           label="Faydalar"
@@ -31,7 +33,7 @@ function BenefitsTab({ product, setProduct }: BenefitsTabProps) {
               benefits: items,
             }))
           }
-          placeholder="Məs: İmmuniteti gücləndirir"
+          placeholder="Məs: Məhsulun təsdiqlənmiş xüsusiyyəti"
         />
         <EditableList
           label="İstifadə qaydaları"

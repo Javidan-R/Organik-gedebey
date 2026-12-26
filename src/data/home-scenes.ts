@@ -1,12 +1,13 @@
+import { yaylaqPhotography } from '@/data/yaylaq-photography';
 import { productRegions, regionById, regions, regionPhoto, type ProductRegion } from '@/lib/commerce/regions';
 import { resolveHomeSections } from '@/lib/storefront/home-layout';
 import type { HomeSettings } from "@/lib/public-settings";
 
 const editorialScenes = [
   { id: 'pasture', name: 'Gədəbəy yaylaqları', title: 'Təbiətin', accent: 'Ən Saf Dadı', text: 'Azərbaycan dağlarından birbaşa süfrənizə', image: '/images/home/yaylaq-shepherd.webp', href: '/products?region=gencebasar', action: 'Bölgəyə bax', position: '69% 48%' },
-  { id: 'breakfast', name: 'Bulaq başı', title: 'Səhər açılır,', accent: 'süfrə qurulur', text: 'Kənd pendiri, bal və çayla günə öz zövqünüzə uyğun başlayın.', image: '/images/home/yaylaq-buffalo.webp', href: '#table-planner', action: 'Süfrəni qur', position: '57% 52%' },
-  { id: 'honey', name: 'Arıçı həyəti', title: 'Bir qaşıq bal,', accent: 'bir yaylaq dadı', text: 'Çayınıza və səhər süfrənizə uyğun bal çeşidini seçin.', image: '/images/categories/bal.jpg', href: '/products?q=bal', action: 'Bala bax', position: 'center 52%' },
-  { id: 'gift', name: 'Yaylaq yolları', title: 'Bir səbət', accent: 'doğma dad', text: 'Sevdiyiniz üçün kənd nemətlərindən öz hədiyyə səbətinizi yığın.', image: '/images/home/yaylaq-horses.webp', href: '/baskets/build', action: 'Sovqatı hazırla', position: 'center 56%' },
+  { id: 'breakfast', name: 'Bulaq başı', title: 'Səhər açılır,', accent: 'süfrə qurulur', text: 'Kənd pendiri, bal və çayla günə öz zövqünüzə uyğun başlayın.', image: yaylaqPhotography.table, href: '#table-planner', action: 'Süfrəni qur', position: '57% 52%' },
+  { id: 'honey', name: 'Arıçı həyəti', title: 'Bir qaşıq bal,', accent: 'bir yaylaq dadı', text: 'Çayınıza və səhər süfrənizə uyğun bal çeşidini seçin.', image: '/images/home/collection/hero-beekeeper.webp', href: '/products?q=bal', action: 'Bala bax', position: 'center 52%' },
+  { id: 'gift', name: 'Yaylaq yolları', title: 'Bir səbət', accent: 'doğma dad', text: 'Sevdiyiniz üçün kənd nemətlərindən öz hədiyyə səbətinizi yığın.', image: '/images/home/collection/hero-wildflower-horses.webp', href: '/baskets/build', action: 'Sovqatı hazırla', position: 'center 56%' },
 ] as const;
 
 const regionLandscapes: Record<(typeof regions)[number]['id'], string> = {

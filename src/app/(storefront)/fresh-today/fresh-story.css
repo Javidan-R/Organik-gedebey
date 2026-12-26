@@ -33,8 +33,8 @@
 @keyframes fresh-story-progress { to { transform: scaleX(1); } }
 
 @media (prefers-reduced-motion: no-preference) {
-  .fresh-story-photo { animation: fresh-story-arrive 340ms ease-out both; }
-  .fresh-story-ring { transition: transform 360ms ease-out; }
+  .fresh-story-photo { animation: fresh-story-arrive 340ms var(--sf-easing, ease-out) both; }
+  .fresh-story-ring { transition: transform 360ms var(--sf-easing, ease-out); }
   .fresh-story-trigger:active .fresh-story-ring,
   .fresh-story-trigger:is(:focus-visible, :hover) .fresh-story-ring { transform: rotate(75deg) scale(1.05); }
 }

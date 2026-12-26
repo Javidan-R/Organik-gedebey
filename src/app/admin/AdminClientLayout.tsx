@@ -19,7 +19,7 @@ import Link from "next/link";
 import { useState, useEffect, useRef, useCallback, type RefObject } from "react";
 import { useAdminAuth } from "@/hooks/useAdminAuth";
 import { motion, AnimatePresence, useScroll, useSpring } from "framer-motion";
-import { useLocalStorage } from '@/hooks/useLocalStorage';
+import { useAdminAppearance } from '@/hooks/useAdminAppearance';
 import type { Notification } from '@/types/notification';
 import { NotificationProvider, useNotifications } from "@/contexts/NotificationContext";
 import { useNavigationCounts } from "@/hooks/useNavigationCounts";
@@ -860,7 +860,7 @@ function LoadingScreen() {
 // ============================================================
 function ProtectedAdminLayout({ children }: { children: React.ReactNode }) {
   const [openSidebarPath, setOpenSidebarPath] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useLocalStorage("admin_sidebar_collapsed", false);
+  const { collapsed, setCollapsed, theme } = useAdminAppearance();
   const [searchOpen, setSearchOpen] = useState(false);
   const mainRef = useRef<HTMLElement | null>(null);
   const { user, loading, error, status, refetch, logout } = useAdminAuth();
@@ -923,7 +923,7 @@ function ProtectedAdminLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <NotificationProvider key={user.id} userId={user.id}>
-      <div className="admin-root flex h-screen bg-ui-tint text-ui-ink overflow-hidden antialiased">
+      <div data-admin-theme={theme} className="admin-root flex h-screen bg-ui-tint text-ui-ink overflow-hidden antialiased">
         <Sidebar open={sidebarOpen} onClose={() => setOpenSidebarPath(null)} collapsed={collapsed} toggleCollapse={toggleCollapse} />
 
         <div className="flex flex-col flex-1 min-w-0 overflow-hidden">

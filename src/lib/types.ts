@@ -223,6 +223,20 @@ export type StorefrontConfig = {
   enableShadows?: boolean;
   enableRoundedCorners?: boolean;
   enableGradients?: boolean;
+  // === Genişləndirilmiş dizayn tokenləri (qabaqcıl) ===
+  // Səth/mətn rəngi override-ları — boşdursa brand palitradan törəyir
+  canvasColor?: string;
+  surfaceColor?: string;
+  inkColor?: string;
+  mutedColor?: string;
+  lineColor?: string;
+  // Tipografika
+  fontSizeScale?: number; // 0.8–1.25, 1 = standart
+  // Forma və dərinlik
+  radiusSize?: 'small' | 'medium' | 'large';
+  shadowStyle?: 'none' | 'soft' | 'medium' | 'dramatic';
+  // Hərəkət
+  animationEasing?: 'ease' | 'ease-out' | 'ease-in-out' | 'snappy';
   // === Runtime genişləndirmələr (Ayarlar mərkəzi → storefront) ===
   maintenanceMode?: boolean;
   maintenanceMessage?: string;

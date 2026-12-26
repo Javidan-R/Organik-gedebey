@@ -23,7 +23,7 @@ import {
   GiDiamondHard,
   GiCrownedHeart,
 } from "react-icons/gi";
-import { FaCopy, FaShareAlt, FaGift, FaRegClock, FaTrophy, FaFire, FaCrown, FaGem,} from "react-icons/fa";
+import { FaCopy, FaShareAlt, FaGift, FaRegClock,} from "react-icons/fa";
 import { MdClose } from "react-icons/md";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 
@@ -82,53 +82,6 @@ interface Achievement {
   rarity: 'common' | 'rare' | 'epic' | 'legendary' | 'mythic';
 }
 
-interface SpinAnalytics {
-  spinHistory: SpinResult[];
-  dailyStats: Record<string, { spins: number; wins: number; avgDiscount: number; bestWin: number }>;
-  weeklyStats: Record<string, { spins: number; wins: number; avgDiscount: number; bestWin: number }>;
-  segmentFrequency: Record<number, number>;
-  bestTimeOfDay: string;
-  luckyDays: string[];
-  peakPerformanceHours: number[];
-  winPatterns: {
-    mostWonSegment: number;
-    leastWonSegment: number;
-    averageSpinsBetweenWins: number;
-  };
-}
-
-interface LuckyWheelConfig {
-  soundEnabled: boolean;
-  hapticEnabled: boolean;
-  animationsEnabled: boolean;
-  highQualityMode: boolean;
-  accessibilityMode: boolean;
-  language: 'az' | 'en';
-  theme: 'light' | 'dark' | 'auto';
-  notificationsEnabled: boolean;
-  autoSpinEnabled: boolean;
-  spinSpeed: 'slow' | 'normal' | 'fast';
-  confettiIntensity: 'minimal' | 'normal' | 'extravagant';
-}
-
-interface LuckyWheelContextType {
-  cartValue: number;
-  dailyAttempts: number;
-  extraAttempts: number;
-  timeUntilReset: string;
-  isSpinning: boolean;
-  spinResult: SpinResult | null;
-  config: LuckyWheelConfig;
-  analytics: SpinAnalytics;
-  stats: UserStats;
-  handleSpin: () => void;
-  copyCode: () => void;
-  updateConfig: (config: Partial<LuckyWheelConfig>) => void;
-  resetStats: () => void;
-  unlockAchievement: (achievement: Achievement) => void;
-  getLevelProgress: () => { current: number; max: number; percentage: number };
-}
-
 /* ================================================================
    Köməkçi funksiyalar
    ================================================================ */
@@ -151,33 +104,8 @@ function getTodayKey(): string {
   return `${now.getFullYear()}-${(now.getMonth() + 1).toString().padStart(2, '0')}-${now.getDate().toString().padStart(2, '0')}`;
 }
 
-function getWeekKey(): string {
-  const now = new Date();
-  const startOfWeek = new Date(now.setDate(now.getDate() - now.getDay()));
-  return `${startOfWeek.getFullYear()}-W${Math.ceil(startOfWeek.getDate() / 7)}`;
-}
-
 function calculateExtraAttempts(cartValue: number): number {
   return Math.floor(cartValue / 10);
-}
-
-function calculateWinProbability(userStats: UserStats, segment: DiscountSegment): number {
-  const baseProb = segment.probability;
-  const recentWins = userStats.currentStreak;
-  const levelBonus = userStats.level * 0.01;
-  const streakPenalty = recentWins > 5 ? -0.1 : recentWins < 2 ? 0.05 : 0;
-  const adjustment = levelBonus + streakPenalty;
-  return Math.max(0.01, Math.min(0.99, baseProb + adjustment));
-}
-
-function getSegmentRarityColor(rarity: DiscountSegment['rarity']): string {
-  switch (rarity) {
-    case 'mythic': return 'from-red-600 via-orange-600 to-red-600';
-    case 'legendary': return 'from-purple-600 via-pink-600 to-purple-600';
-    case 'epic': return 'from-purple-500 to-pink-500';
-    case 'rare': return 'from-blue-500 to-cyan-500';
-    default: return 'from-gray-500 to-gray-600';
-  }
 }
 
 function getUserRank(level: number): UserStats['rank'] {
@@ -201,16 +129,6 @@ function calculateLevel(experience: number): number {
     level++;
   }
   return Math.max(1, level - 1);
-}
-
-function getLevelProgress(experience: number, level: number): { current: number; max: number; percentage: number } {
-  const currentLevelExp = getExperienceForLevel(level);
-  const nextLevelExp = getExperienceForLevel(level + 1);
-  const current = experience - currentLevelExp;
-  const max = nextLevelExp - currentLevelExp;
-  const percentage = (current / max) * 100;
-  
-  return { current, max, percentage };
 }
 
 /* ================================================================
@@ -302,145 +220,12 @@ const SPIN_SEGMENTS: DiscountSegment[] = [
 ];
 
 /* ================================================================
-   Achievement System
-   ================================================================ */
-const ACHIEVEMENTS: Achievement[] = [
-  {
-    id: 'first_win',
-    name: 'First Victory',
-    description: 'Win your first discount',
-    icon: <FaTrophy className="text-yellow-500" />,
-    unlockedAt: 0,
-    rarity: 'common',
-  },
-  {
-    id: 'lucky_seven',
-    name: 'Lucky Seven',
-    description: 'Win 7 times in a row',
-    icon: <FaFire className="text-orange-500" />,
-    unlockedAt: 0,
-    rarity: 'rare',
-  },
-  {
-    id: 'discount_master',
-    name: 'Discount Master',
-    description: 'Accumulate 500% total discounts',
-    icon: <FaCrown className="text-purple-500" />,
-    unlockedAt: 0,
-    rarity: 'epic',
-  },
-  {
-    id: 'legendary_collector',
-    name: 'Legendary Collector',
-    description: 'Win a legendary discount',
-    icon: <FaGem className="text-purple-600" />,
-    unlockedAt: 0,
-    rarity: 'legendary',
-  },
-  {
-    id: 'mythic_finder',
-    name: 'Mythic Finder',
-    description: 'Win a mythic discount',
-    icon: <GiDiamondHard className="text-red-600" />,
-    unlockedAt: 0,
-    rarity: 'mythic',
-  },
-];
-
-/* ================================================================
    Advanced Components
    ================================================================ */
 
 function particleFraction(index: number, stride: number) {
   return ((index * stride + 13) % 101) / 101;
 }
-
-const SparkleEffect: FC<{ active: boolean; rarity: DiscountSegment['rarity']; intensity?: number }> = ({ 
-  active, 
-  rarity, 
-  intensity = 1 
-}) => {
-  if (!active || rarity === 'common') return null;
-
-  const particleCount = rarity === 'mythic' ? 12 : rarity === 'legendary' ? 8 : rarity === 'epic' ? 6 : 4;
-
-  return (
-    <div className="absolute inset-0 pointer-events-none">
-      {[...Array(particleCount)].map((_, i) => (
-        <motion.div
-          key={i}
-          className={`absolute rounded-full ${
-            rarity === 'mythic' ? 'bg-red-400' :
-            rarity === 'legendary' ? 'bg-purple-400' :
-            rarity === 'epic' ? 'bg-blue-400' :
-            'bg-yellow-400'
-          }`}
-          style={{
-            width: `${2 + particleFraction(i, 17) * 3 * intensity}px`,
-            height: `${2 + particleFraction(i, 29) * 3 * intensity}px`,
-            top: `${10 + particleFraction(i, 43) * 80}%`,
-            left: `${10 + particleFraction(i, 59) * 80}%`,
-          }}
-          animate={{
-            opacity: [0, 1, 0],
-            scale: [0, 1, 0],
-            rotate: [0, 180, 360],
-            y: [0, -10, 0],
-          }}
-          transition={{
-            duration: 2 + particleFraction(i, 71) * 2,
-            repeat: Infinity,
-            delay: particleFraction(i, 89) * 2,
-            ease: "easeInOut",
-          }}
-        />
-      ))}
-    </div>
-  );
-};
-
-const GlowEffect: FC<{ active: boolean; rarity: DiscountSegment['rarity'] }> = ({ active, rarity }) => {
-  if (!active) return null;
-
-  return (
-    <motion.div
-      className={`absolute inset-0 rounded-full opacity-30 ${
-        rarity === 'mythic' ? 'bg-red-500' :
-        rarity === 'legendary' ? 'bg-purple-500' :
-        rarity === 'epic' ? 'bg-blue-500' :
-        'bg-yellow-500'
-      }`}
-      animate={{
-        scale: [1, 1.2, 1],
-        opacity: [0.3, 0.6, 0.3],
-      }}
-      transition={{
-        duration: 2,
-        repeat: Infinity,
-        ease: "easeInOut",
-      }}
-    />
-  );
-};
-
-const PulseEffect: FC<{ active: boolean }> = ({ active }) => {
-  if (!active) return null;
-
-  return (
-    <motion.div
-      className="absolute inset-0 rounded-full border-2 border-yellow-400"
-      animate={{
-        scale: [1, 1.3, 1],
-        opacity: [1, 0, 1],
-      }}
-      transition={{
-        duration: 1.5,
-        repeat: Infinity,
-        ease: "easeInOut",
-      }}
-    />
-  );
-};
 
 // Winner announcements require a verified server feed; never fabricate people or wins.
 const LiveWinPopup: FC<{ onClose: () => void; delay?: number; showRarity?: boolean }> = () => null;

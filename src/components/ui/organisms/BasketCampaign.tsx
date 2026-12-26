@@ -16,7 +16,7 @@ export function BasketCampaign({ className, image = 'basket' }: {
       className={['grid overflow-hidden rounded-ui-lg bg-store-dark text-store-on-dark md:grid-cols-[1fr_1.08fr]', className].filter(Boolean).join(' ')}>
       <figure className="relative isolate m-0 min-h-56 overflow-hidden md:order-2 md:min-h-full">
         <Image src={basketCampaignImages[image]} fallback="/images/home/yaylaq-sovqat.jpg"
-          alt={image === 'basket' ? 'Bal, pendir və mürəbbə ilə bəzədilmiş həsir hədiyyə səbəti' : 'Hədiyyə səbətində bal, pendir, qoz və dağ otları'}
+          alt={image === 'basket' ? 'Süd, bal, pendir, yumurta və kənd nemətləri ilə dolu geniş həsir səbət' : 'Hədiyyə səbətində bal, pendir, qoz və dağ otları'}
           fill sizes="(min-width: 1280px) 620px, (min-width: 768px) 50vw, 100vw"
           className="object-cover" />
         <figcaption className="absolute inset-x-0 bottom-0 bg-store-dark/85 px-3 py-2 text-xs text-store-on-dark">

@@ -42,20 +42,11 @@ export function parsePaginationParams(searchParams: URLSearchParams) {
     100
   );
   
-  const offset = parseQueryParamInt(
-    searchParams.get('offset'),
-    0,
-    0,
-    10000
-  );
-  
-  const page = parseQueryParamInt(
-    searchParams.get('page'),
-    1,
-    1,
-    1000
-  );
-  
+  const page = parseQueryParamInt(searchParams.get('page'), 1, 1, 1000);
+  const offset = searchParams.has('offset')
+    ? parseQueryParamInt(searchParams.get('offset'), 0, 0, 10000)
+    : (page - 1) * limit;
+
   return { limit, offset, page };
 }
 

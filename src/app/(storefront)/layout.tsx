@@ -17,7 +17,6 @@ import { getRuntimeSettings, sanitizeCss, sanitizeJs } from '@/lib/storefront/ru
 
 export async function generateMetadata(): Promise<Metadata> {
   const s = await getRuntimeSettings().catch(() => ({}) as Awaited<ReturnType<typeof getRuntimeSettings>>);
-  const siteTitle = s.siteTitle || s.storeName || 'Yaylaq';
   const title = s.metaTitle || s.siteTitle || undefined;
   const description = s.metaDescription || s.siteDescription || undefined;
   const keywords = Array.isArray(s.metaKeywords) && s.metaKeywords.length ? s.metaKeywords : undefined;

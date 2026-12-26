@@ -89,3 +89,29 @@ test('adds the displayed pack before the shared catalog has loaded it', () => {
     useApp.setState(previous, true);
   }
 });
+
+test('catalog synchronization retains unchanged references and accepts changed variant stock', () => {
+  const { useApp } = jest.requireActual<typeof import('@/lib/store')>('@/lib/store');
+  const previous = useApp.getState();
+  try {
+    const other = { ...product, id: 'other' };
+    useApp.getState().setProducts([product, other]);
+    const initial = useApp.getState().products;
+    useApp.getState().upsertProducts([{ ...product, variants: product.variants.map(variant => ({ ...variant })) }]);
+    expect(useApp.getState().products).toBe(initial);
+
+    const updated = { ...product, variants: product.variants.map(variant =>
+      variant.id === 'large' ? { ...variant, stock: 2 } : variant,
+    ) };
+    useApp.getState().upsertProducts([updated]);
+    const next = useApp.getState().products;
+    expect(next[0].variants[1].stock).toBe(2);
+    expect(next[1]).toBe(initial[1]);
+
+    useApp.getState().setProducts([other]);
+    useApp.getState().upsertProducts([product]);
+    expect(useApp.getState().products.map(item => item.id)).toEqual(['other', product.id]);
+  } finally {
+    useApp.setState(previous, true);
+  }
+});

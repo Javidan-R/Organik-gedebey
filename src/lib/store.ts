@@ -25,13 +25,17 @@ import { productOffer, remainingPackQuantity, mergeProductSnapshots } from '@/li
 
 
 import { create } from 'zustand';
-import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware';
+import { replaceEqualDeep } from '@tanstack/react-query';
+import { persist } from 'zustand/middleware';
+import { requestJson, RequestError } from '@/lib/api/client';
+import { collectCatalogPages } from '@/lib/data/catalog-client';
+import { isCatalogProduct, persistedConfig, restoreCart, restorePersistedStore, type PersistedStore } from '@/lib/store/persistence';
+import { createStoreStorage } from '@/lib/store/storage';
+import { MAX_LINE_QUANTITY, MAX_CART_LINES, moneyCents } from '@/lib/commerce/rules';
 import { logger } from './logger';
 import {
   sanitizeStoreData,
   containsSensitiveDataFast,
-  validateStoreData,
-  STORE_SCHEMAS,
 } from './security/storeSecurity';
 import type {
   Variant,
@@ -177,19 +181,25 @@ function normalizeOrderDates(order: Order): NormalizedOrder {
  * API-dan gələn variant məlumatlarını normallaşdırır.
  * Bütün rəqəmsal sahələrin Number tipində olduğunu təmin edir.
  */
-function formatVariants(
-  variants: readonly Variant[] | undefined | null,
-): Variant[] {
-  if (!Array.isArray(variants)) return [];
+function finiteNonnegative(value: unknown, fallback = 0): number {
+  if (value === null || value === undefined || value === '') return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+}
 
-  return variants.map((v) => ({
-    ...v,
-    price: Number(v.price) || 0,
-    stock: Number(v.stock) || 0,
-    costPrice: v.costPrice != null ? Number(v.costPrice) : 0,
-    arrivalCost: v.arrivalCost != null ? Number(v.arrivalCost) : 0,
-    minStock: v.minStock != null ? Number(v.minStock) : 10,
-  }));
+function formatVariants(variants: readonly Variant[] | undefined | null): Variant[] {
+  if (!Array.isArray(variants)) return [];
+  return variants.filter(variant => variant && typeof variant.id === 'string' && variant.id.length > 0).map(variant => {
+    const price = finiteNonnegative(variant.price, Number.NaN);
+    return {
+      ...variant,
+      price: Number.isFinite(price) ? price : 0,
+      stock: Number.isFinite(price) ? Math.floor(finiteNonnegative(variant.stock)) : 0,
+      costPrice: finiteNonnegative(variant.costPrice),
+      arrivalCost: finiteNonnegative(variant.arrivalCost),
+      minStock: finiteNonnegative(variant.minStock, 10),
+    };
+  });
 }
 
 /**
@@ -199,18 +209,56 @@ function formatVariants(
 function normalizeProductFields(p: Product) {
   const variants = formatVariants(p.variants);
   const defaultVariant = variants.find((v) => v.isDefault) || variants[0];
-  const parsedBase = typeof p.basePrice === 'string' ? parseFloat(p.basePrice) : p.basePrice;
-  const price = p.price ?? defaultVariant?.price ?? parsedBase ?? 0;
-  const stock =
-    p.stock !== undefined && p.stock !== null
-      ? p.stock
-      : variants.reduce((sum, v) => sum + (Number(v.stock) || 0), 0);
+  const parsedBase = finiteNonnegative(p.basePrice, defaultVariant?.price ?? 0);
+  const price = finiteNonnegative(p.price, defaultVariant?.price ?? parsedBase);
+  const stock = Math.floor(finiteNonnegative(p.stock, variants.reduce((sum, variant) => sum + variant.stock, 0)));
   return {
     variants,
     price,
     stock,
     /** decimal string-dən number-ə — undefined qala bilər (caller fallback seçir) */
     basePrice: parsedBase,
+  };
+}
+
+function normalizeCatalogProduct(product: Product): Product {
+  const { variants, price, stock, basePrice } = normalizeProductFields(product);
+  return {
+    ...product,
+    price,
+    stock,
+    basePrice: basePrice ?? 0,
+    variants,
+    archived: Boolean(product.archived),
+    isFeatured: Boolean(product.isFeatured),
+    isNewArrival: Boolean(product.isNewArrival),
+    isOrganic: Boolean(product.isOrganic),
+  };
+}
+
+function isNewerTimestamp(candidate?: string, previous?: string) {
+  const next = candidate ? Date.parse(candidate) : Number.NaN;
+  const current = previous ? Date.parse(previous) : Number.NaN;
+  return Number.isFinite(next) && Number.isFinite(current) && next > current;
+}
+
+/** Cached list responses must not roll back a newer product or pack snapshot. */
+function mergeFreshCatalogProduct(previous: Product | undefined, incoming: Product): Product {
+  if (!previous) return incoming;
+  const newer = isNewerTimestamp(previous.updatedAt, incoming.updatedAt) ? previous : incoming;
+  const older = newer === incoming ? previous : incoming;
+  const olderVariants = new Map(older.variants.map(variant => [variant.id, variant]));
+  const variants = newer.variants.map(variant => {
+    const alternative = olderVariants.get(variant.id);
+    return alternative && isNewerTimestamp(alternative.updatedAt, variant.updatedAt) ? alternative : variant;
+  });
+  if (variants.every((variant, index) => variant === newer.variants[index])) return newer;
+  const defaultVariant = variants.find(variant => variant.isDefault) ?? variants[0];
+  return {
+    ...newer,
+    variants,
+    stock: variants.reduce((sum, variant) => sum + variant.stock, 0),
+    price: defaultVariant?.price ?? newer.price,
   };
 }
 
@@ -273,6 +321,7 @@ export type AppState = {
   stopRealtimeSync: () => void;
 
   // ─── Data setters ───────────────────────────────────────────────────
+  syncCatalog: (input: { products?: readonly Product[]; categories?: readonly Category[]; mode?: 'replace' | 'upsert' }) => void;
   setProducts: (products: Product[]) => void;
   upsertProducts: (products: Product[]) => void;
   setCategories: (categories: Category[]) => void;
@@ -400,6 +449,7 @@ export type AppState = {
 let eventSource: EventSource | null = null;
 let ws: WebSocket | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let realtimeGeneration = 0;
 
 function clearReconnectTimer(): void {
   if (reconnectTimer) {
@@ -466,20 +516,8 @@ const initialAdminUIState: AdminUIState = {
   lastVisited: new Date().toISOString(),
 };
 
-// ─── Storage adapter ───────────────────────────────────────────────────────
-// SSR-də localStorage yoxdur — no-op fallback qaytarırıq.
-const noopStorage: StateStorage = {
-  getItem: () => null,
-  setItem: () => {},
-  removeItem: () => {},
-};
-
-// ════════════════════════════════════════════════════════════════════════════
-// BÖLMƏ 5: Zustand Store
-// ════════════════════════════════════════════════════════════════════════════
-
 const STORE_NAME = 'yaylaq-store-v2';
-const STORE_VERSION = 3;
+const STORE_VERSION = 4;
 
 // Snapshot nəticəsini input referanslarına görə memoize edirik —
 // partialize hər set()-də çağırılır; məhsul/kart ref-ləri dəyişməyibsə
@@ -511,11 +549,46 @@ function cartProductSnapshots(products: Product[], cart: CartItem[]) {
   return result;
 }
 
-const browserStorage: StateStorage = {
-  getItem: name => { try { return window.localStorage.getItem(name); } catch { return null; } },
-  setItem: (name, value) => { try { window.localStorage.setItem(name, value); } catch { /* In-memory cart remains available. */ } },
-  removeItem: name => { try { window.localStorage.removeItem(name); } catch { /* Storage may be unavailable. */ } },
-};
+let catalogRequest: Promise<void> | undefined;
+let catalogLoadedAt = 0;
+let productIndex: { source: Product[]; byId: Map<string, Product> } | undefined;
+
+function productsById(products: Product[]) {
+  if (productIndex?.source !== products) {
+    productIndex = { source: products, byId: new Map(products.map(product => [product.id, product])) };
+  }
+  return productIndex.byId;
+}
+
+function matchesCartLine(item: CartItem, productId: string, variantId: string | undefined, product?: Product) {
+  if (item.productId !== productId) return false;
+  const defaultVariant = product ? productOffer(product).variant?.id : undefined;
+  const normalize = (id: string | undefined) => !id || id === 'default' ? defaultVariant : id;
+  return normalize(item.variantId) === normalize(variantId);
+}
+
+function catalogFailureIsTransient(error: unknown) {
+  return error instanceof TypeError || error instanceof DOMException && error.name === 'TimeoutError'
+    || error instanceof RequestError && (error.status === 429 || error.status >= 500);
+}
+
+async function requestCatalogPage(page: number) {
+  const url = `/api/products?limit=100&page=${page}`;
+  for (let attempt = 0; ; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12_000);
+    try {
+      return await requestJson<{ products: Product[]; categories: Category[]; pagination: { page: number; hasMore: boolean; totalPages: number } }>(
+        url, { cache: 'no-store', signal: controller.signal },
+      );
+    } catch (error) {
+      if (attempt >= 1 || (!controller.signal.aborted && !catalogFailureIsTransient(error)) || !navigator.onLine) throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+    await new Promise<void>(resolve => setTimeout(resolve, 400));
+  }
+}
 
 export const useApp = create<AppState>()(
   persist(
@@ -575,20 +648,25 @@ export const useApp = create<AppState>()(
         events: [],
         _hasHydrated: false,
 
-        markHydrated: () => set({ _hasHydrated: true }),
+        markHydrated: () => set(state => state._hasHydrated ? state : { _hasHydrated: true }),
 
         // ─── Data fetchers ─────────────────────────────────────────────
-        fetchInitialData: async () => {
-          if (typeof window === 'undefined') return;
-          try {
-            const response = await fetch('/api/products?limit=100', { cache: 'no-store' });
-            if (!response.ok) throw new Error(`Kataloq xətası: ${response.status}`);
-            const data = await response.json() as { products: Product[]; categories: Category[] };
-            get().upsertProducts(data.products);
-            get().setCategories(data.categories);
-          } catch (error) {
-            logger.error('[Store] İlkin data yüklənmədi', { error });
-          }
+        fetchInitialData: () => {
+          if (typeof window === 'undefined' || !navigator.onLine) return Promise.resolve();
+          if (catalogRequest) return catalogRequest;
+          if (catalogLoadedAt && Date.now() - catalogLoadedAt < 30_000 && get().products.length) return Promise.resolve();
+          catalogRequest = collectCatalogPages(requestCatalogPage, true)
+            .then(data => {
+              get().syncCatalog({ products: data.products, categories: data.categories, mode: 'upsert' });
+              catalogLoadedAt = Date.now();
+            })
+            .catch(error => {
+              logger.warn('[Store] Kataloq müvəqqəti əlçatan deyil', {
+                message: error instanceof Error ? error.message : String(error),
+              });
+            })
+            .finally(() => { catalogRequest = undefined; });
+          return catalogRequest;
         },
 
         // ─── Real-time sync ────────────────────────────────────────────
@@ -597,6 +675,7 @@ export const useApp = create<AppState>()(
 
           // Əvvəlki bağlantını təmizlə
           get().stopRealtimeSync();
+          const generation = realtimeGeneration;
 
           const useWebSocket =
             process.env.NEXT_PUBLIC_REALTIME_USE_WS === 'true';
@@ -604,11 +683,15 @@ export const useApp = create<AppState>()(
           const wsUrl = process.env.NEXT_PUBLIC_WS_URL || '';
 
           const scheduleReconnect = () => {
+            if (generation !== realtimeGeneration) return;
             clearReconnectTimer();
-            reconnectTimer = setTimeout(() => get().startRealtimeSync(), 5000);
+            reconnectTimer = setTimeout(() => {
+              if (generation === realtimeGeneration) get().startRealtimeSync();
+            }, 5000);
           };
 
           if (useWebSocket) {
+            if (!wsUrl) return;
             // ─── WebSocket rejimi ──────────────────────────────────────
             try {
               ws = new WebSocket(wsUrl);
@@ -621,6 +704,7 @@ export const useApp = create<AppState>()(
             }
 
             ws.onopen = () => {
+              if (generation !== realtimeGeneration) return;
               if (process.env.NODE_ENV === 'development') {
                 logger.debug('[WS] Realtime bağlantı quruldu');
               }
@@ -628,6 +712,7 @@ export const useApp = create<AppState>()(
             };
 
             ws.onmessage = (event) => {
+              if (generation !== realtimeGeneration) return;
               try {
                 const data = JSON.parse(event.data) as {
                   type: string;
@@ -680,12 +765,11 @@ export const useApp = create<AppState>()(
             };
 
             ws.onerror = () => {
-              ws?.close();
-              ws = null;
-              scheduleReconnect();
+              if (generation === realtimeGeneration) ws?.close();
             };
 
             ws.onclose = () => {
+              if (generation !== realtimeGeneration) return;
               ws = null;
               scheduleReconnect();
             };
@@ -708,6 +792,7 @@ export const useApp = create<AppState>()(
             };
 
             eventSource.onerror = () => {
+              if (generation !== realtimeGeneration) return;
               eventSource?.close();
               eventSource = null;
               scheduleReconnect();
@@ -807,61 +892,66 @@ export const useApp = create<AppState>()(
         },
 
         stopRealtimeSync: () => {
+          realtimeGeneration++;
           clearReconnectTimer();
           if (eventSource) {
             eventSource.close();
             eventSource = null;
           }
           if (ws) {
+            ws.onopen = null;
+            ws.onmessage = null;
+            ws.onerror = null;
+            ws.onclose = null;
             ws.close();
             ws = null;
           }
         },
 
         // ─── Data setters (normalizasiya ilə) ──────────────────────────
-        setProducts: (products) => {
-          const normalized = products.map((p) => {
-            const { variants, price, stock, basePrice } = normalizeProductFields(p);
-            return {
-              ...p,
-              price,
-              stock,
-              basePrice: basePrice ?? 0,
-              variants,
-              archived: Boolean(p.archived),
-              isFeatured: Boolean(p.isFeatured),
-              isNewArrival: Boolean(p.isNewArrival),
-              isOrganic: Boolean(p.isOrganic),
-            };
-          });
-
-          safeSet({ products: normalized });
+        syncCatalog: ({ products, categories, mode = 'upsert' }) => {
+          const current = get();
+          const patch: Partial<AppState> = {};
+          if (Array.isArray(products)) {
+            const valid = products.filter(isCatalogProduct);
+            // Ignore malformed replacement payloads; a valid empty catalog is intentional.
+            if (mode === 'upsert' || valid.length === products.length) {
+              const index = mode === 'upsert' ? productsById(current.products) : undefined;
+              const normalized = [...new Map(valid.map(product => {
+                const snapshot = normalizeCatalogProduct(product);
+                return [product.id, mergeFreshCatalogProduct(index?.get(product.id), snapshot)] as const;
+              })).values()];
+              const next = replaceEqualDeep(current.products, mode === 'replace'
+                ? normalized : mergeProductSnapshots(current.products, normalized));
+              if (next !== current.products) patch.products = next;
+            }
+          }
+          if (Array.isArray(categories) && categories.every(category => category && typeof category.id === 'string' && typeof category.name === 'string' && typeof category.slug === 'string')) {
+            const next = replaceEqualDeep(current.categories, categories);
+            if (next !== current.categories) patch.categories = next;
+          }
+          if (Object.keys(patch).length) safeSet(patch);
         },
-
-        upsertProducts: (incoming) => get().setProducts(mergeProductSnapshots(get().products, incoming)),
-
-        setCategories: (categories) => {
-          if (Array.isArray(categories)) safeSet({ categories });
-        },
+        setProducts: products => get().syncCatalog({ products, mode: 'replace' }),
+        upsertProducts: products => get().syncCatalog({ products, mode: 'upsert' }),
+        setCategories: categories => get().syncCatalog({ categories }),
         setOrders: (orders) => safeSet({ orders }),
 
         // ─── Product getters ───────────────────────────────────────────
-        getProductById: (id) => get().products.find((p) => p.id === id),
+        getProductById: (id) => productsById(get().products).get(id),
         getProductIds: () => get().products.map((p) => p.id),
         getProductName: (id) =>
-          get().products.find((p) => p.id === id)?.name ?? '',
+          productsById(get().products).get(id)?.name ?? '',
 
         getProductPrice: (id, variantId) => {
-          const p = get().products.find((p) => p.id === id);
+          const p = productsById(get().products).get(id);
           if (!p) return 0;
-          const v = variantId
-            ? p.variants?.find((vv: { id: string }) => vv.id === variantId)
-            : p.variants?.[0];
-          return get().productPriceNow(p, v);
+          const offer = productOffer(p, variantId === 'default' ? undefined : variantId);
+          return offer.variant ? offer.price : variantId ? 0 : get().productPriceNow(p);
         },
 
         getProductStock: (id, variantId) => {
-          const p = get().products.find((p) => p.id === id);
+          const p = productsById(get().products).get(id);
           if (!p) return 0;
           if (variantId) {
             return p.variants?.find((v: { id: string; stock: number }) => v.id === variantId)?.stock ?? 0;
@@ -870,27 +960,22 @@ export const useApp = create<AppState>()(
         },
 
         getProductRating: (id) => {
-          const p = get().products.find((p) => p.id === id);
+          const p = productsById(get().products).get(id);
           return p ? get().productRatingAvg(p) : 0;
         },
 
         // ─── Price helpers ─────────────────────────────────────────────
-        cartTotal: () =>
-          get().cart.reduce((sum: number, item: { productId: string; variantId?: string; qty?: number }) => {
-            const p = get().products.find((x) => x.id === item.productId);
-            const v = item.variantId
-              ? p?.variants?.find((vv: { id: string }) => vv.id === item.variantId)
-              : p?.variants?.[0];
-            if (!p || (!v && p.variants?.length)) return sum;
-
-            const basePrice = v?.price ?? p.price ?? 0;
-            const final = calcFinalPrice(
-              basePrice,
-              calcIsDiscountActive(p) ? p.discountType : null,
-              p.discountValue,
-            );
-            return sum + final * (item.qty || 1);
-          }, 0),
+        cartTotal: () => {
+          const state = get();
+          const index = productsById(state.products);
+          const cents = state.cart.reduce((sum, item) => {
+            const product = index.get(item.productId);
+            if (!product || !Number.isSafeInteger(item.qty) || item.qty < 1) return sum;
+            const offer = productOffer(product, item.variantId === 'default' ? undefined : item.variantId);
+            return offer.variant ? sum + moneyCents(offer.price) * item.qty : sum;
+          }, 0);
+          return cents / 100;
+        },
 
         productPriceNow: (p, v) => {
           const base = v?.price ?? p.variants?.[0]?.price ?? p.price ?? 0;
@@ -1022,17 +1107,17 @@ export const useApp = create<AppState>()(
         addToCart: (pid, vid, qty = 1, snapshot) => {
           let added = 0;
           set(state => {
-            const cached = state.products.find(p => p.id === pid);
-            const product = cached ?? (snapshot?.id === pid ? snapshot : undefined);
+            const cached = productsById(state.products).get(pid);
+            const product = cached ?? (snapshot?.id === pid ? normalizeCatalogProduct(snapshot) : undefined);
             if (!product || !Number.isSafeInteger(qty) || qty < 1) return state;
-            const offer = productOffer(product, vid);
+            const offer = productOffer(product, vid === 'default' ? undefined : vid);
             if (!offer.available || !offer.variant) return state;
             const variantId = offer.variant.id;
-            const existing = state.cart.find(c => c.productId === pid && c.variantId === variantId);
-            if (!existing && state.cart.length >= 50) return state;
+            const existing = state.cart.find(c => matchesCartLine(c, pid, variantId, product));
+            if (!existing && state.cart.length >= MAX_CART_LINES) return state;
             added = Math.min(qty, remainingPackQuantity(offer.stock, existing?.qty ?? 0));
             if (!added) return state;
-            return { products: cached ? state.products : [...state.products, product], cart: existing ? state.cart.map(c => c === existing ? { ...c, qty: c.qty + added } : c)
+            return { products: cached ? state.products : [...state.products, product], cart: existing ? state.cart.map(c => c === existing ? { ...c, variantId, qty: c.qty + added } : c)
               : [...state.cart, { productId: pid, variantId, qty: added }] };
           });
           return added;
@@ -1040,34 +1125,26 @@ export const useApp = create<AppState>()(
 
         updateCartItemQty: (pid, vid, qty) =>
           set((s) => {
-            const item = s.cart.find(
-              (c) => c.productId === pid && c.variantId === vid,
-            );
+            const product = productsById(s.products).get(pid);
+            const item = s.cart.find(c => matchesCartLine(c, pid, vid, product));
             if (!item || !Number.isSafeInteger(qty)) return s;
             if (qty <= 0) {
               return { cart: s.cart.filter((c) => c !== item) };
             }
-            const product = s.products.find((p) => p.id === pid);
-            // Продукт мог ещё не подгрузиться из API — не удаляем позицию вслепую.
-            if (!product) {
-              return { cart: s.cart.map((c) => (c === item ? { ...c, qty: Math.min(100, qty) } : c)) };
-            }
-            const variant = product.variants?.find((v) => v.id === vid);
-            const stock = Number(variant?.stock ?? product.stock ?? 0);
-            if (stock <= 0) {
-              return { cart: s.cart.filter((c) => c !== item) };
-            }
-            return {
-              cart: s.cart.map((c) => (c === item ? { ...c, qty: Math.min(100, stock, qty) } : c)),
-            };
+            const offer = product ? productOffer(product, item.variantId === 'default' ? undefined : item.variantId) : undefined;
+            // A missing or unavailable pack remains visible until the customer removes it.
+            const limit = offer?.available ? Math.min(MAX_LINE_QUANTITY, offer.stock) : Math.min(MAX_LINE_QUANTITY, item.qty);
+            const nextQty = Math.min(limit, qty);
+            if (nextQty < 1 || nextQty === item.qty) return s;
+            return { cart: s.cart.map(c => c === item ? { ...c, qty: nextQty } : c) };
           }),
 
         removeCartItem: (pid, vid) =>
-          set((s) => ({
-            cart: s.cart.filter(
-              (c) => !(c.productId === pid && c.variantId === vid),
-            ),
-          })),
+          set(state => {
+            const product = productsById(state.products).get(pid);
+            const cart = state.cart.filter(item => !matchesCartLine(item, pid, vid, product));
+            return cart.length === state.cart.length ? state : { cart };
+          }),
 
         removeFromCart: (pid, vid) => get().removeCartItem(pid, vid),
         clearCart: () => set({ cart: [] }),
@@ -1588,15 +1665,16 @@ export const useApp = create<AppState>()(
 
         // ─── Config & UI ───────────────────────────────────────────────
         updateStorefrontConfig: (config) =>
-          set((s) => ({
-            storefrontConfig: {
+          set((s) => {
+            const next = replaceEqualDeep(s.storefrontConfig, {
               ...s.storefrontConfig, ...config,
               ...Object.fromEntries(Object.entries(config).flatMap(([key, value]) =>
                 typeof value === 'string' && ['siteTitle', 'siteDescription', 'storeName', 'heroTitle', 'heroSubtitle', 'footerAboutText', 'footerCopyright'].includes(key)
                   ? [[key, yaylaqBrandText(value)]] : []
               )),
-            },
-          })),
+            });
+            return next === s.storefrontConfig ? s : { storefrontConfig: next };
+          }),
 
         setLocale: (locale) =>
           set((s) => ({
@@ -1642,129 +1720,55 @@ export const useApp = create<AppState>()(
       name: STORE_NAME,
       version: STORE_VERSION,
 
-      storage: createJSONStorage(() =>
-        typeof window !== 'undefined' ? browserStorage : noopStorage,
-      ),
+      storage: createStoreStorage<PersistedStore>(),
 
-      migrate: (persisted) => {
-        if (!persisted || typeof persisted !== 'object') return {};
-        const previous = persisted as Partial<AppState>;
-        const cart = Array.isArray(previous.cart) ? previous.cart : [];
-        const products = Array.isArray(previous.products) ? cartProductSnapshots(previous.products, cart) : [];
+      migrate: (persisted) => restorePersistedStore(persisted, initialStorefrontConfig),
+
+      merge: (persisted, current) => {
+        const restored = restorePersistedStore(persisted, initialStorefrontConfig);
+        const products = cartProductSnapshots(restored.products.map(normalizeCatalogProduct), restored.cart);
+        const index = productsById(products);
+        const cart = restoreCart(restored.cart.map(item => {
+          const product = index.get(item.productId);
+          return { ...item, variantId: item.variantId ?? (product ? productOffer(product).variant?.id : undefined) };
+        }));
         return {
-          cart, products,
-          favorites: Array.isArray(previous.favorites) ? previous.favorites : [],
-          ...(previous.storefrontConfig && typeof previous.storefrontConfig === 'object' ? { storefrontConfig: previous.storefrontConfig } : {}),
+          ...current,
+          cart,
+          products: mergeProductSnapshots(products, current.products),
+          favorites: restored.favorites,
+          storefrontConfig: { ...current.storefrontConfig, ...restored.storefrontConfig },
         };
       },
 
-      // Yalnız zəruri sahələr saxlanılır — həssas data localStorage-a yazılmır
-      // Tam partial nəticəsini də ref-identity ilə cache-ləyirik —
-// sanitizeStoreData məhsul snapshot-larını dərin şəkildə gəzirdi (hər set-də!).
       partialize: (() => {
-        type PersistedSlice = {
-          products: Product[]; cart: CartItem[]; favorites: ID[];
-          storefrontConfig: ExtendedStorefrontConfig;
-        };
         let cache: {
           products: Product[]; cart: CartItem[]; favorites: ID[];
-          storefrontConfig: ExtendedStorefrontConfig; result: PersistedSlice;
-        } | null = null;
-        return (s: AppState): PersistedSlice => {
-          if (cache
-            && cache.products === s.products
-            && cache.cart === s.cart
-            && cache.favorites === s.favorites
-            && cache.storefrontConfig === s.storefrontConfig) {
-            return cache.result;
-          }
-          const partial: PersistedSlice = {
-            products: cartProductSnapshots(s.products, s.cart),
-            cart: s.cart,
-            favorites: s.favorites,
-            storefrontConfig: s.storefrontConfig,
+          storefrontConfig: ExtendedStorefrontConfig; result: PersistedStore;
+        } | undefined;
+        return (state: AppState): PersistedStore => {
+          if (cache?.products === state.products && cache.cart === state.cart
+            && cache.favorites === state.favorites && cache.storefrontConfig === state.storefrontConfig) return cache.result;
+
+          const products = cartProductSnapshots(state.products, state.cart);
+          const result: PersistedStore = {
+            products: cache?.result.products && replaceEqualDeep(cache.result.products, products) === cache.result.products
+              ? cache.result.products : sanitizeStoreData({ products }).products,
+            cart: state.cart,
+            favorites: state.favorites,
+            storefrontConfig: cache?.storefrontConfig === state.storefrontConfig
+              ? cache.result.storefrontConfig : persistedConfig(state.storefrontConfig, initialStorefrontConfig),
           };
-          const result = sanitizeStoreData(partial as unknown as Record<string, unknown>) as unknown as PersistedSlice;
-          cache = {
-            products: s.products, cart: s.cart, favorites: s.favorites,
-            storefrontConfig: s.storefrontConfig, result,
-          };
-          return result;
+
+          const shared = cache ? replaceEqualDeep(cache.result, result) : result;
+          cache = { products: state.products, cart: state.cart, favorites: state.favorites, storefrontConfig: state.storefrontConfig, result: shared };
+          return shared;
         };
       })(),
 
-      // Rehydration zamanı təhlükəsizlik validasiyası
-      onRehydrateStorage: (initial) => (state, error) => {
-        if (error) {
-          logger.error('[Store] Hydration xətası', {
-            error: error instanceof Error ? error.message : String(error),
-          });
-          initial.markHydrated();
-          return;
-        }
-
-        if (!state) return;
-
-        try {
-          // ─── Cart validasiyası + quantity → qty konversiyası ────────
-          if (state.cart && state.cart.length > 0) {
-            const validatedCart = validateStoreData(
-              { items: state.cart.map((item) => ({
-                ...item,
-                qty: item.qty ?? (item as CartItem & { quantity?: number }).quantity,
-              })) },
-              STORE_SCHEMAS.cart,
-            );
-
-            if (!validatedCart) {
-              logger.warn(
-                '[Store Security] Yanlış səbət datası, təmizlənir',
-              );
-              state.cart = [];
-            } else {
-              state.cart = (validatedCart as { items: CartItem[] }).items;
-            }
-          }
-
-          // ─── Həssas data yoxlanışı ─────────────────────────────────
-          if (containsSensitiveDataFast(state as Record<string, unknown>)) {
-            logger.warn(
-              '[Store Security] Həssas data aşkarlandı, təmizlənir',
-            );
-            const sanitized = sanitizeStoreData(
-              state as Record<string, unknown>,
-            );
-            Object.assign(state, sanitized);
-          }
-        } catch (validationError) {
-          logger.error('[Store Security] Validasiya uğursuz oldu', {
-            error:
-              validationError instanceof Error
-                ? validationError.message
-                : String(validationError),
-          });
-        }
-
-        // ─── Persist olunmayan sahələri sıfırla ────────────────────────
-        if (!Array.isArray(state.categories)) state.categories = [];
-        state.orders = [];
-        state.users = [];
-        state.coupons = [];
-        state.expenses = [];
-        state.notifications = [];
-        state.chat = [];
-        state.events = [];
-        state.adminUIState = initialAdminUIState;
-
-        if (typeof state.markHydrated === 'function') {
-          state.markHydrated();
-        }
-
-        if (process.env.NODE_ENV === 'development') {
-          logger.debug(
-            `[Store] Hydrated: ${state.products?.length ?? 0} məhsul, ${state.categories?.length ?? 0} kateqoriya`,
-          );
-        }
+      onRehydrateStorage: initial => (state, error) => {
+        if (error) logger.warn('[Store] Saxlanmış məlumat bərpa olunmadı', { message: error instanceof Error ? error.message : String(error) });
+        (state ?? initial).markHydrated();
       },
     },
   ),

@@ -1099,3 +1099,14 @@
     contain-intrinsic-block-size:auto 720px;
   }
 }
+
+#basket-table-planner { min-width: 0; }
+#basket-table-planner .market-planner { background: var(--sf-tint); border-color: var(--sf-line); border-radius: var(--sf-radius); }
+#basket-table-planner .market-planner-body > *, #basket-table-planner .market-choice-name { min-width: 0; }
+#basket-table-planner .market-occasion-tabs button { min-width: 0; }
+#basket-table-planner .market-occasion-label { overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  #basket-table-planner .market-occasion-tabs { grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+  #basket-table-planner .market-occasion-tabs button { justify-content: flex-start; text-align: start; }
+  #basket-table-planner .market-occasion-arrow { margin-left: auto; }
+}

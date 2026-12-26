@@ -3,6 +3,7 @@
 
 'use client';
 
+import Image from 'next/image';
 import { useState, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronDown, ChevronUp, X, Search, Check, Folder } from 'lucide-react';
@@ -76,9 +77,11 @@ export function CategorySelect({
           {selectedCategory ? (
             <>
               {selectedCategory.imageUrl ? (
-                <img
+                <Image
                   src={selectedCategory.imageUrl}
                   alt=""
+                  width={20}
+                  height={20}
                   className="w-5 h-5 rounded object-cover flex-shrink-0"
                 />
               ) : (
@@ -160,9 +163,11 @@ export function CategorySelect({
                       )}
                     >
                       {cat.imageUrl ? (
-                        <img
+                        <Image
                           src={cat.imageUrl}
                           alt=""
+                          width={24}
+                          height={24}
                           className="w-6 h-6 rounded object-cover flex-shrink-0"
                         />
                       ) : (

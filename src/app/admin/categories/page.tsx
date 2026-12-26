@@ -1,24 +1,75 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
+import { Search, ChevronDown, ChevronUp, Package, Star, Archive } from 'lucide-react';
 import { CategoryTree } from '@/components/admin/categories/CategoryTree';
 import { CategoryFormModal } from '@/components/admin/categories/CategoryFormModal';
 import { ConfirmDialog } from '@/components/admin/categories/ConfirmDialog';
 import { adminFetch } from '@/lib/fetch-admin';
 import type { Category, CategoryTree as Tree } from '@/types/category';
 
+/** Axtarış: uyğun node + uyğun nəslə malik valideynlər saxlanılır */
+function filterTree(nodes: Tree[], term: string): Tree[] {
+  const t = term.trim().toLowerCase();
+  if (!t) return nodes;
+  const out: Tree[] = [];
+  for (const node of nodes) {
+    const children = filterTree(node.children ?? [], t);
+    const self =
+      node.name.toLowerCase().includes(t) ||
+      node.slug.toLowerCase().includes(t) ||
+      (node.description ?? '').toLowerCase().includes(t);
+    if (self || children.length > 0) {
+      out.push({ ...node, children });
+    }
+  }
+  return out;
+}
+
+function collectParentIds(nodes: Tree[], into = new Set<string>()): Set<string> {
+  for (const node of nodes) {
+    if (node.children?.length) {
+      into.add(node.id);
+      collectParentIds(node.children, into);
+    }
+  }
+  return into;
+}
+
 export default function CategoriesPage() {
   const [editor, setEditor] = useState<{ category?: Category } | null>(null);
   const [action, setAction] = useState<{ category: Category; remove: boolean } | null>(null);
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState('');
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const cache = useQueryClient();
   const tree = useQuery({
     queryKey: ['admin-category-tree'],
     queryFn: ({ signal }) => adminFetch<{ tree: Tree[] }>('/api/admin/categories/tree?includeArchived=true', { signal }),
   });
+
+  const allCategories = useMemo(() => tree.data?.tree ?? [], [tree.data]);
+  const visibleTree = useMemo(() => filterTree(allCategories, search), [allCategories, search]);
+
+  const stats = useMemo(() => {
+    let total = 0, active = 0, archived = 0, featured = 0, products = 0;
+    const walk = (nodes: Tree[]) => {
+      for (const n of nodes) {
+        total++;
+        if (n.archived) archived++; else active++;
+        if (n.isFeatured) featured++;
+        products += n.productsCount ?? n._count?.products ?? 0;
+        walk(n.children ?? []);
+      }
+    };
+    walk(allCategories);
+    return { total, active, archived, featured, products };
+  }, [allCategories]);
+
+  const parentIds = useMemo(() => collectParentIds(allCategories), [allCategories]);
 
   async function refresh() {
     await Promise.all(['admin-category-tree', 'admin-categories', 'categories'].map((key) =>
@@ -29,15 +80,79 @@ export default function CategoriesPage() {
   return (
     <section className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-slate-900">Kateqoriyalar</h1>
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Kateqoriyalar</h1>
+          <p className="text-sm text-slate-500 mt-0.5">
+            {stats.total} kateqoriya · {stats.products} məhsul
+          </p>
+        </div>
         <button className="rounded-xl bg-emerald-700 px-4 py-2 text-white" onClick={() => setEditor({})}>Kateqoriya əlavə et</button>
       </div>
+
+      {/* Stat kartları */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[
+          { label: 'Cəmi', value: stats.total, icon: Package, cls: 'text-slate-700 bg-slate-100' },
+          { label: 'Aktiv', value: stats.active, icon: Package, cls: 'text-emerald-700 bg-emerald-50' },
+          { label: 'Önə çıxan', value: stats.featured, icon: Star, cls: 'text-amber-600 bg-amber-50' },
+          { label: 'Arxivdə', value: stats.archived, icon: Archive, cls: 'text-slate-500 bg-slate-100' },
+        ].map(({ label, value, icon: Icon, cls }) => (
+          <div key={label} className="flex items-center gap-3 rounded-xl border border-ui-line bg-ui-surface px-4 py-3">
+            <span className={`flex h-9 w-9 items-center justify-center rounded-lg ${cls}`}>
+              <Icon className="h-4 w-4" />
+            </span>
+            <div>
+              <p className="text-lg font-bold text-slate-900 leading-none">{value}</p>
+              <p className="text-[11px] text-slate-500 mt-1">{label}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Axtarış + expand idarəetməsi */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Kateqoriya axtar (ad, slug, təsvir)..."
+            className="w-full rounded-xl border border-ui-line bg-ui-surface py-2.5 pl-9 pr-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+          />
+        </div>
+        {parentIds.size > 0 && (
+          <div className="flex gap-1">
+            <button
+              type="button"
+              onClick={() => setExpandedIds(new Set(parentIds))}
+              className="inline-flex items-center gap-1 rounded-lg border border-ui-line px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              <ChevronDown className="h-3.5 w-3.5" /> Hamısını aç
+            </button>
+            <button
+              type="button"
+              onClick={() => setExpandedIds(new Set())}
+              className="inline-flex items-center gap-1 rounded-lg border border-ui-line px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              <ChevronUp className="h-3.5 w-3.5" /> Hamısını bağla
+            </button>
+          </div>
+        )}
+      </div>
+
       {tree.isError && <p role="alert">Kateqoriyalar yüklənmədi. <button className="underline" onClick={() => void tree.refetch()}>Yenidən yoxla</button></p>}
       {feedback && <p role="alert">{feedback}</p>}
-      {tree.isSuccess && tree.data.tree.length === 0 && <p>Kateqoriya əlavə edilməyib.</p>}
+      {tree.isSuccess && allCategories.length === 0 && <p>Kateqoriya əlavə edilməyib.</p>}
+      {tree.isSuccess && allCategories.length > 0 && visibleTree.length === 0 && (
+        <p className="rounded-xl border border-dashed border-ui-line p-8 text-center text-sm text-slate-500">
+          «{search}» üzrə kateqoriya tapılmadı.
+        </p>
+      )}
       <CategoryTree
-        categories={tree.data?.tree ?? []}
+        categories={visibleTree}
         isLoading={tree.isPending}
+        expandedIds={expandedIds}
+        onExpandedIdsChange={setExpandedIds}
         onEdit={(category) => setEditor({ category })}
         onArchive={(category) => setAction({ category, remove: false })}
         onDelete={(category) => setAction({ category, remove: true })}

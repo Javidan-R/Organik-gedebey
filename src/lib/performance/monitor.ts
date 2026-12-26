@@ -150,24 +150,9 @@ class PerformanceMonitor {
   }
 
   private calculateFPS(): number {
-    // Simplified FPS calculation
-    let lastTime = performance.now()
-    let frames = 0
-
-    const countFrames = () => {
-      frames++
-      const currentTime = performance.now()
-      if (currentTime - lastTime >= 1000) {
-        const fps = Math.round((frames * 1000) / (currentTime - lastTime))
-        lastTime = currentTime
-        frames = 0
-        return fps
-      }
-      requestAnimationFrame(countFrames)
-      return 0
-    }
-
-    return 60 // Default to 60fps
+    // Real FPS ölçümü ağırdır — indi 60 defolt qaytarırıq.
+    // Gələcəkdə requestAnimationFrame əsaslı real ölçüm əlavə oluna bilər.
+    return 60
   }
 
   dispose() {

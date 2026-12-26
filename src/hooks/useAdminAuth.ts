@@ -15,7 +15,7 @@ export function useAdminAuth({ fresh = false }: { fresh?: boolean } = {}) {
   const query = useQuery({
     queryKey: key,
     queryFn: async ({ signal }) => (await adminFetch<{ user: AdminUser }>('/api/admin/me', { signal, cache: 'no-store' })).user,
-    staleTime: fresh ? 0 : 60_000, refetchOnMount: fresh ? 'always' : true, retry: false, refetchOnWindowFocus: true,
+    staleTime: fresh ? 0 : 60_000, refetchOnMount: fresh ? 'always' : true, retry: (count, error) => count < 1 && (!error || !('status' in error) || Number(error.status) >= 500), refetchOnWindowFocus: false,
   });
   const logout = async () => {
     await adminFetch('/api/admin/logout', { method: 'POST' });
