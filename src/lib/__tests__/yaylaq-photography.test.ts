@@ -20,7 +20,7 @@ describe('Yaylaq photography library', () => {
   it('includes every individual product photo and all successful Gadabay editorial photos', () => {
     const products = yaylaqPhotoOptions.filter(photo => photo.category === 'product');
     const gadabay = yaylaqPhotoOptions.filter(photo => photo.src.includes('/gedebey-collection/'));
-    expect(products).toHaveLength(173);
+    expect(products).toHaveLength(193);
     expect(gadabay).toHaveLength(21);
     expect(new Set(yaylaqPhotoOptions.map(photo => photo.src)).size).toBe(yaylaqPhotoOptions.length);
     for (const photo of [...products, ...gadabay]) {
