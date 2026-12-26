@@ -34,7 +34,7 @@ function CategoryAtlasCard({ category, index }: { category: AtlasCategory; index
   return (
     <li className="category-atlas-item" data-layout={featured ? 'photo' : 'index'}
       style={{ '--atlas-reveal-end': `${16 + Math.min(index, 8)}%` } as CSSProperties}>
-      <Link className="category-atlas-card" href={catalogCategoryHref(category.id)} prefetch={false}>
+      <Link className="category-atlas-card" href={category.slug ? `/categories/${encodeURIComponent(category.slug)}` : catalogCategoryHref(category.id)}>
         <span className="category-atlas-visual">
           <Image src={category.image || category.imageUrl || ''} fallback={categoryPhoto(category)}
             alt="" fill sizes={sizes} />
@@ -60,7 +60,7 @@ export function CategoryStrip({ categories, loading, failed, retry }: {
 }) {
   const headingId = useId();
   const visible = categories.filter(category => category && typeof category.id === 'string' && category.id && typeof category.name === 'string' && category.name.trim()
-    && !category.archived && category.isActive !== false);
+    && !category.archived && category.isActive !== false && countProducts(category) !== 0);
   visible.sort((a, b) => Number(countProducts(b) !== 0) - Number(countProducts(a) !== 0)
     || Number(Boolean(b.isFeatured)) - Number(Boolean(a.isFeatured)));
 

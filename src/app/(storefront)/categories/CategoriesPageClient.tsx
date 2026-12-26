@@ -70,9 +70,9 @@ export function CategoriesPageClient({ initialCategories, siteTitle }: { initial
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [sortBy, setSortBy] = useState<"name" | "products" | "featured">("products");
   const [showFeatured, setShowFeatured] = useState(false);
-  const [showOnlyActive, setShowOnlyActive] = useState(true);
+  const [showOnlyPopulated, setShowOnlyPopulated] = useState(true);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
-  const filterScope = JSON.stringify([search, showFeatured, showOnlyActive, sortBy]);
+  const filterScope = JSON.stringify([search, showFeatured, showOnlyPopulated, sortBy]);
   const [pageWindow, setPageWindow] = useState({ scope: filterScope, count: 12 });
   const visibleCount = pageWindow.scope === filterScope ? pageWindow.count : 12;
 
@@ -103,8 +103,8 @@ export function CategoriesPageClient({ initialCategories, siteTitle }: { initial
     result = result.filter((c) => !c.archived);
 
     // Aktivlik
-    if (showOnlyActive) {
-      result = result.filter((c) => c.archived !== true);
+    if (showOnlyPopulated) {
+      result = result.filter((c) => (c._count?.products ?? c.productsCount ?? 0) > 0);
     }
 
     // Önə çıxanlar
@@ -132,7 +132,7 @@ export function CategoriesPageClient({ initialCategories, siteTitle }: { initial
     }
 
     return result;
-  }, [categories, deferredSearch, showOnlyActive, showFeatured, sortBy]);
+  }, [categories, deferredSearch, showOnlyPopulated, showFeatured, sortBy]);
 
   // Pagination
   const displayed = filtered.slice(0, visibleCount);
@@ -142,14 +142,14 @@ export function CategoriesPageClient({ initialCategories, siteTitle }: { initial
   const activeFilterCount = [
     search,
     showFeatured,
-    !showOnlyActive,
+    !showOnlyPopulated,
   ].filter(Boolean).length;
 
   // ─── Handlers ──────────────────────────────────────────────────────────────
   const clearAllFilters = useCallback(() => {
     setSearch("");
     setShowFeatured(false);
-    setShowOnlyActive(true);
+    setShowOnlyPopulated(true);
     setSortBy("products");
     setPageWindow({ scope: JSON.stringify(["", false, true, "products"]), count: 12 });
   }, []);
@@ -330,7 +330,7 @@ export function CategoriesPageClient({ initialCategories, siteTitle }: { initial
               <button
                 onClick={() => {
                   setShowFeatured(false);
-                  setShowOnlyActive(true);
+                  setShowOnlyPopulated(true);
                   setSearch("");
                 }}
                 className="text-xs text-emerald-600 hover:text-emerald-700 font-medium hidden sm:block"
@@ -353,8 +353,8 @@ export function CategoriesPageClient({ initialCategories, siteTitle }: { initial
               {showFeatured && (
                 <FilterPill label="Önə çıxanlar" onRemove={() => setShowFeatured(false)} />
               )}
-              {!showOnlyActive && (
-                <FilterPill label="Arxivdəkilər də" onRemove={() => setShowOnlyActive(true)} />
+              {!showOnlyPopulated && (
+                <FilterPill label="Boş kateqoriyalar da" onRemove={() => setShowOnlyPopulated(true)} />
               )}
               <button
                 onClick={clearAllFilters}
@@ -389,11 +389,11 @@ export function CategoriesPageClient({ initialCategories, siteTitle }: { initial
                 <label className="flex items-center gap-2 text-sm text-slate-600">
                   <input
                     type="checkbox"
-                    checked={!showOnlyActive}
-                    onChange={() => setShowOnlyActive(!showOnlyActive)}
+                    checked={!showOnlyPopulated}
+                    onChange={() => setShowOnlyPopulated(!showOnlyPopulated)}
                     className="rounded text-emerald-600 focus:ring-emerald-500"
                   />
-                  Arxivdəkiləri də göstər
+                  Boş kateqoriyaları da göstər
                 </label>
                 <button
                   onClick={clearAllFilters}

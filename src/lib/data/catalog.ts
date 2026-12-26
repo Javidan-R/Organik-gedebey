@@ -8,7 +8,7 @@ import { withDbRetry } from '@/lib/db/retry';
 
 export const getPublicCategory = cache(async (slug: string) => {
   if (!slug || slug.length > 180) return null;
-  const [category] = await db.select({
+  const [category] = await withDbRetry(() => db.select({
     id: categories.id,
     name: categories.name,
     slug: categories.slug,
@@ -19,7 +19,7 @@ export const getPublicCategory = cache(async (slug: string) => {
     metaKeywords: categories.metaKeywords,
   }).from(categories).where(and(
     eq(categories.slug, slug), eq(categories.isActive, true), eq(categories.archived, false),
-  )).limit(1);
+  )).limit(1));
   return category ?? null;
 });
 
@@ -40,7 +40,7 @@ export async function getPublicCatalog({ page = 1, limit = 100, search, category
     !includeAllCategories && categoryId ? eq(products.categoryId, categoryId) : undefined,
   )).groupBy(products.categoryId).as('category_counts');
 
-  const pageQuery = db.select({ product: products, category: categories }).from(products)
+  const pageQuery = () => db.select({ product: products, category: categories }).from(products)
     .leftJoin(categories, and(eq(categories.id, products.categoryId),
       eq(categories.archived, false), eq(categories.isActive, true)))
     .where(filter).orderBy(desc(products.createdAt), asc(products.id)).limit(limit).offset((page - 1) * limit);
@@ -49,7 +49,7 @@ export async function getPublicCatalog({ page = 1, limit = 100, search, category
      hər iki mərhələ ayrıca protect olunur. */
   const retry = { retries: 3, baseDelayMs: 200, maxDelayMs: 2200 } as const;
   const [rows, categoryResults, [count]] = await withDbRetry(() => Promise.all([
-    pageQuery,
+    pageQuery(),
     includeCategories ? db.select({ category: categories, total: categoryCounts.total }).from(categories)
       .leftJoin(categoryCounts, eq(categoryCounts.categoryId, categories.id))
       .where(and(eq(categories.archived, false), eq(categories.isActive, true),

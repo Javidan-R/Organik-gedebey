@@ -60,7 +60,7 @@ const ActiveFilterPill = ({ label, onRemove }: { label: string; onRemove: () => 
 // ============================================================
 // Əsas Səhifə Komponenti
 // ============================================================
-export default function CategoryPageClient({ slug }: { slug: string }) {
+export default function CategoryPageClient({ slug, categoryId, initialData }: { slug: string; categoryId: string; initialData?: CategoryCatalog }) {
   const { scrollY } = useScroll();
   const [showScrollTop, setShowScrollTop] = useState(false);
   useMotionValueEvent(scrollY, 'change', value => setShowScrollTop(value > 500));
@@ -76,6 +76,8 @@ export default function CategoryPageClient({ slug }: { slug: string }) {
       })}`, { signal }),
       true,
     ),
+    initialData,
+    initialDataUpdatedAt: initialData?.pagination?.hasMore ? 0 : undefined,
     staleTime: 60_000,
     retry: (attempt, error) => attempt < 2 && !(error instanceof RequestError && error.status < 500),
   })
@@ -100,7 +102,7 @@ export default function CategoryPageClient({ slug }: { slug: string }) {
   const windowKey = JSON.stringify([searchTerm, sortBy, minPrice, maxPrice, showOnlyInStock, onlyDiscounted, minRating, onlyNew, viewMode])
   const visibleCount = productWindow.key === windowKey ? productWindow.count : 12
   
-  const category = catalog.data?.categories[0]
+  const category = catalog.data?.categories.find(item => item.id === categoryId)
   const catalogTime = catalog.dataUpdatedAt
   const filteredProducts = useMemo(() => {
     if (!category || !products) return []
@@ -169,7 +171,7 @@ export default function CategoryPageClient({ slug }: { slug: string }) {
     </div>
   )
   
-  if (catalog.error instanceof RequestError && catalog.error.status === 404) return notFound()
+  if (!category && catalog.error instanceof RequestError && catalog.error.status === 404) return notFound()
   if (!category) return (
     <div className="mx-auto max-w-xl px-4 py-12 text-center" role="status">
       <p>Kateqoriya məlumatları yüklənmədi.</p>
@@ -398,6 +400,7 @@ export default function CategoryPageClient({ slug }: { slug: string }) {
               </p>
             </div>
             
+            {catalog.isError && <div role="status" className="mb-4 rounded-xl border border-store-border p-4">Məhsullar yenilənmədi. <button type="button" onClick={() => void catalog.refetch()} className="font-semibold underline">Yenidən yoxla</button></div>}
             <AnimatePresence mode="wait">
               {filteredProducts.length === 0 ? (
                 <motion.div
@@ -409,7 +412,7 @@ export default function CategoryPageClient({ slug }: { slug: string }) {
                 >
                   <Package className="w-16 h-16 text-emerald-200 mx-auto mb-4" />
                   <h3 className="text-xl font-bold text-slate-700">Nəticə tapılmadı</h3>
-                  <p className="text-slate-500 mt-2">Filtirləri dəyişdirin və ya axtarış sözünü yeniləyin.</p>
+                  <p className="text-slate-500 mt-2">{activeFilterCount ? 'Filtrləri dəyişdirin və ya axtarış sözünü yeniləyin.' : 'Hazırda bu kateqoriyada məhsul yoxdur.'}</p>
                   <button onClick={clearAllFilters} className="mt-6 px-6 py-2 bg-store-brand text-store-on-brand rounded-full font-semibold">Filtrləri təmizlə</button>
                 </motion.div>
               ) : (
