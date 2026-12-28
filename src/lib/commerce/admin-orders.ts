@@ -1,7 +1,11 @@
 /** Build admin filters using an exclusive Baku calendar boundary, on every server timezone. */
-export function buildOrderSearch(filters: { search: string; status: string; paymentStatus: string; dateRange: string; page: number }, now = new Date()) {
+export function buildOrderSearch(filters: { search: string; status: string; paymentStatus: string; dateRange: string; page: number; from?: string; to?: string; attention?: string }, now = new Date()) {
   const params = new URLSearchParams({ search: filters.search.trim(), status: filters.status, paymentStatus: filters.paymentStatus, page: String(filters.page), limit: '50' });
-  if (filters.dateRange !== 'all') {
+  if (filters.attention && filters.attention !== 'all') params.set('attention', filters.attention);
+  if (filters.dateRange === 'custom') {
+    if (filters.from) params.set('dateFrom', filters.from);
+    if (filters.to) params.set('dateTo', filters.to);
+  } else if (['today', 'week', 'month'].includes(filters.dateRange)) {
     const local = new Date(now.getTime() + 4 * 3_600_000);
     const today = local.toISOString().slice(0, 10);
     const start = new Date(`${today}T00:00:00Z`);
@@ -36,4 +40,28 @@ export function orderDateBoundary(value: string, end = false): Date {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) throw new Error('Tarix düzgün deyil');
   return date;
+}
+
+export function parseOrderListFilters(params: Pick<URLSearchParams, 'get'>) {
+  const pick = (key: string, choices: readonly string[]) => {
+    const value = params.get(key);
+    return value && choices.includes(value) ? value : 'all';
+  };
+  return {
+    search: params.get('search')?.slice(0, 100) ?? '',
+    status: pick('status', ['PENDING','CONFIRMED','PREPARING','READY_FOR_DELIVERY','OUT_FOR_DELIVERY','DELIVERED','CANCELLED','REFUNDED']),
+    paymentStatus: pick('paymentStatus', ['UNPAID','PAID','PARTIALLY_REFUNDED','REFUNDED']),
+    fulfillment: pick('fulfillment', ['pickup','delivery','pos']),
+    attention: pick('attention', ['stale','unassigned','unpaid']),
+    from: params.get('from') ?? '', to: params.get('to') ?? '',
+    dateRange: params.get('from') || params.get('to') ? 'custom' : pick('dateRange', ['today','week','month','custom']),
+  };
+}
+
+export function validOrderDateInterval(from: string | null, to: string | null) {
+  try {
+    const start = from ? orderDateBoundary(from) : undefined;
+    const end = to ? orderDateBoundary(to, true) : undefined;
+    return !start || !end || start < end;
+  } catch { return false; }
 }

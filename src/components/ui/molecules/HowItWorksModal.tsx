@@ -195,6 +195,8 @@ export function HowItWorksModal({
     if (open) {
       setStep(isCheckout ? 3 : 0);
       setErrors({});
+      setQuote(undefined);
+      setSubmitError('');
       setDeliveryMethod('delivery');
       setPaymentMethod('CASH_ON_DELIVERY');
       setPickupTimeSlot('');
@@ -219,7 +221,13 @@ export function HowItWorksModal({
     paymentMethod,
     note: note.trim() || undefined,
   };
-  const fingerprint = JSON.stringify([payload, cartItems]);
+  /* Fingerprint yalnız stabil sahələri saxlayır — stok/şəkil kimi 30 saniyədən
+     bir yenilənən sahələr quote-u etibarsız etməməlidir. Qiymət dəyişikliyi isə
+     serverdə expectedPrice yoxlaması ilə tutulur. */
+  const fingerprint = JSON.stringify([
+    payload,
+    cartItems.map(item => [item.id, item.name, item.variant, item.qty, item.price]),
+  ]);
   const price = quote?.fingerprint === fingerprint ? quote.price : undefined;
   const offer = price ?? basketPrice;
   const reviewing = Boolean(price);
@@ -244,10 +252,10 @@ export function HowItWorksModal({
     if (!firstName.trim()) errs.firstName = "Ad tələb olunur";
     if (!lastName.trim()) errs.lastName = "Soyad tələb olunur";
 
-    const cleanPhone = phone.replace(/\s+/g, "");
+    const cleanPhone = phone.replace(/[\s()-]/g, "");
     if (!cleanPhone) {
       errs.phone = "Telefon nömrəsi tələb olunur";
-    } else if (!/^[0-9+]{9,15}$/.test(cleanPhone)) {
+    } else if (!/^\+?[0-9]{9,15}$/.test(cleanPhone)) {
       errs.phone = "Düzgün nömrə daxil edin (məs: +994501234567)";
     }
 
@@ -434,13 +442,28 @@ export function HowItWorksModal({
                 )}
 
                 {reviewing ? (
-                  <dl className="space-y-3 rounded-2xl border border-ui-line p-4 text-sm">
+                  <div className="space-y-3">
+                    <ul className="divide-y divide-ui-line rounded-2xl border border-ui-line" aria-label="Sifarişin tərkibi">
+                      {cartItems.map(item => (
+                        <li key={item.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm">
+                          <span className="min-w-0">
+                            <span className="block truncate font-semibold text-ui-ink">{item.name}</span>
+                            <span className="text-[11px] text-ui-muted">
+                              {[item.variant, `${item.qty} ədəd`].filter(Boolean).join(' · ')}
+                            </span>
+                          </span>
+                          <strong className="shrink-0 tabular-nums">{(item.price * item.qty).toFixed(2)} ₼</strong>
+                        </li>
+                      ))}
+                    </ul>
+                    <dl className="space-y-3 rounded-2xl border border-ui-line p-4 text-sm">
                     <div><dt className="font-bold">Əlaqə</dt><dd>{payload.firstName} {payload.lastName} · {payload.phone}</dd></div>
                     <div><dt className="font-bold">{deliveryMethod === 'delivery' ? 'Çatdırılma ünvanı' : 'Mağazadan təhvil'}</dt>
                       <dd>{payload.deliveryAddress ? formatDeliveryAddress(payload.deliveryAddress) : `${pickupDate} · ${payload.pickupTimeSlot?.replace('-', '–')} (Bakı vaxtı)`}</dd></div>
                     <div><dt className="font-bold">Ödəniş</dt><dd>{deliveryMethod === 'pickup' ? 'Mağazada nağd — özünüz götürəndə ödəyəcəksiniz' : paymentLabel(payload.paymentMethod)}</dd></div>
                     {payload.note && <div><dt className="font-bold">Qeyd</dt><dd>{payload.note}</dd></div>}
-                  </dl>
+                    </dl>
+                  </div>
                 ) : <>
                 {/* Çatdırılma Növü */}
                 <div className="grid grid-cols-2 min-w-0 gap-2 sm:gap-3">

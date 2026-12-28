@@ -11,27 +11,33 @@ const TEMPLATES_QUERY_KEY = ['basket-templates'];
 // ═══════════════════════════════════════════════════════════
 async function fetchPublicTemplates(params?: {
   type?: string;
+  placement?: 'home-table';
   limit?: number;
 }, signal?: AbortSignal): Promise<TableTemplate[]> {
   const searchParams = new URLSearchParams();
   if (params?.type) searchParams.set('type', params.type);
+  if (params?.placement) searchParams.set('placement', params.placement);
   if (params?.limit) searchParams.set('limit', String(params.limit));
 
   const queryString = searchParams.toString();
   const url = `/api/basket-templates${queryString ? `?${queryString}` : ''}`;
 
-  const data = await requestJson<{ templates: TableTemplate[] }>(url, { signal });
+  const boundedSignal = signal && typeof AbortSignal.any === 'function' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.any([signal, AbortSignal.timeout(10_000)]) : signal;
+  const data = await requestJson<{ templates: TableTemplate[] }>(url, { signal: boundedSignal });
   return data.templates || [];
 }
 
 export function useBasketTemplates(params?: {
   type?: string;
+  placement?: 'home-table';
   limit?: number;
 }) {
   return useQuery({
     queryKey: [...TEMPLATES_QUERY_KEY, 'public', params],
     queryFn: ({ signal }) => fetchPublicTemplates(params, signal),
     staleTime: 60_000,
+    retry: false,
   });
 }
 

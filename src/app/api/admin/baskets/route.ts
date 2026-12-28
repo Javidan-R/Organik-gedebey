@@ -14,7 +14,7 @@ import {
   basketMedia,
   basketProducts,
 } from '@/lib/db/schema';
-import { eq, and, desc, like, inArray, sql, type SQL } from 'drizzle-orm';
+import { eq, and, desc, like, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { basketMediaWriteSchema } from '@/lib/validations/basketMedia';
 import { logger } from '@/lib/logger';
@@ -64,6 +64,7 @@ export async function GET(request: NextRequest) {
     const type = searchParams.get('type');
     const status = searchParams.get('status');
     const search = searchParams.get('search');
+    const showArchived = searchParams.get('showArchived') !== 'false';
 
     const conditions: SQL[] = [];
     if (type) {
@@ -73,6 +74,7 @@ export async function GET(request: NextRequest) {
     }
     if (status === 'active') conditions.push(eq(baskets.isActive, true));
     else if (status === 'archived') conditions.push(eq(baskets.archived, true));
+    else if (!showArchived) conditions.push(or(eq(baskets.archived, false), isNull(baskets.archived))!);
     if (search) conditions.push(like(baskets.name, `%${search}%`));
 
     const basketsData = await db

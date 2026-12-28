@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { products } from "@/lib/db/schema";
+import { visibleProducts } from "@/lib/db/product-visibility";
 import { and, eq, gte, or, desc } from "drizzle-orm";
 import { logger } from '@/lib/logger';
 
@@ -16,7 +17,7 @@ export async function GET() {
       .from(products)
       .where(
         and(
-          eq(products.archived, false),
+          visibleProducts,
           or(
             eq(products.isNewArrival, true),
             gte(products.createdAt, twoDaysAgo) // ← Date obyekti

@@ -4,13 +4,13 @@ import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useOfferQuantity } from '@/hooks/useOfferQuantity';
 import { useCustomizeCatalogBasket } from '@/hooks/useCustomizeCatalogBasket';
 import { BasketIdeasCatalog } from '@/components/ui/organisms/BasketIdeasCatalog';
-import { HomeTablePlanner } from '@/components/ui/organisms/HomeMarketing';
+import { HomeTablePlanner } from '@/components/storefront/table/HomeTablePlanner';
 import { useProgressiveStorefrontCatalog } from '@/hooks/useStorefrontCatalog';
 import type { Product } from '@/lib/store';
 import type { getPublicCatalog } from '@/lib/data/catalog';
 import { BasketContentsModal } from '@/components/storefront/baskets/BasketContentsModal';
 import { BasketCompareModal } from '@/components/storefront/baskets/BasketCompareModal';
-import { basketComposition } from '@/lib/commerce/basket-composition';
+import { BasketCompositionList } from '@/components/storefront/baskets/BasketCompositionList';
 import { farmBasketImages } from '@/data/basket-campaign';
 import { basketOffer } from '@/lib/commerce/basket-offer';
 import { RealActivityBadge } from '@/components/activity/StorefrontActivity';
@@ -18,16 +18,16 @@ import { BasketTestimonials } from '@/components/activity/BasketTestimonials';
 
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
-  motion, AnimatePresence, useScroll, useTransform,
+  motion, AnimatePresence, useTransform,
   useMotionValue, useSpring,
 } from '@/lib/motion';
 import {
-  ShoppingCart, Leaf, Sparkles, Check, Truck, Search, ShieldCheck, Heart,
-  Gift, Package, Eye, Mountain, Trees, Droplets, Star, Award,
-  SlidersHorizontal, Share2, MessageCircle, Send, Copy, ArrowRight, Box, Clock, Flame, HelpCircle, Scale, Percent,
+  ShoppingCart, Sparkles, Check, Truck, Search, ShieldCheck, Heart,
+  Gift, Package, Mountain, Award,
+  SlidersHorizontal, Share2, MessageCircle, Send, Copy, ArrowRight, Clock, Flame, HelpCircle, Scale, Percent,
   Crown, Trophy, Lightbulb, Rocket, Wallet,
   CircleDollarSign, MapPin, Moon, ChevronUp,
-  ChevronDown, Grid3x3, List, Sun, Globe,
+  ChevronDown, Grid3x3, List, Sun, Globe, Waves,
 } from 'lucide-react';
 import { useBasketStore } from '@/stores/basketStore';
 import Image from '@/components/StorefrontImage';
@@ -40,6 +40,7 @@ import type { Basket } from '@/types/basket';
 
 type BasketAddItem = Parameters<ReturnType<typeof useBasketStore.getState>['addItem']>[0];
 import { formatCurrency, resolveImageUrl } from '@/utils/product';
+import './basket-catalog.css';
 
 // ═══════════════════════════════════════════════════════════════════
 // 🎨 VISUAL CONSTANTS
@@ -90,27 +91,7 @@ function useRecentBaskets(): string[] {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// 🎭 FLOATING ELEMENTS
-// ═══════════════════════════════════════════════════════════════════
-const FloatingVillageElement = ({
-  icon: Icon,
-  delay,
-  x,
-  y,
-}: {
-  icon: React.ComponentType<{ className?: string }>;
-  delay: number;
-  x: string | number;
-  y: string | number;
-}) => (
-  <div aria-hidden="true" className="yaylaq-basket-float fixed pointer-events-none select-none z-0 text-emerald-900/30"
-    style={{ left: x, top: y, animationDelay: `${delay}s` }}>
-    <Icon className="w-20 h-20" />
-  </div>
-);
-
-// ═══════════════════════════════════════════════════════════════════
-// 📊 LIVE VIEWER TICKER
+// Kataloq məlumatları
 // ═══════════════════════════════════════════════════════════════════
 const LiveBasketViewerTicker = () => <RealActivityBadge scope="baskets" />;
 const LiveBasketPurchasePopup = () => <div className="flex justify-center"><RealActivityBadge scope="baskets" kind="orders" /></div>;
@@ -128,10 +109,10 @@ const TrustStrip = () => (
   <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-6">
     <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
       {[
-        { icon: ShieldCheck, title: '100% Qatqısız', desc: 'Sertifikatlı kənd', color: 'emerald' },
-        { icon: Truck, title: '24-48 Saat', desc: 'Soyuduculu nəqliyyat', color: 'amber' },
+        { icon: ShieldCheck, title: 'Məhsul seçimi', desc: 'Tərkibi ilə tanış olun', color: 'emerald' },
+        { icon: Truck, title: 'Çatdırılma', desc: 'Ünvana uyğun xidmət', color: 'amber' },
         { icon: Gift, title: 'Hədiyyə Həsir', desc: 'Xüsusi toxunma', color: 'rose' },
-        { icon: Mountain, title: 'Yaylaq Mənbəyi', desc: '2200m yüksəklik', color: 'purple' },
+        { icon: Mountain, title: 'Bölgə seçimi', desc: 'Mənşəyinə görə baxın', color: 'purple' },
       ].map((item, i) => {
         const colorClasses: Record<string, string> = {
           emerald: 'bg-emerald-100 border-emerald-300 text-emerald-900',
@@ -182,7 +163,7 @@ const HowItWorksSection = () => (
       {[
         { step: '1', icon: Search, title: 'Seçin', desc: 'Kataloqdan istədiyiniz hazır səbəti seçin', color: 'emerald' },
         { step: '2', icon: SlidersHorizontal, title: 'Fərdiləşdirin', desc: 'Tərkibi dəyişin və öz zövqünüzə uyğunlaşdırın', color: 'amber' },
-        { step: '3', icon: Truck, title: 'Alın', desc: 'Sifariş verin, 24-48 saat ərzində qapınızda', color: 'rose' },
+        { step: '3', icon: Truck, title: 'Alın', desc: 'Sifariş verin, təhvil üsulunu seçin', color: 'rose' },
       ].map((s, i) => {
         const colorClasses: Record<string, string> = {
           emerald: 'from-emerald-500 to-teal-600',
@@ -219,11 +200,11 @@ const HowItWorksSection = () => (
 const TrendingBadgesStrip = ({ baskets }: { baskets: Basket[] }) => {
   const stats = useMemo(() => {
     return {
-      trending: baskets.filter((b) => b.trending).length || 12,
-      premium: baskets.filter((b) => b.bestseller).length || 8,
-      new: baskets.filter((b) => b.new).length || 5,
-      bestseller: baskets.filter((b) => b.bestseller).length || 15,
-      gift: baskets.filter((b) => b.source === 'custom').length || 22,
+      trending: baskets.filter((b) => b.trending).length,
+      premium: baskets.filter((b) => b.variants?.some(v => v.variant === 'premium')).length,
+      new: baskets.filter((b) => b.new).length,
+      bestseller: baskets.filter((b) => b.bestseller).length,
+      gift: baskets.filter((b) => b.type === 'custom').length,
     };
   }, [baskets]);
 
@@ -253,6 +234,7 @@ const TrendingBadgesStrip = ({ baskets }: { baskets: Basket[] }) => {
     </section>
   );
 };
+
 
 // ═══════════════════════════════════════════════════════════════════
 // 🎉 OCCASION PICKER
@@ -342,7 +324,7 @@ function BasketCardRustic3D({
 }: {
   allProducts: Product[];
   item: Basket;
-  onAdd: (data: BasketAddItem, cardElement: HTMLElement | null) => void;
+  onAdd: (data: BasketAddItem, cardElement: HTMLElement | null) => number;
   onCustomize: (basket: Basket, variantId?: string) => Promise<boolean>;
   customizing: boolean;
   isWishlisted: boolean;
@@ -378,7 +360,11 @@ function BasketCardRustic3D({
   }, [pX, pY]);
   const handleImgLeave = useCallback(() => { pX.set(0); pY.set(0); }, [pX, pY]);
 
-  const offer = basketOffer(item, selectedVariant);
+  // Kataloq yenilənəndə itmiş variant ID-sinə yapışıb qalmasın
+  const effectiveVariantId = item.variants?.some((v) => v.id === selectedVariant)
+    ? selectedVariant
+    : undefined;
+  const offer = basketOffer(item, effectiveVariantId);
   const variantData = offer.variant;
   const unitPrice = offer.price;
   const [qty, setQty] = useOfferQuantity(item.id, variantData?.id, Math.min(100, offer.stock));
@@ -400,7 +386,7 @@ function BasketCardRustic3D({
       toast.error(`Bu paket üçün limit ${Math.min(100, stockLevel)} ədəddir. Səbətinizdə ${alreadyAdded} ədəd var.`);
       return;
     }
-    onAdd(
+    const addedCount = onAdd(
       {
         basketId: item.id,
         variantId: variantData?.id || 'std',
@@ -422,14 +408,10 @@ function BasketCardRustic3D({
           variantData?.extras?.map((e) =>
             typeof e === 'string' ? e : e.extra
           ) || [],
-        customConfig: {
-          basePrice: unitPrice,
-          gifts: [],
-          note: '',
-        },
       },
       cardRef.current
     );
+    if (addedCount < 1) return;
     setAdded(true);
     setTimeout(() => setAdded(false), 1600);
   }, [item, variantData, qty, unitPrice, originalPrice, discount, imageUrl, isOutOfStock, stockLevel, onAdd]);
@@ -495,7 +477,7 @@ function BasketCardRustic3D({
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: '-30px' }}
       transition={{ duration: 0.5, ease: 'easeOut' }}
-      className="group relative"
+      className="basket-catalog-card group relative min-w-0"
     >
       <motion.div
         onMouseMove={handleMouseMove}
@@ -559,7 +541,7 @@ function BasketCardRustic3D({
                 <Flame className="w-3 h-3" /> Son {stockLevel}!
               </motion.span>
             )}
-            {item.source === 'custom' && (
+            {(item.source === 'custom' || item.type === 'custom') && (
               <span className="bg-emerald-700 text-white text-[11px] font-black px-3 py-1 rounded-full shadow-lg flex items-center gap-1.5 uppercase tracking-wider">
                 <Sparkles className="w-3.5 h-3.5 text-amber-300" /> Fərdi
               </span>
@@ -645,7 +627,7 @@ function BasketCardRustic3D({
           </div>
         </div>
 
-        <div className="p-6 sm:p-7 space-y-4 bg-store-surface">
+        <div className="p-4 sm:p-5 space-y-4 bg-store-surface">
           <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed font-semibold">
             {item.description}
           </p>
@@ -656,7 +638,7 @@ function BasketCardRustic3D({
               <span className="text-[11px] font-black uppercase text-slate-400 tracking-wider block">
                 Paket:
               </span>
-              <div className="flex gap-2 bg-[#FAF7F2] p-1.5 rounded-2xl border-2 border-[#E3D7C3]">
+              <div className="flex flex-wrap gap-2 bg-[#FAF7F2] p-1.5 rounded-2xl border-2 border-[#E3D7C3]">
                 {item.variants.map((v) => (
                   <motion.button
                     key={v.id}
@@ -667,90 +649,27 @@ function BasketCardRustic3D({
                       setSelectedVariant(v.id);
                       setQty(1);
                     }}
-                    className={`flex-1 py-2 rounded-xl text-xs font-black uppercase transition-all shadow-sm ${
+                    className={`flex-1 min-h-11 px-2 rounded-xl text-xs font-black uppercase transition-all shadow-sm ${
                       variantData?.id === v.id
                         ? 'bg-emerald-900 text-white shadow-md'
                         : 'text-slate-600 hover:text-slate-950 bg-white/60'
                     }`}
                   >
-                    {v.variant}
+                    {({ econom: 'Ekonom', standard: 'Standart', premium: 'Premium' })[v.variant]}
+                    <span className="block text-[10px] font-normal">{v.stock > 0 ? formatCurrency(Number(v.price)) : 'Tükənib'}</span>
                   </motion.button>
                 ))}
               </div>
             </div>
           )}
 
-          {/* CONTENTS — real product cards (paylaşılan helper) */}
-          {(() => {
-            const compRows = (item.products || []).filter(
-              (comp) => !comp.basketVariantId || comp.basketVariantId === variantData?.id
-            );
-            const cards = basketComposition(item, variantData?.id, allProducts);
-            if (cards.length === 0) return null;
-            return (
-              <div className="p-3.5 bg-gradient-to-br from-[#FAF7F2] to-[#F4EDDF] rounded-3xl border-2 border-[#E3D7C3] space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-black text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
-                    <Box className="w-3.5 h-3.5 text-emerald-800" /> Tərkib · {compRows.length} növ
-                  </span>
-                  <span className="text-[9px] font-black uppercase tracking-widest text-emerald-800 bg-emerald-100/80 border border-store-line px-2 py-0.5 rounded-full">
-                    {variantData?.variant || 'Paketi'}
-                  </span>
-                </div>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {cards.slice(0, 4).map((c, idx) => (
-                    <motion.div
-                      key={c.key}
-                      initial={{ opacity: 0, y: 10, scale: 0.95 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      transition={{ delay: idx * 0.06, type: 'spring', stiffness: 300, damping: 20 }}
-                      title={`${c.name} — ×${c.qty}${c.origin ? ` · ${c.origin}` : ''}`}
-                      className="group relative rounded-xl overflow-hidden bg-store-surface border border-[#D9CBB5] shadow-sm hover:border-emerald-400 hover:shadow-md hover:-translate-y-0.5 transition-all duration-300"
-                    >
-                      <div className="relative aspect-square">
-                        {c.image ? (
-                          <Image src={c.image} alt={c.name} fill className="object-cover transition-transform duration-500 group-hover:scale-110" sizes="80px" />
-                        ) : (
-                          <div className="w-full h-full grid place-items-center bg-[#EFE8DA] text-emerald-800"><Box className="w-5 h-5" /></div>
-                        )}
-                        <span className="absolute top-1 left-1 bg-slate-950/80 text-white text-[8px] font-black px-1.5 py-0.5 rounded-full">×{c.qty}</span>
-                        {c.highlight && (
-                          <span className="absolute top-1 right-1 bg-amber-400 text-amber-950 rounded-full p-0.5 shadow-md" title="Ulduz məhsul">
-                            <Star className="w-2.5 h-2.5 fill-current" />
-                          </span>
-                        )}
-                      </div>
-                      <div className="px-1 py-1">
-                        <p className="text-[8px] font-black text-slate-900 leading-tight line-clamp-2 min-h-[16px]">{c.name}</p>
-                        <p className="text-[8px] font-bold text-emerald-800 mt-0.5">{c.lineTotal === null ? '' : `${c.lineTotal.toFixed(2)} ₼`}</p>
-                      </div>
-                    </motion.div>
-                  ))}
-                  {compRows.length > 4 && (
-                    <motion.button
-                      type="button"
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      transition={{ delay: 0.3 }}
-                      onClick={() => setShowContents(true)}
-                      className="rounded-xl bg-emerald-900/90 text-white flex flex-col items-center justify-center aspect-square border border-emerald-700 hover:bg-emerald-800 transition cursor-pointer"
-                      aria-label="Tam tərkibi gör"
-                    >
-                      <span className="text-sm font-black">+{compRows.length - 4}</span>
-                      <span className="text-[8px] font-bold uppercase">bax</span>
-                    </motion.button>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowContents(true)}
-                  className="w-full inline-flex items-center justify-center gap-1.5 pt-1 text-[10px] font-black uppercase tracking-wider text-emerald-800 hover:text-emerald-950 underline underline-offset-4 transition"
-                >
-                  <Eye className="w-3.5 h-3.5" /> Tam tərkibi şəkillərlə bax
-                </button>
-              </div>
-            );
-          })()}
+          <BasketCompositionList
+            basket={item}
+            variantId={variantData?.id}
+            products={allProducts}
+            compact
+            onViewAll={() => setShowContents(true)}
+          />
 
           {/* TƏRKİB MODALI */}
           <BasketContentsModal
@@ -927,7 +846,7 @@ export default function UltimateBasketsPage({ initialBaskets, initialProducts }:
   const productCatalog = useProgressiveStorefrontCatalog(initialProducts ?? { products: [], categories: [], pagination: { page: 1, limit: 100, total: 0, totalPages: 0, hasMore: true } });
   const allProducts = useMemo(() => [...new Map([...storedProducts, ...(productCatalog.data?.products ?? [])].map(product => [product.id, product])).values()], [storedProducts, productCatalog.data?.products]);
   const currentCartTotal = useApp((s) => s.cartTotal());
-  const catalog = useBaskets(undefined, initialBaskets);
+  const catalog = useBaskets({ allPages: true }, initialBaskets);
   const { data: baskets, isLoading } = catalog;
   const addItem = useBasketStore(state => state.addItem);
   const { isWishlisted, toggle: toggleWishlist } = useWishlistStorage();
@@ -935,6 +854,7 @@ export default function UltimateBasketsPage({ initialBaskets, initialProducts }:
   const [activeTab, setActiveTab] = useState<'all' | 'catalog' | 'custom'>('all');
   const [selectedRegion, setSelectedRegion] = useState<string>('all');
   const [selectedBudget, setSelectedBudget] = useState<string>('all');
+  const [availableOnly, setAvailableOnly] = useState(false);
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [sortBy, setSortBy] = useState<'popular' | 'price_asc' | 'price_desc' | 'newest'>('popular');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -943,29 +863,11 @@ export default function UltimateBasketsPage({ initialBaskets, initialProducts }:
     Array<{ id: number; startX: number; startY: number }>
   >([]);
 
-  const { scrollYProgress } = useScroll();
-  const heroY = useTransform(scrollYProgress, [0, 0.3], [0, -60]);
 
   const { customize: handleCustomizeBasket, pendingBasketId } = useCustomizeCatalogBasket();
 
   const handleAddToBasket = useCallback(
     (basketItem: BasketAddItem, cardElement: HTMLElement | null) => {
-      if (cardElement) {
-        const rect = cardElement.getBoundingClientRect();
-        const particleId = Date.now();
-        setFlyingParticles((prev) => [
-          ...prev,
-          {
-            id: particleId,
-            startX: rect.left + rect.width / 2,
-            startY: rect.top + rect.height / 3,
-          },
-        ]);
-        setTimeout(() => {
-          setFlyingParticles((prev) => prev.filter((p) => p.id !== particleId));
-        }, 650);
-      }
-
       // 🔥 TAM SƏBƏT BİR ELEMENT KİMİ
       const added = addItem({
         basketId: basketItem.basketId,
@@ -985,8 +887,25 @@ export default function UltimateBasketsPage({ initialBaskets, initialProducts }:
         customConfig: basketItem.customConfig,
       });
 
+      if (added > 0 && cardElement && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const rect = cardElement.getBoundingClientRect();
+        const particleId = Date.now();
+        setFlyingParticles((prev) => [
+          ...prev,
+          {
+            id: particleId,
+            startX: rect.left + rect.width / 2,
+            startY: rect.top + rect.height / 3,
+          },
+        ]);
+        setTimeout(() => {
+          setFlyingParticles((prev) => prev.filter((p) => p.id !== particleId));
+        }, 650);
+      }
+
       if (added > 0) toast.success(`${basketItem.basketName} səbətə qoyuldu! 🧺🌾`);
       else toast.error('Səbət limiti və ya stok qalığını yoxlayın');
+      return added;
     },
     [addItem]
   );
@@ -1004,10 +923,11 @@ export default function UltimateBasketsPage({ initialBaskets, initialProducts }:
 
   const filteredBaskets = useMemo(() => {
     if (!baskets) return [];
-    let list = [...baskets].filter((b) => !b.archived);
-    if (activeTab === 'catalog') list = list.filter((b) => b.source === 'catalog' || !b.source);
+    let list = [...baskets].filter((b) => !b.archived && b.isActive !== false);
+    if (availableOnly) list = list.filter(b => basketOffer(b).available);
+    if (activeTab === 'catalog') list = list.filter((b) => b.source === 'catalog' || (!b.source && b.type !== 'custom'));
     else if (activeTab === 'custom')
-      list = list.filter((b) => b.source === 'custom' && b.status === 'approved');
+      list = list.filter((b) => (b.source === 'custom' && b.status === 'approved') || (!b.source && b.type === 'custom'));
     if (selectedRegion !== 'all') list = list.filter((b) => b.type === selectedRegion);
     if (selectedBudget !== 'all') {
       const ranges: Record<string, [number, number]> = {
@@ -1018,31 +938,31 @@ export default function UltimateBasketsPage({ initialBaskets, initialProducts }:
       };
       const [min, max] = ranges[selectedBudget] || [0, Infinity];
       list = list.filter((b) => {
-        const p = Number(b.variants?.[0]?.price || 0);
+        const p = basketOffer(b).price;
         return p >= min && p < max;
       });
     }
     if (searchTerm.trim()) {
-      const q = searchTerm.toLowerCase();
+      const q = searchTerm.trim().toLocaleLowerCase('az');
       list = list.filter(
         (b) =>
-          b.name?.toLowerCase().includes(q) ||
-          b.description?.toLowerCase().includes(q) ||
-          b.origin?.toLowerCase().includes(q)
+          b.name?.toLocaleLowerCase('az').includes(q) ||
+          b.description?.toLocaleLowerCase('az').includes(q) ||
+          b.origin?.toLocaleLowerCase('az').includes(q)
       );
     }
     if (sortBy === 'price_asc')
       list.sort(
-        (a, b) => Number(a.variants?.[0]?.price || 0) - Number(b.variants?.[0]?.price || 0)
+        (a, b) => basketOffer(a).price - basketOffer(b).price
       );
     else if (sortBy === 'price_desc')
       list.sort(
-        (a, b) => Number(b.variants?.[0]?.price || 0) - Number(a.variants?.[0]?.price || 0)
+        (a, b) => basketOffer(b).price - basketOffer(a).price
       );
     else if (sortBy === 'newest')
       list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     return list;
-  }, [baskets, activeTab, selectedRegion, selectedBudget, searchTerm, sortBy]);
+  }, [baskets, activeTab, selectedRegion, selectedBudget, searchTerm, sortBy, availableOnly]);
 
 
   // Son baxılan səbətlər — axtarış/filtr aktivdirsə gizlət
@@ -1106,31 +1026,7 @@ export default function UltimateBasketsPage({ initialBaskets, initialProducts }:
         </motion.div>
       ))}
 
-      <div className="hidden lg:block">
-        <FloatingVillageElement icon={Mountain} delay={0} x="4%" y="18%" />
-        <FloatingVillageElement icon={Trees} delay={2} x="92%" y="24%" />
-        <FloatingVillageElement icon={Leaf} delay={1} x="86%" y="68%" />
-        <FloatingVillageElement icon={Droplets} delay={3} x="6%" y="74%" />
-      </div>
-
-      {/* HERO */}
-      <motion.section
-        style={{ y: heroY }}
-        className="relative pt-20 pb-24 sm:pt-28 sm:pb-32 px-4 sm:px-6 text-center overflow-hidden bg-gradient-to-b from-[#EFE8DA] via-[#FAF7F2] to-[#FAF7F2] border-b-2 border-[#D4C3A3]"
-      >
-        {/* Ambient parlaq kürələr */}
-        <motion.div
-          aria-hidden
-          className="absolute -top-32 -left-32 w-[34rem] h-[34rem] rounded-full bg-emerald-700/10 blur-3xl pointer-events-none"
-          animate={{ x: [0, 40, 0], y: [0, 30, 0] }}
-          transition={{ duration: 14, repeat: Infinity, ease: 'easeInOut' }}
-        />
-        <motion.div
-          aria-hidden
-          className="absolute -bottom-40 -right-24 w-[30rem] h-[30rem] rounded-full bg-amber-500/10 blur-3xl pointer-events-none"
-          animate={{ x: [0, -50, 0], y: [0, -25, 0] }}
-          transition={{ duration: 18, repeat: Infinity, ease: 'easeInOut' }}
-        />
+      <section className="basket-catalog-hero relative overflow-hidden">
         <div className="max-w-6xl mx-auto space-y-6 relative z-10 lg:grid lg:grid-cols-[1.02fr_0.98fr] lg:items-center lg:gap-12 lg:space-y-0 lg:text-left">
           <div className="space-y-6">
           <motion.div
@@ -1139,8 +1035,7 @@ export default function UltimateBasketsPage({ initialBaskets, initialProducts }:
             className="inline-flex items-center gap-2.5 bg-[#E3D7C3] text-store-ink px-6 py-2.5 rounded-full text-xs font-black uppercase tracking-wider border-2 border-[#CFC0A6] shadow-sm"
           >
             <Sparkles
-              className="w-4 h-4 text-emerald-800 animate-spin"
-              style={{ animationDuration: '6s' }}
+              className="w-4 h-4 text-emerald-800"
             />
             Hazır və fərdi hədiyyə səbətləri
           </motion.div>
@@ -1186,10 +1081,10 @@ export default function UltimateBasketsPage({ initialBaskets, initialProducts }:
 
           <BasketCollectionPhoto />
         </div>
-      </motion.section>
+      </section>
 
       {/* FREE DELIVERY */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 -mt-8 relative z-20">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-5 relative z-20">
         <DeliveryGoal subtotal={currentCartTotal} />
       </section>
 
@@ -1351,6 +1246,7 @@ export default function UltimateBasketsPage({ initialBaskets, initialProducts }:
               { key: 'gence', label: 'Gəncə', icon: Sun },
               { key: 'gedebey', label: 'Gədəbəy', icon: Mountain },
               { key: 'sheki', label: 'Şəki', icon: Crown },
+              { key: 'lenkaran', label: 'Lənkəran', icon: Waves },
               { key: 'ramazan', label: 'Ramazan', icon: Moon },
             ].map((t) => {
               const isActive = selectedRegion === t.key;
@@ -1398,7 +1294,7 @@ export default function UltimateBasketsPage({ initialBaskets, initialProducts }:
             <span className="text-xs font-black text-slate-800 uppercase tracking-wider">
               {filteredBaskets.length} səbət tapıldı
             </span>
-            {(searchTerm || selectedRegion !== 'all' || selectedBudget !== 'all' || activeTab !== 'all') && (
+            {(searchTerm || selectedRegion !== 'all' || selectedBudget !== 'all' || activeTab !== 'all' || availableOnly) && (
               <button
                 type="button"
                 onClick={() => {
@@ -1406,6 +1302,7 @@ export default function UltimateBasketsPage({ initialBaskets, initialProducts }:
                   setSelectedRegion('all');
                   setSelectedBudget('all');
                   setActiveTab('all');
+                  setAvailableOnly(false);
                 }}
                 className="ml-1 text-[10px] font-black text-rose-600 hover:text-rose-700 uppercase tracking-wider underline underline-offset-2"
               >
@@ -1414,6 +1311,11 @@ export default function UltimateBasketsPage({ initialBaskets, initialProducts }:
             )}
           </motion.div>
         </div>
+        <div className="basket-stock-toolbar">
+          <label><input type="checkbox" checked={availableOnly} onChange={event => setAvailableOnly(event.target.checked)} /> Yalnız stokda olanlar</label>
+          <button type="button" disabled={catalog.isFetching} onClick={() => void catalog.refetch()}>{catalog.isFetching ? 'Yenilənir…' : 'Stoku yenilə'}</button>
+        </div>
+        {catalog.isError && baskets && <p role="status" className="my-2 text-sm text-amber-800">Kataloq yenilənmədi. Son yüklənmiş məlumat göstərilir.</p>}
         {isLoading ? (
           <div role="status" aria-label="Səbətlər yüklənir" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {Array.from({ length: 3 }, (_, index) => (
@@ -1427,8 +1329,8 @@ export default function UltimateBasketsPage({ initialBaskets, initialProducts }:
             ))}
           </div>
         ) : filteredBaskets.length === 0 ? (
-          <div className="p-20 rounded-[3rem] border-2 border-dashed border-[#D4C3A3] bg-store-surface text-center space-y-4 shadow-xl">
-            <Package className="w-16 h-16 text-slate-300 mx-auto animate-bounce" />
+          <div className="p-6 sm:p-12 rounded-[2rem] border-2 border-dashed border-[#D4C3A3] bg-store-surface text-center space-y-4 shadow-xl">
+            <Package className="w-16 h-16 text-slate-300 mx-auto" />
             <h3 className="text-2xl font-black text-slate-900">Səbət tapılmadı</h3>
             <p className="text-sm text-slate-600 max-w-md mx-auto font-medium">
               Fərdi konstruktordan istifadə edərək öz səbətinizi yaradın.

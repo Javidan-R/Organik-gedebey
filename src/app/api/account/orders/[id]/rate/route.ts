@@ -29,6 +29,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
+    const { id } = await params;
+    if (!z.uuid().safeParse(id).success) {
+      return NextResponse.json({ error: 'Order not found' }, { status: 404 })
+    }
+
     const body = await req.json()
     const validatedData = ratingSchema.parse(body)
 

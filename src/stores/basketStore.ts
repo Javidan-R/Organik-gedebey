@@ -341,10 +341,22 @@ export const useBasketStore = create<BasketStore>()(
           if (!basket) return { ...item, stock: 0 };
           const offer = basketOffer(basket, item.variantId);
           if (!offer.variant) return { ...item, stock: 0 };
+          const textContents = (offer.variant.contents ?? [])
+            .map(entry => (typeof entry === 'string' ? entry : entry?.content))
+            .filter((value): value is string => typeof value === 'string' && value.trim().length > 0);
+          const compositionContents = (basket.products ?? [])
+            .filter(row => !row.basketVariantId || row.basketVariantId === item.variantId)
+            .map(row => `${row.productName?.trim() || 'Məhsul'} × ${row.quantity}${row.unit ? ` ${row.unit}` : ''}`.trim());
+          const contents = textContents.length ? textContents : compositionContents;
+          const extras = (offer.variant.extras ?? [])
+            .map(entry => (typeof entry === 'string' ? entry : entry?.extra))
+            .filter((value): value is string => typeof value === 'string' && value.trim().length > 0);
           return {
             ...item, price: offer.price, stock: offer.available ? offer.stock : 0,
             originalPrice: offer.originalPrice ?? undefined, discountPercent: offer.discountPercent,
             basketName: basket.name, variantName: offer.variant.variant,
+            image: resolveImageUrl(basket.media?.[0], item.image),
+            contents, extras, contentCount: contents.length,
           };
         }));
         return items === state.items ? state : { items };

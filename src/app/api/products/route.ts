@@ -6,6 +6,7 @@ import { logger } from '@/lib/logger';
 const querySchema = z.object({
   page: z.coerce.number().int().min(1).max(10000).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(100),
+  tableOccasion: z.enum(['breakfast', 'family', 'gift']).optional(),
   search: z.string().trim().max(100).optional(),
   categoryId: z.string().uuid().optional(),
   categorySlug: z.string().trim().min(1).max(180).optional(),

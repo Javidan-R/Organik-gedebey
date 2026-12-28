@@ -1,31 +1,137 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Bell, Volume2, VolumeX } from 'lucide-react';
+import Link from 'next/link';
+import { useAdminAuth } from '@/hooks/useAdminAuth';
 import { useAuthStore } from '@/lib/auth-store';
+import { requestJson } from '@/lib/api/client';
+import type { Notification } from '@/types/notification';
 import toast from 'react-hot-toast';
 
 export function NotificationListener() {
-  const userId = useAuthStore(state => state.user?.id);
+  const pathname = usePathname();
+  return pathname.startsWith('/admin') ? <AdminNotificationListener /> : <CustomerNotificationListener />;
+}
+
+function AdminNotificationListener() {
+  const { user } = useAdminAuth();
+  return <NotificationMonitor admin userId={user?.id} />;
+}
+
+function CustomerNotificationListener() {
+  const user = useAuthStore(state => state.user);
+  return <NotificationMonitor admin={false} userId={user?.role === 'CUSTOMER' ? user.id : undefined} />;
+}
+
+function NotificationMonitor({ admin, userId }: { admin: boolean; userId?: string }) {
+  const client = useQueryClient();
+  const context = useRef<AudioContext | null>(null);
+  const seen = useRef<{ key: string; ids: Set<string> } | null>(null);
+  const [sound, setSound] = useState(false);
+  const key = admin ? 'admin' : 'customer';
+  const canListen = Boolean(userId);
+  const queryKey = [key, 'notifications', userId, 'list'] as const;
+  const countQuery = useQuery({
+    queryKey: [key, 'notifications', userId, 'unread'],
+    enabled: canListen && admin,
+    queryFn: async ({ signal }) => (await requestJson<{ count: number }>('/api/notifications/unread-count', { signal, cache: 'no-store' })).count,
+    staleTime: 12_000,
+    refetchInterval: 20_000,
+    refetchIntervalInBackground: false,
+    retry: false,
+  });
+  const query = useQuery({
+    queryKey,
+    enabled: canListen,
+    queryFn: async ({ signal }) => (await requestJson<{ notifications: Notification[] }>(
+      `/api/notifications?limit=50${admin ? '' : '&scope=customer'}`, { signal, cache: 'no-store' }
+    )).notifications,
+    staleTime: 12_000,
+    refetchInterval: 20_000,
+    refetchIntervalInBackground: false,
+    retry: false,
+  });
+
+  useEffect(() => () => { void context.current?.close().catch(() => {}); context.current = null; }, []);
 
   useEffect(() => {
-    if (!userId) return;
+    if (!canListen || !userId) return;
     let disposed = false;
     let unsubscribe: (() => void) | undefined;
-
     void import('@/lib/pusher/client').then(({ subscribeToNotifications }) => {
-      if (disposed) return;
-      unsubscribe = subscribeToNotifications(userId, notification => {
-        toast.success(notification.title, { duration: 3000, position: 'top-right' });
+      if (!disposed) unsubscribe = subscribeToNotifications(userId, () => {
+        void client.invalidateQueries({ queryKey: [key, 'notifications', userId] });
       });
-    }).catch(() => {
-      // The inbox remains available when the realtime client cannot load.
-    });
+    }).catch(() => {});
+    return () => { disposed = true; unsubscribe?.(); };
+  }, [canListen, userId, client, key]);
 
-    return () => {
-      disposed = true;
-      unsubscribe?.();
-    };
-  }, [userId]);
+  function playAlert() {
+    const audio = context.current;
+    if (!audio || audio.state !== 'running') return;
+    const oscillator = audio.createOscillator();
+    const gain = audio.createGain();
+    const start = audio.currentTime;
+    oscillator.type = 'sine';
+    oscillator.frequency.setValueAtTime(840, start);
+    oscillator.frequency.exponentialRampToValueAtTime(620, start + .18);
+    gain.gain.setValueAtTime(.0001, start);
+    gain.gain.exponentialRampToValueAtTime(.13, start + .025);
+    gain.gain.exponentialRampToValueAtTime(.0001, start + .24);
+    oscillator.connect(gain).connect(audio.destination);
+    oscillator.start(start);
+    oscillator.stop(start + .25);
+  }
 
-  return null;
+  async function toggleSound() {
+    if (sound) {
+      setSound(false);
+      return;
+    }
+    try {
+      context.current ??= new AudioContext();
+      await context.current.resume();
+      setSound(true);
+      playAlert();
+    } catch { toast.error('Səs aktivləşdirilmədi'); }
+  }
+
+  useEffect(() => {
+    if (!canListen || !query.data) return;
+    const identity = `${key}:${userId}`;
+    const previous = seen.current;
+    const ids = new Set(query.data.map(item => item.id));
+    seen.current = { key: identity, ids };
+    if (!previous || previous.key !== identity) return;
+    const fresh = query.data.filter(item => !previous.ids.has(item.id) && !item.isRead);
+    if (!fresh.length) return;
+    for (const item of fresh.slice(0, 3)) {
+      const href = item.refType === 'ORDER' && item.refId
+        ? admin ? `/admin/orders/${item.refId}` : `/account/orders#${item.refId}`
+        : admin ? '/admin/notifications' : '/account/orders';
+      toast((t) => <div className="grid min-w-0 gap-1">
+        <strong className="text-sm">{item.title}</strong>
+        <p className="text-xs text-slate-600">{item.message}</p>
+        <Link href={href} onClick={() => toast.dismiss(t.id)} className="text-sm font-bold text-emerald-800">Ətraflı bax →</Link>
+      </div>, { id: `notice-${item.id}`, duration: 8500, icon: <Bell size={20} /> });
+    }
+    if (fresh.some(item => item.refType === 'ORDER')) {
+      void client.invalidateQueries({ queryKey: admin ? ['orders'] : ['account-orders'] });
+    }
+    if (sound) playAlert();
+  }, [query.data, canListen, key, userId, admin, client, sound]);
+
+  if (!canListen || !admin) return null;
+  const unread = countQuery.data ?? 0;
+  return <div className="fixed bottom-20 right-4 lg:bottom-5 z-[70] flex items-center gap-1 rounded-xl border border-emerald-200 bg-white p-1 shadow-lg">
+    <Link href="/admin/notifications" className="flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-bold text-emerald-900" aria-label="Bildirişlər">
+      <Bell size={19} />{unread > 0 && <span className="rounded-full bg-red-700 px-2 py-1 text-xs text-white">{unread}</span>}
+    </Link>
+    <button type="button" aria-pressed={sound} aria-label={sound ? 'Bildiriş səsini söndür' : 'Bildiriş səsini aktivləşdir'} onClick={() => void toggleSound()} className="grid min-h-11 min-w-11 place-items-center rounded-lg bg-emerald-50 text-emerald-900">
+      {sound ? <Volume2 size={19} /> : <VolumeX size={19} />}
+    </button>
+  </div>;
 }

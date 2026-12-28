@@ -1,6 +1,7 @@
 import { and, eq, desc, inArray, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { freshCampaigns, freshReservations, products, productVariants, productTags, freshRequests, users } from '@/lib/db/schema';
+import { visibleProducts } from '@/lib/db/product-visibility';
 export async function listFreshCampaigns(staff = false) {
   const rows = await db.select({ id: freshCampaigns.id, productId: freshCampaigns.productId, variantId: freshCampaigns.variantId,
     productName: products.name, variantName: productVariants.name, unit: productVariants.unit, unitPrice: productVariants.basePrice,
@@ -9,7 +10,7 @@ export async function listFreshCampaigns(staff = false) {
     paymentInstructions: freshCampaigns.paymentInstructions, updatedAt: freshCampaigns.updatedAt,
   }).from(freshCampaigns).innerJoin(products, eq(products.id, freshCampaigns.productId))
     .innerJoin(productVariants, eq(productVariants.id, freshCampaigns.variantId))
-    .where(staff ? undefined : and(eq(freshCampaigns.enabled, true), eq(products.archived, false), sql`${freshCampaigns.cutoffAt} > now()`,
+    .where(staff ? undefined : and(eq(freshCampaigns.enabled, true), visibleProducts, sql`${freshCampaigns.cutoffAt} > now()`,
       sql`exists (select 1 from ${productTags} where ${productTags.productId} = ${products.id} and ${productTags.tag} = 'upcoming')`))
     .orderBy(desc(freshCampaigns.arrivalAt)).limit(100);
   const ids = rows.map(r => r.id);

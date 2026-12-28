@@ -1,14 +1,16 @@
 // src/app/api/notifications/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAuth, AuthError } from '@/lib/auth';
+import { requireAuth, requireCustomerAuth, AuthError } from '@/lib/auth';
 import { NotificationService } from '@/lib/services/notificationService';
 import { logger } from '@/lib/logger';
 
 export async function GET(request: NextRequest) {
   try {
     const started = performance.now();
-    const { user } = await requireAuth(request, [
+    const { user } = request.nextUrl.searchParams.get("scope") === "customer"
+      ? await requireCustomerAuth(request)
+      : await requireAuth(request, [
       'ADMIN', 'SUPERADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'SELLER',
     ]);
 

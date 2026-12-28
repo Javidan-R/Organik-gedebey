@@ -57,6 +57,7 @@ import { Select } from "@/components/atoms/select";
 import { FilterState } from "@/utils/useProductFilter";
 import type { Product } from "@/types/products";
 import Link from "next/link";
+import './products-filters.css';
 
 const FreshTodayStoryModal = dynamic(() => import('@/components/ui/molecules/FreshTodayStoryModal').then(m => m.FreshTodayStoryModal), { ssr: false });
 
@@ -184,14 +185,10 @@ const CategorySwipeBar = memo(function CategorySwipeBar({
   onSelect: (id: string) => void;
 }) {
   return (
-    <div className="no-scrollbar flex items-center gap-2 overflow-x-auto py-2 px-1 -mx-1">
+    <div className="products-category-rail no-scrollbar flex items-center gap-2 overflow-x-auto py-2 px-1 -mx-1">
       <button
         onClick={() => onSelect("")}
-        className={`shrink-0 rounded-2xl px-4 py-2 text-xs font-bold transition-all shadow-xs ${
-          selectedId === ""
-            ? "bg-store-brand text-store-on-brand shadow-store scale-[1.02]"
-            : "border border-slate-200/80 bg-white text-slate-700 hover:border-emerald-300 hover:bg-emerald-50/30"
-        }`}
+        className={`products-category-chip${selectedId === "" ? " is-active" : ""}`}
       >
         🌿 Bütün Məhsullar
       </button>
@@ -201,11 +198,7 @@ const CategorySwipeBar = memo(function CategorySwipeBar({
           <button
             key={c.id}
             onClick={() => onSelect(c.id)}
-            className={`shrink-0 rounded-2xl px-4 py-2 text-xs font-bold transition-all shadow-xs ${
-              isSelected
-                ? "bg-store-brand text-store-on-brand shadow-store scale-[1.02]"
-                : "border border-slate-200/80 bg-white text-slate-700 hover:border-emerald-300 hover:bg-emerald-50/30"
-            }`}
+            className={`products-category-chip${isSelected ? " is-active" : ""}`}
           >
             {c.name}
           </button>
@@ -230,11 +223,7 @@ const FilterChip = memo(function FilterChip({
   return (
     <button
       onClick={onClick}
-      className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition-all active:scale-95 ${
-        active
-          ? "bg-store-brand text-store-on-brand shadow-store ring-2 ring-store-line"
-          : "border border-slate-200 bg-white text-slate-600 hover:border-emerald-300 hover:bg-slate-50"
-      }`}
+      className={`products-filter-chip${active ? " is-active" : ""}`}
     >
       <Icon className="h-3.5 w-3.5" />
       {label}
@@ -408,6 +397,7 @@ export function ProductsPageClient({
   const activeFilterCount = useMemo(() => {
     let count = 0;
     if (filters.searchTerm) count++;
+    if (filters.tag) count++;
     if (filters.categoryId) count++;
     if (filters.stockFilter !== "all") count++;
     if (filters.discountOnly) count++;
@@ -548,6 +538,12 @@ export function ProductsPageClient({
           />
         </div>
 
+        {filters.tag && <button type="button" onClick={() => handleFilterChange({ ...filters, tag: undefined })}
+          className="inline-flex min-h-11 items-center gap-2 self-start rounded-ui border border-ui-line px-3 text-sm font-semibold text-store-brand">
+          {filters.tag === 'mustTry' ? 'Mütləq dadılmalı' : filters.tag} <X size={16} aria-hidden="true" />
+          <span className="sr-only">Filtri sil</span>
+        </button>}
+
         {/* ─── Əsas Filter Nəzarət Paneli (Desktop & Tablet) ─── */}
         <div className="hidden lg:block">
           <ProductFilter
@@ -563,15 +559,17 @@ export function ProductsPageClient({
           <div className="relative flex-1">
             <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
-              type="text"
+              type="search"
+              aria-label="Məhsul axtar"
               value={filters.searchTerm}
               onChange={(e) => handleFilterChange({ ...filters, searchTerm: e.target.value })}
               placeholder="Məhsul adı, kateqoriya axtar..."
-              className="w-full rounded-ui border border-ui-line bg-ui-surface py-2.5 pl-10 pr-4 text-xs font-semibold focus:border-emerald-600 focus:outline-none shadow-xs"
+              className="w-full rounded-ui border border-ui-line bg-ui-surface py-2.5 pl-10 pr-9 text-base font-semibold focus:border-emerald-600 focus:outline-none shadow-xs"
             />
             {filters.searchTerm && (
               <button
                 onClick={() => handleFilterChange({ ...filters, searchTerm: "" })}
+                aria-label="Axtarışı təmizlə"
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
               >
                 <X className="h-3.5 w-3.5" />
@@ -617,7 +615,7 @@ export function ProductsPageClient({
         </div>
 
         {/* Tez Seçim Çipləri (Quick Filters) */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
+        <div className="products-quick-filters flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
           <FilterChip
             active={filters.discountOnly}
             onClick={() => handleFilterChange({ ...filters, discountOnly: !filters.discountOnly })}

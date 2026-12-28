@@ -73,3 +73,85 @@
   from { opacity: .65; transform: translateY(1rem); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+/* ═══ Premium toast — react-hot-toast (.sf-toast) ═══
+   Tünd meşə glass kart: yumşaq spotlight, qızıl hairline,
+  .Brand ikon çipi. Bütün global toast-lar eyni görünüşü paylaşır. */
+
+.sf-toast {
+  --toast-ink: #f7efdd;
+  --toast-muted: #cfd8c4;
+  max-width: min(92vw, 27rem) !important;
+  padding: .8rem 1rem !important;
+  gap: .7rem !important;
+  border-radius: 1.15rem !important;
+  border: 1px solid rgba(231, 217, 164, .32) !important;
+  background:
+    radial-gradient(120% 160% at 0% 0%, rgba(231, 217, 164, .14), transparent 55%),
+    linear-gradient(140deg, rgba(24, 57, 43, .94), rgba(13, 39, 25, .95)) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(1.35);
+  backdrop-filter: blur(18px) saturate(1.35);
+  box-shadow:
+    0 18px 44px rgba(6, 20, 13, .42),
+    0 4px 12px rgba(6, 20, 13, .22),
+    inset 0 1px 0 rgba(255, 255, 255, .09) !important;
+  color: var(--toast-ink) !important;
+  font-family: var(--sf-body, system-ui, sans-serif) !important;
+  font-size: .85rem !important;
+  font-weight: 650 !important;
+  line-height: 1.45 !important;
+}
+
+/* Mesaj mətni — toast-un daxili flex-child-ı */
+.sf-toast > div:last-child {
+  color: var(--toast-ink);
+  font: inherit;
+}
+
+/* Custom ikon çipi (səbət / xəta) */
+.sf-toast-icon {
+  width: 36px !important;
+  height: 36px !important;
+  padding: 9px;
+  flex: none;
+  border-radius: 12px;
+  box-sizing: border-box;
+  background: rgba(143, 240, 182, .14);
+  color: #8ff0b6;
+  border: 1px solid rgba(143, 240, 182, .28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12);
+}
+
+.sf-toast--error .sf-toast-icon {
+  background: rgba(255, 157, 138, .13);
+  color: #ffb4a8;
+  border-color: rgba(255, 157, 138, .3);
+}
+
+/* Default (custom ikon-suz) toast-lar — yaşıl yoxlama ikonu */
+.sf-toast:not(.sf-toast--error):not(.sf-toast--success) svg {
+  color: #e7d9a4;
+}
+
+/* Zəif ekranlarda bir az kiçik */
+@media (max-width: 480px) {
+  .sf-toast {
+    max-width: calc(100vw - 2rem) !important;
+    padding: .72rem .9rem !important;
+    font-size: .8rem !important;
+    border-radius: 1rem !important;
+  }
+
+  .sf-toast-icon {
+    width: 32px !important;
+    height: 32px !important;
+    padding: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sf-toast {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

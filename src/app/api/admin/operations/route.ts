@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { and, asc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, lt, or, sql } from 'drizzle-orm';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { orders, orderItems, expenses } from '@/lib/db/schema';
 import { logger } from '@/lib/logger';
 import { roundMoney } from '@/lib/commerce/reporting';
-import { bakuToday, fillOperationDays, OPEN_STAGES, operationRange, percentageChange, shiftDate, STALE_MINUTES } from '@/lib/operations/contracts';
+import { bakuToday, fillOperationDays, operationRange, percentageChange, shiftDate } from '@/lib/operations/contracts';
+import { orderAttentionConditions } from '@/lib/db/order-attention';
 const headers = { 'Cache-Control': 'private, no-store' };
 
 export async function GET(request: NextRequest) {
@@ -17,10 +18,7 @@ export async function GET(request: NextRequest) {
     const range = operationRange(from, to);
     const selected = and(gte(orders.createdAt, range.start), lt(orders.createdAt, range.end));
     const delivered = and(selected, eq(orders.status, 'DELIVERED'));
-    const open = inArray(orders.status, [...OPEN_STAGES]);
-    const stale = and(open, lt(orders.updatedAt, new Date(now.getTime() - STALE_MINUTES * 60_000)));
-    const unassigned = and(inArray(orders.status, ['READY_FOR_DELIVERY', 'OUT_FOR_DELIVERY']), isNull(orders.pickupDate), isNull(orders.courierId));
-    const unpaidDelivered = and(eq(orders.status, 'DELIVERED'), eq(orders.paymentStatus, 'UNPAID'));
+    const { open, stale, unassigned, unpaid: unpaidDelivered } = orderAttentionConditions(now);
     const day = sql`to_char(${orders.createdAt} at time zone 'UTC' at time zone 'Asia/Baku', 'YYYY-MM-DD')`;
     // Aggregate on the server. Never download the full order history into dashboard state.
     const [stages, [totals], [previous], daily, payments, products, [cost], [expense], workStages, [work], attention] = await Promise.all([

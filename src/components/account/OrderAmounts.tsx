@@ -1,7 +1,7 @@
 import { analyticsMoney } from '@/lib/analytics/contracts';
-import type { OrderMoney } from '@/lib/commerce/order-view';
+import { paymentLabels, paymentMethodLabels, type OrderMoney } from '@/lib/commerce/order-view';
 
-export function OrderAmounts({ order, pickup }: { order: OrderMoney; pickup: boolean }) {
+export function OrderAmounts({ order, pickup }: { order: OrderMoney & { paymentMethod?: string; paymentStatus?: string }; pickup: boolean }) {
   const hasDiscount = Number(order.discountAmount) > 0;
   return (
     <dl className="space-y-2 rounded-ui-sm bg-ui-tint p-4 text-sm text-ui-ink">
@@ -12,6 +12,8 @@ export function OrderAmounts({ order, pickup }: { order: OrderMoney; pickup: boo
       {!pickup && (
         <div className="flex justify-between gap-3"><dt>Çatdırılma haqqı</dt><dd>{order.deliveryFee === null ? '—' : Number(order.deliveryFee) === 0 ? 'Pulsuz' : analyticsMoney(order.deliveryFee)}</dd></div>
       )}
+      {order.paymentMethod && <div className="flex justify-between gap-3"><dt>Ödəniş üsulu</dt><dd>{paymentMethodLabels[order.paymentMethod] ?? 'Digər'}</dd></div>}
+      {order.paymentStatus && <div className="flex justify-between gap-3"><dt>Ödəniş vəziyyəti</dt><dd className={order.paymentStatus === 'PAID' ? 'font-bold text-emerald-800' : ''}>{paymentLabels[order.paymentStatus] ?? order.paymentStatus}</dd></div>}
       <div className="flex justify-between gap-3 border-t border-slate-200 pt-2 font-bold"><dt>Yekun məbləğ</dt><dd>{analyticsMoney(order.total)}</dd></div>
     </dl>
   );

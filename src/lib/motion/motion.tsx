@@ -72,6 +72,11 @@ function resolveTarget(
   ctx: VariantContextValue,
   which: 'initial' | 'animate' | 'exit' | 'gesture',
 ): ResolvedTarget | null {
+  // Children inherit their parent's variant when they have no explicit target.
+  if (value === undefined && variants) {
+    if (which === 'animate') value = ctx.animateLabel;
+    if (which === 'initial') value = ctx.initialLabel;
+  }
   if (value === undefined || value === null || value === false) return null;
   if (value === true) return { target: {} };
 
@@ -88,23 +93,6 @@ function resolveTarget(
   if (isVariantsObject(value) && which !== 'gesture') {
     // animate={variants} halı — nadir; birbaşa target kimi qəbul et
     return { target: value as unknown as Target };
-  }
-  // Context label mirası (variants-ı olan uşaq, animate prop-su yoxdursa)
-  if (which === 'animate' && value === undefined && variants && ctx.animateLabel) {
-    const v = variants[ctx.animateLabel];
-    if (v) {
-      const { transition, ...target } = v;
-      return { target: target as Target, transition };
-      }
-    return null;
-  }
-  if (which === 'initial' && value === undefined && variants && ctx.initialLabel) {
-    const v = variants[ctx.initialLabel];
-    if (v) {
-      const { transition, ...target } = v;
-      return { target: target as Target, transition };
-    }
-    return null;
   }
   if (typeof value === 'object') {
     return { target: value as Target };
@@ -518,7 +506,7 @@ function createMotionComponent(tag: string) {
       setRefs(el);
     }, [setRefs]);
     const inViewOptions: ViewportOptions = viewport ?? {};
-    const inView = useInView({ current: inViewRef.current } as React.RefObject<HTMLElement>, inViewOptions);
+    const inView = useInView(inViewRef, inViewOptions, Boolean(whileInView));
     const prevInView = useRef(false);
     useEffect(() => {
       if (!mountedRef.current || !whileInView) return;

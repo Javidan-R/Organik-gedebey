@@ -55,11 +55,13 @@ const db = {
     return db.select(projection, columns);
   },
   select(projection, distinctColumns = []) {
+    let grouping = [];
     let name, predicate = () => true;
     const query = {
       from(table) { name = table.name; return query; },
       where(condition) { predicate = condition ?? predicate; return query; },
       limit() { return query; }, orderBy() { return query; }, for() { return query; },
+      groupBy(...columns) { grouping = columns; return query; },
       then(resolve, reject) {
         const seen = new Set();
         const matches = rows[name].filter(predicate).filter(row => {
@@ -69,6 +71,16 @@ const db = {
           seen.add(key);
           return true;
         });
+        if (grouping.length) {
+          const groups = new Map();
+          for (const item of matches) {
+            const key = JSON.stringify(grouping.map(column => item[column.key]));
+            groups.set(key, [...(groups.get(key) ?? []), item]);
+          }
+          const result = [...groups.values()].map(items => Object.fromEntries(Object.entries(projection).map(([key, column]) =>
+            [key, key === 'count' || key === 'total' ? items.length : key === 'revenue' ? items.reduce((sum, item) => sum + (item.paymentStatus === 'PAID' ? Number(item.total) : 0), 0).toFixed(2) : items[0][column.key]])));
+          return Promise.resolve(result).then(resolve, reject);
+        }
         const result = projection?.value?.aggregate === 'count' ? [{ value: matches.length }]
           : matches.map(row => projection ? Object.fromEntries(Object.entries(projection).map(([key, column]) => [key, row[column.key]])) : row);
         return Promise.resolve(result).then(resolve, reject);
@@ -117,7 +129,7 @@ const mocks = {
   'zustand': { create: creator => dependencyRequire('zustand/vanilla').createStore(creator) },
   'next/server': { NextResponse: { json: (body, { status = 200 } = {}) => ({ status, body }) } },
   '@/lib/db': { db }, '@/lib/db/schema': tables,
-  'drizzle-orm': { count, eq, and, inArray, desc: x => x, asc: x => x, sql, gte: () => () => true, lte: () => () => true },
+  'drizzle-orm': { count, eq, and, inArray, lt: (column,value) => row => row[column.key] < value, isNull: column => row => row[column.key] == null, notInArray: (column,values) => row => !values.includes(row[column.key]), notLike: (column,value) => row => !String(row[column.key]).startsWith(value.replace('%','')), desc: x => x, asc: x => x, sql, gte: () => () => true, lte: () => () => true },
   '@/lib/auth': { requireAuth: async () => ({ user: identity }), optionalAuth: async () => ({ user: identity }), requireCustomerAuth: async () => { if (!identity) throw new AuthError('Giriş tələb olunur', 401); return { user: identity }; }, AuthError },
   '@/lib/csrf': { requireCsrf: async () => { if (!csrfAllowed) throw new AuthError('CSRF', 403); } },
   '@/lib/logger': { logger: { info() {}, warn() {}, error() {} } },
@@ -834,4 +846,46 @@ test('implicit basket selection matches storefront and fabricated package IDs ca
   assert.equal((await post(data)).status, 201); assert.equal(rows.orderItems[0].basketVariantId, uuid(5));
   const invalid = { ...data, id: uuid(102), items: [{ ...data.items[0], basketVariantId: 'custom-fabricated' }] };
   assert.equal((await post(invalid)).status, 400); assert.equal(rows.orders.length, 1);
+});
+
+test('confirmed physical refund restores stock once and reverses the payment once', async () => {
+  await post(base()); const id = rows.orders[0].id;
+  for (const value of ['CONFIRMED', 'PREPARING', 'READY_FOR_DELIVERY', 'OUT_FOR_DELIVERY']) assert.equal((await status(id, value)).status, 200);
+  assert.equal((await status(id, 'DELIVERED', undefined, { paymentReceived: true })).status, 200);
+  assert.equal(rows.productVariants[0].stock, 2);
+  assert.equal((await status(id, 'REFUNDED', 'Qaytarılan məhsul', { refundCompleted: true, stockReturned: true })).status, 200);
+  assert.equal(rows.productVariants[0].stock, 3);
+  assert.equal((await status(id, 'REFUNDED', 'Qaytarılan məhsul', { refundCompleted: true, stockReturned: true })).status, 200);
+  assert.equal(rows.productVariants[0].stock, 3);
+  assert.equal(rows.financeLedger.length, 2);
+});
+
+test('a checkout review with an already committed request ID returns the existing order after stock changes', async () => {
+  const body = base();
+  assert.equal((await post(body)).status, 201);
+  rows.productVariants[0].stock = 0;
+  const recovered = await post(body, true);
+  assert.equal(recovered.status, 201);
+  assert.equal(recovered.body.order.id, rows.orders[0].id);
+  assert.equal(rows.orders.length, 1);
+});
+
+test('admin compact view counts items, preserves stage totals, and filters the stale queue', async () => {
+  identity.role = 'ADMIN';
+  const older = new Date(Date.now() - 61 * 60_000);
+  const newer = new Date();
+  rows.orders.push(
+    { id: uuid(81), status: 'PENDING', updatedAt: older, total: '10.00', paymentStatus: 'UNPAID' },
+    { id: uuid(82), status: 'PENDING', updatedAt: newer, total: '20.00', paymentStatus: 'UNPAID' },
+    { id: uuid(83), status: 'DELIVERED', updatedAt: newer, total: '30.00', paymentStatus: 'PAID' },
+  );
+  rows.orderItems.push({ id: uuid(91), orderId: uuid(81) }, { id: uuid(92), orderId: uuid(81) });
+  const report = await listOrders(requestTo('/api/orders?view=summary&status=PENDING'));
+  assert.equal(report.status, 200);
+  assert.equal(report.body.pagination.total, 2);
+  assert.equal(report.body.stageCounts.find(row => row.status === 'DELIVERED').count, 1);
+  assert.equal(report.body.orders.find(row => row.id === uuid(81))._count.items, 2);
+  const stale = await listOrders(requestTo('/api/orders?view=summary&attention=stale'));
+  assert.equal(stale.status, 200);
+  assert.deepEqual(stale.body.orders.map(order => order.id), [uuid(81)]);
 });

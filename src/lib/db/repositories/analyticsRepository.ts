@@ -19,6 +19,7 @@ import {
  
 } from '@/lib/db/schema';
 import { and, eq, gte, lt, sql, inArray } from 'drizzle-orm';
+import { visibleProducts } from '@/lib/db/product-visibility';
 import { categoryDailyStats, dailySnapshots, hourlySalesStats, productDailyStats } from '../schema/analytics';
 
 // Statuslar ki, "gəlir" hesabına daxil edilir — ləğv/refund xaric.
@@ -300,7 +301,7 @@ export async function getLowStockVariants() {
     .innerJoin(products, eq(productVariants.productId, products.id))
     .where(
       and(
-        eq(products.archived, false),
+        visibleProducts,
         sql`${productVariants.stock} <= COALESCE(${productVariants.minStock}, 10)`
       )
     )
@@ -317,7 +318,7 @@ export async function getOutOfStockVariants() {
     })
     .from(productVariants)
     .innerJoin(products, eq(productVariants.productId, products.id))
-    .where(and(eq(products.archived, false), eq(productVariants.stock, 0)));
+    .where(and(visibleProducts, eq(productVariants.stock, 0)));
 }
 
 // ────────────────────────────────────────────────────────────
@@ -490,7 +491,7 @@ export async function getVariantSalesVelocity(days = 14) {
         lt(productDailyStats.snapshotDate, endStr)
       )
     )
-    .where(eq(products.archived, false))
+    .where(visibleProducts)
     .groupBy(
       productVariants.id,
       productVariants.productId,

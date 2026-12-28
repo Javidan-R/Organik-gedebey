@@ -31,9 +31,12 @@ import {
 import Image from '@/components/StorefrontImage';
 import { BasketCampaign } from '@/components/ui/organisms/BasketCampaign';
 import { Button } from '@/components/atoms/button';
+import { OrderAmounts } from '@/components/account/OrderAmounts';
+import { OrderProgress } from '@/components/account/OrderProgress';
 import { OrderWhatsAppButton } from '@/components/account/OrderWhatsAppButton';
 import { RealActivityBadge, useStorefrontActivity } from '@/components/activity/StorefrontActivity';
-import { fulfillmentSummary, type OrderOverview } from '@/lib/commerce/order-view';
+import { fulfillmentSummary, isPickupOrder, paymentLabels, type OrderOverview } from '@/lib/commerce/order-view';
+import { resolveImageUrl } from '@/utils/product';
 import { deliveryProgress, STANDARD_DELIVERY_FEE } from '@/lib/commerce/rules';
 import type { BasketCustomConfig } from '@/stores/basketStore';
 
@@ -665,24 +668,74 @@ export const BasketItemCard = ({
 // ═══════════════════════════════════════════════════════════════════
 // 🧾 ORDER RECEIPT VIEW — sifariş təsdiq ekranı
 // ═══════════════════════════════════════════════════════════════════
-export const OrderReceiptView = ({ receipt }: { receipt: OrderOverview }) => {
+type ReceiptItem = {
+  id: string;
+  productName: string;
+  variantName?: string | null;
+  qty: number;
+  priceAtOrder?: string | number | null;
+  subtotal?: string | number | null;
+  product?: { images?: { url: string; displayOrder?: number | null }[] | null } | null;
+  basket?: { media?: { url: string; displayOrder?: number | null }[] | null } | null;
+};
+
+const receiptImage = (item: ReceiptItem): string | null => {
+  const media = [...(item.product?.images ?? []), ...(item.basket?.media ?? [])]
+    .filter(entry => typeof entry?.url === 'string' && entry.url.trim())
+    .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
+  return media[0]?.url ?? null;
+};
+
+export const OrderReceiptView = ({ receipt }: { receipt: OrderOverview & { items?: ReceiptItem[] } }) => {
   const fulfillment = fulfillmentSummary(receipt);
+  const pickup = isPickupOrder(receipt);
+  const items = receipt.items ?? [];
   return (
-    <main className="mx-auto max-w-lg px-4 py-12">
-      <section className="ui-panel space-y-5 p-store">
-        <header className="space-y-2">
-          <CheckCircle className="text-emerald-700" size={36} />
-          <h1 className="text-2xl font-black text-store-ink">Sifarişiniz qeydə alındı</h1>
-          <p className="text-sm text-slate-600">{receipt.pickupDate ? 'Mağazanın təsdiqi gözlənilir. Mağazaya getməzdən əvvəl sifarişin təhvilə hazır olduğunu hesabınızdan yoxlayın.' : 'Mağazanın təsdiqi gözlənilir. Sifarişin vəziyyətini hesabınızdan izləyə bilərsiniz.'}</p>
+    <main className="mx-auto max-w-3xl px-4 py-8 sm:py-12">
+      <section className="overflow-hidden rounded-3xl border border-emerald-200 bg-white shadow-sm">
+        <header className="bg-emerald-950 p-6 text-white sm:p-9">
+          <span className="mb-4 inline-flex rounded-full bg-emerald-800 p-3"><CheckCircle size={30} /></span>
+          <h1 className="text-3xl font-bold sm:text-4xl">Sifarişiniz qeydə alındı</h1>
+          <p className="mt-3 max-w-lg text-sm leading-relaxed text-emerald-100">Mağazanın təsdiqi gözlənilir. Sifarişin vəziyyətini hesabınızdan izləyə bilərsiniz.</p>
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/20 p-3">
+            <span className="font-semibold">{receipt.orderNumber}</span>
+            <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-950">{paymentLabels[receipt.paymentStatus] ?? receipt.paymentStatus}</span>
+          </div>
         </header>
-        <dl className="space-y-2 rounded-ui-sm bg-ui-tint p-4 text-sm">
-          <div className="flex justify-between gap-3"><dt>Sifariş nömrəsi</dt><dd className="font-bold">{receipt.orderNumber}</dd></div>
-          <div className="flex justify-between gap-3"><dt>Yekun məbləğ</dt><dd className="font-bold">{Number(receipt.total).toFixed(2)} ₼</dd></div>
-          <div><dt className="font-semibold">{fulfillment.label}</dt><dd>{fulfillment.detail}</dd></div>
-        </dl>
-        <div className="flex flex-wrap items-start gap-3">
-          <Link href={`/account/orders#${receipt.id}`} className="storefront-buy-button inline-flex items-center px-4 py-2 font-semibold">Sifarişi izlə</Link>
-          <OrderWhatsAppButton orderId={receipt.id} />
+        <div className="grid gap-5 p-5 sm:p-8">
+          <OrderProgress compact dates={receipt} status={receipt.status} pickup={pickup} />
+          <div className="rounded-xl border border-emerald-100 p-4 text-sm">
+            <h2 className="font-bold">{fulfillment.label}</h2>
+            <p className="mt-1 break-words text-slate-600">{fulfillment.detail}</p>
+          </div>
+          {items.length > 0 && (
+            <ul className="divide-y divide-slate-100 rounded-xl border border-slate-100" aria-label="Sifarişin tərkibi">
+              {items.map(item => {
+                const image = receiptImage(item);
+                return (
+                  <li key={item.id} className="flex items-center gap-3 px-3 py-2.5 text-sm">
+                    <span className="relative size-10 shrink-0 overflow-hidden rounded-lg bg-slate-100">
+                      {image
+                        // eslint-disable-next-line @next/next/no-img-element
+                        ? <img src={resolveImageUrl(image)} alt="" loading="lazy" className="h-full w-full object-cover" />
+                        : <Package size={16} className="absolute inset-0 m-auto text-slate-300" />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold text-slate-800">{item.productName}</span>
+                      <span className="text-xs text-slate-500">{item.qty} ədəd{item.variantName ? ` · ${item.variantName}` : ''}</span>
+                    </span>
+                    {item.subtotal != null && <b className="shrink-0 text-slate-800">{Number(item.subtotal).toFixed(2)} ₼</b>}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <OrderAmounts order={receipt} pickup={pickup} />
+          <div className="flex flex-wrap items-center gap-3">
+            <Link href={`/account/orders#${receipt.id}`} className="storefront-buy-button inline-flex min-h-12 flex-1 items-center justify-center rounded-xl px-4 py-2 font-semibold">Sifarişi izlə</Link>
+            <OrderWhatsAppButton orderId={receipt.id} />
+          </div>
+          <Link href="/products" className="text-center text-sm font-semibold text-emerald-800">Alış-verişə davam et</Link>
         </div>
       </section>
     </main>

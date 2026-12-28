@@ -1,6 +1,6 @@
 // src/app/(storefront)/cart/page.tsx
 'use client';
-import { browserUuid } from '@/lib/browser-uuid';
+import { checkoutCartIdentity, checkoutDigest, clearCheckoutAttempt, markCheckoutSubmitted, readPendingCheckout, resolveCheckoutAttempt, type CheckoutAttempt } from '@/lib/commerce/checkout-attempt';
 import { type OrderOverview } from '@/lib/commerce/order-view';
 
 import { useApp, useHasHydrated} from '@/lib/store';
@@ -46,7 +46,7 @@ const HowItWorksModal = dynamic(
 // 🛒 MAIN CART PAGE
 // ═══════════════════════════════════════════════════════════════════
 export default function CartPage() {
-  const checkoutAttempt = useRef<{ fingerprint: string; id: string } | null>(null);
+  const checkoutAttempt = useRef<CheckoutAttempt | null>(null);
   const orderInFlight = useRef(false);
   const hasHydrated = useHasHydrated();
   const cart = useApp(state => state.cart);
@@ -77,6 +77,37 @@ export default function CartPage() {
     }) || basketItems.some(item => item.quantity > item.stock || item.stock <= 0);
   const [showCheckoutModal, setShowCheckoutModal] = useState(false);
   const [receipt, setReceipt] = useState<OrderOverview>();
+  const [recoveredOrder, setRecoveredOrder] = useState<OrderOverview>();
+  const cartIdentity = useMemo(() => checkoutCartIdentity(cart, basketItems), [cart, basketItems]);
+
+  useEffect(() => {
+    if (!hasHydrated || !sessionReady || !isAuthenticated || !user?.id) return;
+    const account = user.id;
+    let pending;
+    try { pending = readPendingCheckout(account); } catch { return; }
+    if (!pending) return;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const response = await fetch(`/api/orders/${encodeURIComponent(pending.id)}`, { credentials: 'include', signal: controller.signal, cache: 'no-store' });
+        if (!response.ok) return;
+        const result = await response.json() as { order?: OrderOverview };
+        const digest = await checkoutDigest(cartIdentity);
+        if (controller.signal.aborted || !result.order || result.order.id !== pending.id) return;
+        clearCheckoutAttempt(account, pending.id);
+        if (digest && digest === pending.cartDigest &&
+          checkoutCartIdentity(useApp.getState().cart, useBasketStore.getState().items) === cartIdentity) {
+          setReceipt(result.order);
+          clearCart();
+          clearBasketItems();
+        } else {
+          // The customer may have added new products after the submitted order.
+          setRecoveredOrder(result.order);
+        }
+      } catch { /* A retry can still reuse the existing order ID. */ }
+    })();
+    return () => controller.abort();
+  }, [hasHydrated, sessionReady, isAuthenticated, user?.id, cartIdentity, clearCart, clearBasketItems]);
 
   const productCartTotal = useMemo(
     () =>
@@ -186,7 +217,7 @@ export default function CartPage() {
         id: item.cartItemId,
         type: 'basket' as const,
         name: item.basketName,
-        variant: item.variantName,
+        variant: ({ econom: 'Ekonom', standard: 'Standart', premium: 'Premium' } as Record<string, string>)[item.variantName] ?? item.variantName,
         qty: item.quantity,
         price: item.price,
         image: resolveImageUrl(item.image, '/placeholder.jpg'),
@@ -319,9 +350,9 @@ export default function CartPage() {
       orderInFlight.current = true;
       try {
         const fingerprint = JSON.stringify(orderData);
-        if (!checkoutAttempt.current || checkoutAttempt.current.fingerprint !== fingerprint) {
-          checkoutAttempt.current = { fingerprint, id: browserUuid() };
-        }
+        const account = user?.id ?? '';
+        checkoutAttempt.current = await resolveCheckoutAttempt(account, fingerprint, checkoutAttempt.current);
+        if (expectedPrice && account) await markCheckoutSubmitted(account, checkoutAttempt.current, cartIdentity);
 
         // 30s timeout — asılı qalan sorğu sonsuza qədər "göndərilir" vəziyyətində qalmır
         const controller = new AbortController();
@@ -350,6 +381,8 @@ export default function CartPage() {
           throw new Error(`Serverdən gözlənilməz cavab (HTTP ${response.status}). Yenidən cəhd edin.`);
         }
         if (data.price && (response.ok || response.status === 409)) {
+          // A price review response did not create a new order.
+          if (expectedPrice && checkoutAttempt.current) clearCheckoutAttempt(account, checkoutAttempt.current.id);
           if (!response.ok) toast.error(data.error);
           return checkoutPriceSchema.parse(data.price);
         }
@@ -365,6 +398,7 @@ export default function CartPage() {
         const createdOrder = data.order;
         if (!createdOrder) throw new Error('Sifariş qeydə alına bilmədi.');
 
+        if (checkoutAttempt.current) clearCheckoutAttempt(account, checkoutAttempt.current.id);
         checkoutAttempt.current = null;
         queryClient.invalidateQueries({ queryKey: ['orders'] });
         queryClient.invalidateQueries({ queryKey: ['basket-price'] });
@@ -390,6 +424,8 @@ export default function CartPage() {
       availability.isSuccess,
       availability.isFetching,
       unavailable,
+      user?.id,
+      cartIdentity,
     ]
   );
 
@@ -407,6 +443,9 @@ export default function CartPage() {
 
   return (
     <main className="cart-page bg-store-canvas">
+      {recoveredOrder && <div role="status" className="mx-auto my-3 max-w-store rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+        Əvvəlki {recoveredOrder.orderNumber} sifarişi qeydə alınıb. <a className="font-semibold underline" href={`/account/orders#${recoveredOrder.id}`}>Sifarişə bax</a>
+      </div>}
 
       {/* HEADER */}
       <CartHeader

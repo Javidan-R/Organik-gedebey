@@ -10,7 +10,7 @@ function load(file) {
   vm.runInNewContext(`(function(module,exports){${code}})`, { URLSearchParams, Date, Map, Promise, Number, Error })(loadedModule, loadedModule.exports);
   return loadedModule.exports;
 }
-const { buildOrderSearch, settleInBatches, orderDateBoundary } = load('src/lib/commerce/admin-orders.ts');
+const { buildOrderSearch, parseOrderListFilters, settleInBatches, orderDateBoundary } = load('src/lib/commerce/admin-orders.ts');
 
 test('Baku week/month filters include local midnight with an exclusive next-day end', () => {
   const filters = { search: '  alma  ', status: 'all', paymentStatus: 'all', dateRange: 'week', page: 2 };
@@ -52,4 +52,16 @@ test('order API boundaries preserve explicit timestamps and reject impossible ca
   assert.equal(orderDateBoundary('2026-11-10T00:00:00+04:00', true).toISOString(), '2026-11-09T20:00:00.000Z');
   assert.throws(() => orderDateBoundary('2026-02-31'));
   assert.throws(() => orderDateBoundary('2026-11-09T12:00:00'));
+});
+
+test('dashboard links preserve status, date range, payment and work queue through order filters', () => {
+  const filters = parseOrderListFilters(new URLSearchParams('status=DELIVERED&paymentStatus=UNPAID&from=2026-12-01&to=2026-12-27&attention=unpaid&search=ORG-123'));
+  assert.equal(filters.dateRange, 'custom');
+  const api = buildOrderSearch({ ...filters, page: 2 });
+  assert.equal(api.get('dateFrom'), '2026-12-01');
+  assert.equal(api.get('dateTo'), '2026-12-27');
+  assert.equal(api.get('status'), 'DELIVERED');
+  assert.equal(api.get('paymentStatus'), 'UNPAID');
+  assert.equal(api.get('attention'), 'unpaid');
+  assert.equal(api.get('search'), 'ORG-123');
 });

@@ -1,0 +1,22 @@
+.basket-catalog-hero {
+  margin: clamp(.75rem, 2vw, 1.5rem) auto 0;
+  width: min(calc(100% - 1.5rem), 1320px);
+  padding: clamp(1.25rem, 4vw, 3.5rem);
+  border: 1px solid #cebd9d;
+  border-radius: clamp(1.25rem, 3vw, 2.5rem);
+  background: radial-gradient(ellipse at 95% 10%, #e0e6d4, transparent 55%), #f6efe1;
+}
+.basket-catalog-hero h1 { font-family: var(--sf-display, Georgia, serif); font-weight: 600; font-size: clamp(2.45rem, 5vw, 4.8rem); overflow-wrap: anywhere; }
+.basket-catalog-hero h1 span { color: #24533b; background: none; }
+.basket-stock-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .7rem; margin-block: 1rem; padding: .75rem 1rem; background: #fffaf0; color: #18392b; border: 1px solid #ddcfb4; border-radius: .9rem; }
+.basket-stock-toolbar label { display: inline-flex; align-items: center; gap: .6rem; font-size: .9rem; font-weight: 650; min-height: 44px; }
+.basket-stock-toolbar input { accent-color: #23543b; width: 18px; height: 18px; }
+.basket-stock-toolbar button { min-height: 44px; padding: .5rem .8rem; background: #e4eddf; border-radius: .65rem; font-size: .82rem; font-weight: 700; }
+@media (max-width: 640px) { .basket-catalog-hero { text-align: left; } .basket-catalog-hero a { min-height: 44px; } .basket-stock-toolbar { padding: .5rem .75rem; } }
+.basket-catalog-card { min-width: 0; }
+.basket-catalog-card button:focus-visible { outline: 2px solid #32714e; outline-offset: 2px; }
+.basket-catalog-card h3 { white-space: normal; overflow-wrap: anywhere; }
+@media (hover: none), (prefers-reduced-motion: reduce) {
+  .basket-catalog-card { opacity: 1 !important; transform: none !important; }
+  .basket-catalog-card > div { transform: none !important; }
+}

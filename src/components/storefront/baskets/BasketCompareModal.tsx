@@ -59,10 +59,14 @@ function computeHighlights(cols: Column[]): Map<string, HighlightKind[]> {
   const minPrice = Math.min(...cols.map(c => c.price));
   const maxItems = Math.max(...cols.map(c => c.itemCount));
   const maxDiscount = Math.max(...cols.map(c => c.discountPercent));
+  const uniqueWinner = (value: number, values: number[]) => values.filter(v => v === value).length === 1;
   for (const c of cols) {
-    if (c.price === minPrice && cols.length > 1) push(c.basket.id, 'cheap');
-    if (c.itemCount === maxItems && maxItems > 0 && cols.some(o => o.itemCount !== maxItems)) push(c.basket.id, 'rich');
-    if (c.discountPercent === maxDiscount && maxDiscount > 0 && cols.some(o => o.discountPercent !== maxDiscount)) push(c.basket.id, 'deal');
+    const prices = cols.map(o => o.price);
+    const items = cols.map(o => o.itemCount);
+    const discounts = cols.map(o => o.discountPercent);
+    if (c.price === minPrice && cols.length > 1 && uniqueWinner(c.price, prices)) push(c.basket.id, 'cheap');
+    if (c.itemCount === maxItems && maxItems > 0 && uniqueWinner(c.itemCount, items)) push(c.basket.id, 'rich');
+    if (c.discountPercent === maxDiscount && maxDiscount > 0 && uniqueWinner(c.discountPercent, discounts)) push(c.basket.id, 'deal');
   }
   return map;
 }
@@ -273,7 +277,7 @@ export function BasketCompareModal({
 
             {/* Footer */}
             <div className="shrink-0 border-t border-[#E3D7C3] bg-[#F4EDDF]/80 px-5 sm:px-7 py-3.5 flex items-center justify-between gap-3">
-              <p className="text-[10px] font-bold text-slate-500">Qiymətlər standart paket üçündür · endirimlər dəqiq hesablanır</p>
+              <p className="text-[10px] font-bold text-slate-500">Qiymətlər mövcud paket variantı üzrə · endirimlər dəqiq hesablanır</p>
               <button
                 type="button"
                 onClick={onClose}

@@ -132,3 +132,17 @@ test('an invalid first response must not look like an empty catalog', async () =
   await expect(collectCatalogPages(async () => ({ products: [], categories: [] }), true))
     .rejects.toThrow('ilk səhifəsi');
 });
+
+test('home table and must-try links apply their catalogue filters and can be cleared', () => {
+  const breakfast = product({ id: 'milk', name: 'KƏND SÜDÜ' });
+  const tagged = product({ id: 'tea', name: 'Çay', tags: ['breakfast'] });
+  const featured = product({ id: 'featured', name: 'Ət', isFeatured: true });
+  const unrelated = product({ id: 'other', name: 'Kartof' });
+  const rows = [breakfast, tagged, featured, unrelated];
+  const query = new URLSearchParams({ tag: 'səhər yeməyi' });
+  expect(filterCatalog(rows, catalogFiltersFromUrl(query)).map(row => row.id)).toEqual(['milk', 'tea']);
+  query.set('tag', 'mustTry');
+  expect(filterCatalog(rows, catalogFiltersFromUrl(query)).map(row => row.id)).toEqual(['featured']);
+  applyCatalogFilters(query, { ...catalogFiltersFromUrl(query), tag: undefined });
+  expect(query.has('tag')).toBe(false);
+});

@@ -15,7 +15,7 @@ export function selectBasketIdeas(baskets: readonly Basket[], limit = 4) {
   const ordered = [...baskets].sort((a, b) => Number(Boolean(b.bestseller)) - Number(Boolean(a.bestseller)));
   return ordered.flatMap(basket => {
     const offer = basketOffer(basket);
-    if (basket.source === 'custom' || !basket.slug || !offer.available || !offer.variant) return [];
+    if (basket.source === 'custom' || basket.type === 'custom' || !basket.slug || !offer.available || !offer.variant) return [];
     const variantId = offer.variant.id;
     const composition = basketVariantRows(basket, variantId)
       .map(item => item.productName?.trim()).filter((name): name is string => typeof name === 'string' && isJunkContent(name));

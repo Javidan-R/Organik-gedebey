@@ -3,7 +3,6 @@
 
 import { useOfferQuantity } from '@/hooks/useOfferQuantity';
 import { useState, useMemo, useEffect } from 'react';
-import { motion } from '@/lib/motion';
 import {
   ShoppingCart,
   Heart,
@@ -19,11 +18,7 @@ import {
   Sparkles,
   SlidersHorizontal,
   Mountain,
-  CheckCircle2,
-  Box,
   ArrowRight,
-  Package,
-  Star,
   Scale,
 } from 'lucide-react';
 import Image from '@/components/StorefrontImage';
@@ -36,10 +31,13 @@ import type { Product } from '@/types/products';
 
 import { toast } from 'react-hot-toast';
 import { useBasketStore } from '@/stores/basketStore';
+import { useApp } from '@/lib/store';
+import { useLocalStorage } from '@/hooks/useLocalStorage';
 
 import { useCustomizeCatalogBasket } from '@/hooks/useCustomizeCatalogBasket';
 import { basketVariantRows } from '@/lib/commerce/basket-builder-draft';
 import { basketComposition } from '@/lib/commerce/basket-composition';
+import { BasketCompositionList } from '@/components/storefront/baskets/BasketCompositionList';
 import { basketOffer } from '@/lib/commerce/basket-offer';
 
 interface BasketDetailClientProps {
@@ -68,7 +66,16 @@ export default function BasketDetailClient({ basket, initialVariantId, initialPr
   const [selection, setSelection] = useState<{ basketId: string; id?: string }>({ basketId: basket.id, id: basket.variants?.some(variant => variant.id === initialVariantId) ? initialVariantId : undefined });
   const offer = basketOffer(basket, selection.basketId === basket.id ? selection.id : undefined);
   const selectedVariant = offer.variant;
-  const [isLiked, setIsLiked] = useState(false);
+  const wishlistEnabled = useApp((s) => s.storefrontConfig.enableWishlist !== false);
+  const [storedWishlist, setWishlist] = useLocalStorage<string[]>('basket-wishlist', []);
+  const wishlistItems = Array.isArray(storedWishlist) ? storedWishlist : [];
+  const isLiked = wishlistItems.includes(basket.id);
+  const toggleLiked = () => {
+    setWishlist((previous) => {
+      const items = Array.isArray(previous) ? previous : [];
+      return items.includes(basket.id) ? items.filter((x) => x !== basket.id) : [...items, basket.id];
+    });
+  };
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const finalPrice = offer.price;
   const originalPrice = offer.originalPrice;
@@ -141,7 +148,6 @@ export default function BasketDetailClient({ basket, initialVariantId, initialPr
     () => basketComposition(basket, selectedVariant?.id, initialProducts),
     [basket, selectedVariant?.id, initialProducts],
   );
-  const compositionTotalQty = compositionItems.reduce((sum, item) => sum + item.qty, 0);
 
   return (
     <div className="min-h-screen bg-[#FAF7F2] text-slate-900 pb-28">
@@ -156,8 +162,9 @@ export default function BasketDetailClient({ basket, initialVariantId, initialPr
             <ChevronLeft className="w-4 h-4" /> Bütün Kənd Səbətləri
           </Link>
           <div className="flex items-center gap-2">
+            {wishlistEnabled && (
             <button
-              onClick={() => setIsLiked(!isLiked)}
+              onClick={toggleLiked}
               className={`p-2 rounded-full border transition ${
                 isLiked
                   ? 'bg-rose-50 border-rose-200 text-rose-600'
@@ -166,6 +173,7 @@ export default function BasketDetailClient({ basket, initialVariantId, initialPr
             >
               <Heart className={`w-4 h-4 ${isLiked ? 'fill-current' : ''}`} />
             </button>
+            )}
             <button
               onClick={handleShare}
               className="p-2 rounded-full bg-store-surface border border-[#E8E1D5] text-slate-600 hover:bg-slate-50 transition"
@@ -308,7 +316,7 @@ export default function BasketDetailClient({ basket, initialVariantId, initialPr
                       >
                         <div>
                           <span className="text-xs font-black uppercase block tracking-wider text-slate-800">
-                            {v.variant}
+                            {({ econom: 'Ekonom', standard: 'Standart', premium: 'Premium' })[v.variant] ?? v.variant}
                           </span>
                           <span className="text-sm font-extrabold text-emerald-700 mt-0.5 block">
                             {parseFloat(String(v.price)).toFixed(2)} ₼
@@ -353,68 +361,10 @@ export default function BasketDetailClient({ basket, initialVariantId, initialPr
               </button>
             </div>
 
-            {/* ── TƏRKİB: Real məhsul kartları (admin sıralaması ilə) ── */}
+            <BasketCompositionList basket={basket} variantId={selectedVariant?.id} products={initialProducts} showRetailPrices />
+
             {compositionItems.length > 0 && (
-              <div className="rounded-3xl bg-store-surface border border-[#E5DAC8] shadow-sm overflow-hidden">
-                <div className="px-5 pt-5 pb-3 flex flex-wrap items-end justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm font-black uppercase text-slate-900 tracking-wider flex items-center gap-2">
-                      <Box className="w-4 h-4 text-emerald-700" /> Səbətin İçində Nə Var?
-                    </h3>
-                    <p className="text-[11px] text-slate-500 mt-1">
-                      {compositionItems.length} məhsul seçimi · cəmi {compositionTotalQty} ədəd
-                    </p>
-                  </div>
-                  <span className="text-[10px] font-black uppercase tracking-widest text-emerald-700 bg-emerald-50 border border-store-line px-2.5 py-1 rounded-full">
-                    Admin təsdiqləyib ✓
-                  </span>
-                </div>
-                <div className="px-5 pb-5 grid grid-cols-2 sm:grid-cols-3 gap-3">
-                  {compositionItems.map((item, idx) => (
-                    <motion.div
-                      key={item.key}
-                      initial={{ opacity: 0, y: 14 }}
-                      whileInView={{ opacity: 1, y: 0 }}
-                      viewport={{ once: true, margin: '-40px' }}
-                      transition={{ duration: 0.35, delay: Math.min(idx * 0.05, 0.4), ease: 'easeOut' }}
-                      className="group relative rounded-2xl border border-[#EBE3D5] bg-[#FAF8F5] overflow-hidden hover:border-emerald-300 hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300"
-                    >
-                      <div className="relative aspect-[4/3] bg-[#F3EDE2] overflow-hidden">
-                        <Image
-                          src={item.image || '/placeholder.jpg'}
-                          alt={item.name}
-                          fill
-                          className="object-cover transition-transform duration-500 group-hover:scale-110"
-                          sizes="(max-width: 640px) 50vw, 25vw"
-                        />
-                        <span className="absolute top-2 left-2 bg-slate-950/80 backdrop-blur-sm text-white text-[10px] font-black px-2 py-1 rounded-full flex items-center gap-1">
-                          <Package className="w-3 h-3" /> ×{item.qty}
-                        </span>
-                        {item.highlight && (
-                          <span className="absolute top-2 right-2 bg-amber-400 text-amber-950 text-[9px] font-black px-2 py-0.5 rounded-full flex items-center gap-1 shadow-md z-10">
-                            <Star className="w-2.5 h-2.5 fill-current" /> Ulduz
-                          </span>
-                        )}
-                        {item.origin && (
-                          <span className="absolute bottom-2 left-2 bg-store-surface/90 backdrop-blur-sm text-[9px] font-black text-emerald-800 px-2 py-0.5 rounded-full flex items-center gap-1">
-                            <Mountain className="w-2.5 h-2.5" /> {item.origin}
-                          </span>
-                        )}
-                      </div>
-                      <div className="p-2.5">
-                        <p className="text-[11px] font-black text-slate-900 leading-tight line-clamp-2 min-h-[2rem]">{item.name}</p>
-                        <div className="mt-1 flex items-center justify-between gap-1">
-                          <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wide truncate">
-                            {[item.variantName, item.unit].filter(Boolean).join(' · ')}
-                          </span>
-                          <span className="text-[10px] font-black text-emerald-800 shrink-0">
-                            {item.lineTotal === null ? '—' : `${item.lineTotal.toFixed(2)} ₼`}
-                          </span>
-                        </div>
-                      </div>
-                    </motion.div>
-                  ))}
-                </div>
+              <div>
                 {/* Qiymət müqayisəsi: pərakəndə vs paket — real biznes hesablaması */}
                 {(() => {
                   if (compositionItems.some(item => item.lineTotal === null)) return null;
@@ -450,23 +400,6 @@ export default function BasketDetailClient({ basket, initialVariantId, initialPr
                     </div>
                   );
                 })()}
-              </div>
-            )}
-
-            {/* Səbət Tərkib Məhsulları (sərbəst mətn detalları) */}
-            {selectedVariant?.contents && selectedVariant.contents.length > 0 && (
-              <div className="p-5 rounded-3xl bg-[#F6F1E7] border border-[#E5DAC8] space-y-3">
-                <h3 className="text-xs font-black uppercase text-slate-800 tracking-wider flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-700" /> Çatdırılma detalları
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-700">
-                  {selectedVariant.contents.map((c, idx) => (
-                    <div key={idx} className="flex items-center gap-2 p-2 bg-white/80 rounded-xl border border-[#EDE4D3]">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      <span className="font-semibold">{typeof c === 'string' ? c : c.content}</span>
-                    </div>
-                  ))}
-                </div>
               </div>
             )}
 

@@ -6,6 +6,7 @@ import { db } from '@/lib/db';
 import { financeAccounts, financeLedger, financePurchases, financeSuppliers, inventoryLogs, products, productVariants } from '@/lib/db/schema';
 import { requireAuth } from '@/lib/auth';
 import { requireCsrf } from '@/lib/csrf';
+import { visibleProducts } from '@/lib/db/product-visibility';
 import { financeError, financeResponse, financeRoles, purchaseInput } from '@/lib/services/admin-finance';
 
 export async function GET(request: NextRequest) {
@@ -26,7 +27,7 @@ export async function POST(request: NextRequest) {
         .where(and(eq(financeSuppliers.id, input.supplierId), eq(financeSuppliers.isActive, true))).for('share');
       if (!supplier) return financeResponse({ error: 'Aktiv tədarükçü seçin.' }, 409);
       const [product] = await tx.select({ id: products.id }).from(products)
-        .where(and(eq(products.id, input.productId), eq(products.archived, false))).for('update');
+        .where(and(eq(products.id, input.productId), visibleProducts)).for('update');
       if (!product) return financeResponse({ error: 'Aktiv məhsul seçin.' }, 409);
       const [variant] = await tx.select().from(productVariants)
         .where(and(eq(productVariants.id, input.variantId), eq(productVariants.productId, input.productId))).for('update');

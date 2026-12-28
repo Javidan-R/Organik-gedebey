@@ -835,7 +835,7 @@ const ContentManagementSettings: SettingTab["component"] = ({
           </div>
           <div>
             <h3 className="text-sm font-bold text-slate-800">
-              Hero Bölməsi
+              Ana səhifə düzülüşü
             </h3>
             <p className="text-xs text-slate-500">
               Ana səhifənin görünüşünü idarə edin
@@ -843,7 +843,7 @@ const ContentManagementSettings: SettingTab["component"] = ({
           </div>
         </div>
         <Link
-          href="/admin/settings/hero"
+          href="/admin/settings/home-layout"
           className="inline-flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-lg text-sm font-bold hover:from-emerald-700 hover:to-teal-700 transition-all shadow-lg shadow-emerald-500/20"
         >
           <Settings className="w-4 h-4" />
@@ -3108,16 +3108,48 @@ export default function AdminSettingsPage() {
         showStockQuantity: true,
         showAddToCartNotification: true,
         // SEO & Analytics
+        metaTitle:
+          "Yaylaq – Təbii Kənd Məhsulları və Azərbaycanın Yerli Nemətləri",
         metaDescription:
-          "Təbii kənd məhsulları bir klik uzağınızda. 100% organik və təzə məhsullar.",
+          "Yaylaq-dan təbii bal, pendir, qaymaq və kənd nemətləri sifariş edin. Azərbaycanda ünvana çatdırılma, təhlükəsiz ödəniş və təzə məhsullar.",
         metaKeywords: [
-          "organik",
-          "təbii",
-          "kənd məhsulları",
-          "gedebey",
-          "gəncə",
+          "təbii kənd məhsulları",
+          "Azərbaycan kənd məhsulları",
+          "Gədəbəy balı",
+          "təbii bal",
+          "kənd pendiri",
+          "qaymaq",
+          "orqanik məhsullar",
+          "kənd nemətləri",
+          "evə çatdırılma",
         ],
-        ogImage: "",
+        canonicalUrl: "https://yaylaq.az",
+        ogImage: "/og-image.jpg",
+        twitterCard: "summary_large_image",
+        twitterSite: "@yaylaq",
+        robotsTxt: "User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api\nDisallow: /cart\nDisallow: /checkout\nDisallow: /account\nDisallow: /login\nDisallow: /signup\nSitemap: https://yaylaq.az/sitemap.xml",
+        sitemapEnabled: true,
+        structuredData: JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "OnlineStore",
+          name: "Yaylaq",
+          url: "https://yaylaq.az",
+          logo: "https://yaylaq.az/yaylaq-mark.jpg",
+          image: "https://yaylaq.az/og-image.jpg",
+          description: "Azərbaycanın təbii kənd məhsulları və yerli nemətləri.",
+          inLanguage: "az",
+          areaServed: { "@type": "Country", name: "Azərbaycan" },
+          sameAs: [
+            "https://instagram.com/yaylaq",
+            "https://tiktok.com/@yaylaq",
+          ],
+          contactPoint: {
+            "@type": "ContactPoint",
+            telephone: "+994773676021",
+            contactType: "customer service",
+            availableLanguage: ["az", "ru", "en"],
+          },
+        }, null, 2),
         googleAnalyticsId: "",
         gtmId: "",
         customAnalyticsCode: "",

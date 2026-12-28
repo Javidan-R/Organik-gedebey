@@ -8,12 +8,13 @@ import { eq, and, desc, avg, sql, inArray } from 'drizzle-orm'
 import { requireAuth, AuthError } from '@/lib/auth'
 import { z } from 'zod'
 import { logger } from '@/lib/logger';
+import { basketMediaUrlSchema } from '@/lib/validations/basketMedia';
 
 const reviewSchema = z.object({
-  rating: z.number().min(1).max(5),
+  rating: z.number().int().min(1).max(5),
   title: z.string().max(255).optional(),
   comment: z.string().min(10).max(2000),
-  images: z.array(z.string()).optional(),
+  images: z.array(basketMediaUrlSchema).max(6).optional(),
 })
  
 // GET reviews for a basket

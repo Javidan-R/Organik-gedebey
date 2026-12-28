@@ -20,6 +20,7 @@ import { requireAuth, AuthError } from '@/lib/auth';
 import { requireCsrf } from '@/lib/csrf';
 import { moveOrderInventory } from '@/lib/services/orderInventory';
 import { CommerceError } from '@/lib/commerce/errors';
+import { sendRealtimeNotification } from '@/lib/pusher/server';
 
 const updateStatusSchema = z.object({
   status: z.enum([
@@ -207,6 +208,7 @@ export async function PATCH(
     }
 
 
+    const committedNotices: (typeof notifications.$inferSelect)[] = [];
     try {
       await db.transaction(async (tx) => {
         // ─── Order statusu yenilə ──────────────────────────
@@ -280,8 +282,9 @@ export async function PATCH(
         }
 
         if (
-          newStatus === 'CANCELLED' &&
-          ['CONFIRMED', 'PREPARING', 'READY_FOR_DELIVERY', 'OUT_FOR_DELIVERY'].includes(currentStatus)
+          (newStatus === 'CANCELLED' &&
+          ['CONFIRMED', 'PREPARING', 'READY_FOR_DELIVERY', 'OUT_FOR_DELIVERY'].includes(currentStatus)) ||
+          (newStatus === 'REFUNDED' && currentStatus === 'DELIVERED' && parsed.stockReturned === true)
         ) {
           await moveOrderInventory(tx, order.items, { ...stockContext, direction: 'return' });
         }
@@ -319,7 +322,7 @@ export async function PATCH(
         };
         const customerMessage = customerMsgMap[newStatus];
         if (order.userId && customerMessage) {
-          await tx.insert(notifications).values({
+          committedNotices.push(...await tx.insert(notifications).values({
             userId: order.userId,
             type: 'ORDER_STATUS_CHANGED',
             title: `Sifariş #${order.orderNumber}`,
@@ -327,7 +330,20 @@ export async function PATCH(
             refType: 'ORDER',
             refId: id,
             channel: 'APP',
-          });
+          }).returning());
+        }
+
+        if (order.userId && newStatus === 'DELIVERED' && currentStatus !== newStatus &&
+            order.paymentStatus === 'UNPAID' && Number(order.total) > 0) {
+          committedNotices.push(...await tx.insert(notifications).values({
+            userId: order.userId,
+            type: 'PAYMENT_RECEIVED',
+            title: `Ödəniş təsdiqləndi · #${order.orderNumber}`,
+            message: `${order.total} AZN ödəniş mağaza tərəfindən qəbul edilib.`,
+            refType: 'ORDER',
+            refId: id,
+            channel: 'APP',
+          }).returning());
         }
 
         await tx.insert(adminLogs).values({
@@ -366,7 +382,7 @@ export async function PATCH(
               isRead: false,
               createdAt: new Date(),
             }));
-            await tx.insert(notifications).values(adminNotifications);
+            committedNotices.push(...await tx.insert(notifications).values(adminNotifications).returning());
           }
         }
       });
@@ -388,6 +404,11 @@ export async function PATCH(
       }
       throw txError;
     }
+
+    await Promise.allSettled(committedNotices.map(notice => sendRealtimeNotification(notice.userId, {
+      type: notice.type, title: notice.title, message: notice.message,
+      refId: notice.refId ?? undefined, refType: notice.refType ?? undefined,
+    })));
 
     const refreshedOrder = await db.query.orders.findFirst({
       where: eq(orders.id, id),

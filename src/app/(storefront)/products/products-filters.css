@@ -1,0 +1,209 @@
+/* ═══ Məhsullar səhifəsi — filter çipləri və kateqoriya relsi ═══
+   Tailwind utility-lərindən asılı olmayaraq tam kontroldur;
+   unlayered CSS Tailwind-in layered utilities-ini üstələyir. */
+
+.products-quick-filters {
+  position: relative;
+}
+
+/* Kənar fade — üfüqi scroll olunduğunu göstərir */
+.products-quick-filters::before,
+.products-quick-filters::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 22px;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.products-quick-filters::before {
+  left: 0;
+  background: linear-gradient(90deg, var(--sf-canvas, #f6efe1), transparent);
+}
+
+.products-quick-filters::after {
+  right: 0;
+  background: linear-gradient(270deg, var(--sf-canvas, #f6efe1), transparent);
+}
+
+.products-quick-filters > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* ─── FilterChip ─── */
+.products-filter-chip {
+  --chip-ease: cubic-bezier(.2,.75,.25,1);
+  display: inline-flex;
+  align-items: center;
+  gap: .42rem;
+  min-height: 38px;
+  padding: .5rem .95rem;
+  border: 1px solid var(--sf-line, #d8cbb0);
+  border-radius: 999px;
+  background: var(--sf-surface, #fffdf8);
+  color: var(--sf-muted, #536557);
+  font-size: .78rem;
+  font-weight: 750;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color .22s ease,
+    border-color .22s ease,
+    color .22s ease,
+    box-shadow .25s ease,
+    transform .2s var(--chip-ease);
+}
+
+.products-filter-chip svg {
+  flex: none;
+  transition: transform .3s var(--chip-ease), color .2s ease;
+}
+
+.products-filter-chip:hover {
+  border-color: color-mix(in srgb, var(--sf-primary, #1d4232) 42%, var(--sf-line, #d8cbb0));
+  background: var(--sf-tint, #f1ead9);
+  color: var(--sf-ink, #173326);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 14px rgba(23, 51, 38, .08);
+}
+
+.products-filter-chip:hover svg {
+  transform: scale(1.12);
+}
+
+.products-filter-chip:active {
+  transform: translateY(0) scale(.95);
+}
+
+.products-filter-chip.is-active {
+  background: var(--sf-primary, #1d4232);
+  border-color: var(--sf-primary, #1d4232);
+  color: var(--sf-on-primary, #fff9ee);
+  box-shadow: 0 6px 16px rgba(23, 51, 38, .22);
+}
+
+.products-filter-chip.is-active svg {
+  color: var(--sf-accent, #e7cf98);
+}
+
+.products-filter-chip:focus-visible {
+  outline: 2px solid var(--sf-primary, #1d4232);
+  outline-offset: 2px;
+}
+
+/* ─── Kateqoriya çipləri ─── */
+.products-category-chip {
+  --chip-ease: cubic-bezier(.2,.75,.25,1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-height: 40px;
+  padding: .5rem 1.05rem;
+  border: 1px solid var(--sf-line, #d8cbb0);
+  border-radius: 1rem;
+  background: var(--sf-surface, #fffdf8);
+  color: var(--sf-ink, #173326);
+  font-size: .8rem;
+  font-weight: 750;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(23, 51, 38, .06);
+  transition:
+    background-color .22s ease,
+    border-color .22s ease,
+    color .22s ease,
+    box-shadow .25s ease,
+    transform .2s var(--chip-ease);
+}
+
+.products-category-chip:hover {
+  border-color: color-mix(in srgb, var(--sf-primary, #1d4232) 40%, var(--sf-line, #d8cbb0));
+  background: var(--sf-tint, #f1ead9);
+  transform: translateY(-1px);
+  box-shadow: 0 7px 16px rgba(23, 51, 38, .1);
+}
+
+.products-category-chip:active {
+  transform: translateY(0) scale(.96);
+}
+
+.products-category-chip.is-active {
+  background: var(--sf-primary, #1d4232);
+  border-color: var(--sf-primary, #1d4232);
+  color: var(--sf-on-primary, #fff9ee);
+  box-shadow: 0 7px 18px rgba(23, 51, 38, .24);
+  transform: scale(1.02);
+}
+
+.products-category-chip:focus-visible {
+  outline: 2px solid var(--sf-primary, #1d4232);
+  outline-offset: 2px;
+}
+
+/* ─── Giriş animasiyaları ─── */
+@media (prefers-reduced-motion: no-preference) {
+  .products-quick-filters > .products-filter-chip,
+  .products-category-rail > .products-category-chip {
+    animation: pf-chip-in .4s var(--chip-ease) both;
+  }
+
+  .products-quick-filters > .products-filter-chip:nth-child(1),
+  .products-category-rail > .products-category-chip:nth-child(1) { animation-delay: .02s; }
+  .products-quick-filters > .products-filter-chip:nth-child(2),
+  .products-category-rail > .products-category-chip:nth-child(2) { animation-delay: .07s; }
+  .products-quick-filters > .products-filter-chip:nth-child(3),
+  .products-category-rail > .products-category-chip:nth-child(3) { animation-delay: .12s; }
+  .products-quick-filters > .products-filter-chip:nth-child(4),
+  .products-category-rail > .products-category-chip:nth-child(4) { animation-delay: .17s; }
+  .products-quick-filters > .products-filter-chip:nth-child(n+5),
+  .products-category-rail > .products-category-chip:nth-child(n+5) { animation-delay: .22s; }
+
+  .products-filter-chip.is-active {
+    animation: pf-chip-active .35s var(--chip-ease);
+  }
+}
+
+@keyframes pf-chip-in {
+  from { opacity: 0; transform: translateY(8px) scale(.92); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes pf-chip-active {
+  0% { transform: scale(.88); }
+  60% { transform: scale(1.06); }
+  100% { transform: scale(1); }
+}
+
+/* ─── Mobil tənzimləmə ─── */
+@media (max-width: 480px) {
+  .products-filter-chip {
+    min-height: 36px;
+    padding: .45rem .8rem;
+    font-size: .74rem;
+  }
+
+  .products-category-chip {
+    min-height: 38px;
+    padding: .45rem .85rem;
+    font-size: .76rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .products-filter-chip,
+  .products-category-chip {
+    transition: none;
+  }
+
+  .products-filter-chip:hover,
+  .products-category-chip:hover,
+  .products-category-chip.is-active {
+    transform: none;
+  }
+}

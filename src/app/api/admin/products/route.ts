@@ -13,8 +13,11 @@ import {
   productVariants,
   productImages,
   productTags,
+  orderItems,
+  orders,
 } from '@/lib/db/schema';
-import { eq, desc, asc, and, or, ilike, sql, type SQL } from 'drizzle-orm';
+import { eq, desc, asc, and, or, ilike, inArray, sql, type SQL } from 'drizzle-orm';
+import { visibleProducts } from '@/lib/db/product-visibility';
 import { z } from 'zod';
 import { formatProducts, formatProductWithRelations } from '@/lib/utils/productFormatter';
 import { requireCsrf } from '@/lib/csrf';
@@ -307,7 +310,7 @@ export async function GET(request: NextRequest) {
 
     const conditions: (SQL | undefined)[] = [];
     if (category && category !== 'all') conditions.push(eq(products.categoryId, category));
-    if (status === 'active') conditions.push(eq(products.archived, false));
+    if (status === 'active') conditions.push(visibleProducts);
     else if (status === 'archived') conditions.push(eq(products.archived, true));
     if (search) {
       const pattern = `%${search.replace(/[\\%_]/g, '\\$&')}%`;
@@ -354,6 +357,18 @@ export async function GET(request: NextRequest) {
 
     const formatted = formatProducts(productsData);
 
+    // Səhifədəki məhsullar üçün satılan adetləri bir sorğuda hesabla —
+    // "populyar" sıralaması və admin kartları real data ilə işləyir.
+    const pageIds = formatted.map(product => product.id);
+    const soldRows = pageIds.length ? await db
+      .select({ productId: orderItems.productId, sold: sql<number>`coalesce(sum(${orderItems.qty}), 0)::int` })
+      .from(orderItems)
+      .innerJoin(orders, eq(orderItems.orderId, orders.id))
+      .where(and(inArray(orderItems.productId, pageIds), sql`${orders.status} not in ('CANCELLED', 'REFUNDED')`))
+      .groupBy(orderItems.productId) : [];
+    const soldMap = new Map(soldRows.map(row => [row.productId, Number(row.sold)]));
+    for (const product of formatted) product.soldCount = soldMap.get(product.id) ?? 0;
+
     let statistics;
     if (searchParams.get('statistics') !== 'false') {
       // Aggregate in PostgreSQL instead of loading the entire catalogue into Node.
@@ -366,7 +381,7 @@ export async function GET(request: NextRequest) {
           GROUP BY p.id
         )
         SELECT count(*)::int AS total,
-          count(*) FILTER (WHERE NOT archived)::int AS active,
+          count(*) FILTER (WHERE archived IS NOT TRUE)::int AS active,
           count(*) FILTER (WHERE archived)::int AS archived,
           count(*) FILTER (WHERE quantity > 0 AND quantity <= coalesce(min_stock, 10))::int AS "lowStock",
           count(*) FILTER (WHERE quantity = 0)::int AS "outOfStock",

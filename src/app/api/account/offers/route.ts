@@ -4,6 +4,7 @@ import { AuthError, requireCustomerAuth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { orderItems, orders, products, productVariants, wishlist } from '@/lib/db/schema';
 import { getPublicCatalog } from '@/lib/data/catalog';
+import { visibleProducts } from '@/lib/db/product-visibility';
 import { ACCOUNT_OFFER_LIMIT, buildAccountOffers } from '@/lib/commerce/account-offers';
 import { logger } from '@/lib/logger';
 
@@ -15,7 +16,7 @@ export async function GET(request: NextRequest) {
     const at = new Date();
     const hasStock = exists(db.select({ id: productVariants.id }).from(productVariants)
       .where(and(eq(productVariants.productId, products.id), gt(productVariants.stock, 0))));
-    const sellable = and(sql`${products.archived} = false`, hasStock);
+    const sellable = and(visibleProducts, hasStock);
     const activeDiscount = and(isNotNull(products.discountType), gt(products.discountValue, '0'),
       or(isNull(products.discountStart), lte(products.discountStart, at)),
       or(isNull(products.discountEnd), gte(products.discountEnd, at)));

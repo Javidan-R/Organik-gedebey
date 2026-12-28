@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { basketTypeEnum } from '@/lib/db/schema/enums';
-import { getInitialPublicBasketCatalog, getPublicBasketCatalog } from '@/lib/data/baskets';
+import { getPublicBasketCatalog } from '@/lib/data/baskets';
 import { logger } from '@/lib/logger';
 import { parsePaginationParams } from '@/lib/validation';
 
@@ -15,10 +15,8 @@ export async function GET(request: NextRequest) {
   const { limit, offset, page } = parsePaginationParams(params);
   const explicitOffset = params.has('offset') ? offset : (page - 1) * limit;
   try {
-    const data = limit === 50 && explicitOffset === 0 && !type
-      ? await getInitialPublicBasketCatalog()
-      : await getPublicBasketCatalog({ limit, offset: explicitOffset, type: type?.success ? type.data : undefined });
-    return NextResponse.json(data);
+    const data = await getPublicBasketCatalog({ limit, offset: explicitOffset, type: type?.success ? type.data : undefined });
+    return NextResponse.json(data, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     logger.error('[baskets] Kataloq yüklənmədi', { error });
     return NextResponse.json({ error: 'Səbətlər yüklənmədi' }, { status: 503 });

@@ -3,10 +3,13 @@
 import { useEffect, useRef, useState } from 'react';
 import Image from '@/components/StorefrontImage';
 import Link from 'next/link';
-import { ArrowRight, ChevronLeft, ChevronRight, MapPin, Pause, Play, RotateCcw, X } from 'lucide-react';
+import { ArrowRight, ChevronLeft, ChevronRight, MapPin, Pause, Play, RotateCcw, X, ShoppingCart, CheckCircle2 } from 'lucide-react';
 import type { Product } from '@/types/products';
 import { getFirstImageUrl, formatCurrency } from '@/utils/product';
 import { productDisplayPrice } from '@/lib/calc';
+import { useApp } from '@/lib/store';
+import { productOffer } from '@/lib/commerce/product-offer';
+import { showCartAddition } from '@/lib/commerce/cart-feedback';
 
 const STORY_SECONDS = 5;
 interface Props { open: boolean; initialIndex?: number; onClose: () => void; items: Product[] }
@@ -18,11 +21,16 @@ export function FreshTodayStoryModal({ open, initialIndex = 0, onClose, items }:
   const [paused, setPaused] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
   );
+  const [addingToCart, setAddingToCart] = useState(false);
+  const [addedToCart, setAddedToCart] = useState(false);
+  const addToCart = useApp(s => s.addToCart);
   const count = items.length;
   const index = count ? story.index % count : 0;
   const product = items[index];
   const hasStories = count > 0;
   const finished = story.seconds === 0;
+  const offer = product ? productOffer(product) : null;
+  const isOutOfStock = !offer?.available;
 
   useEffect(() => {
     const node = dialog.current;
@@ -47,6 +55,10 @@ export function FreshTodayStoryModal({ open, initialIndex = 0, onClose, items }:
     return () => window.clearInterval(timer);
   }, [open, paused, count, story.index, finished]);
 
+  useEffect(() => {
+    setAddedToCart(false);
+  }, [index]);
+
   if (!product) return null;
 
   function move(step: number) {
@@ -59,6 +71,19 @@ export function FreshTodayStoryModal({ open, initialIndex = 0, onClose, items }:
       setPaused(false);
     } else setPaused(value => !value);
   }
+
+  const handleAddToCart = () => {
+    if (isOutOfStock || addingToCart || !addToCart) return;
+    setAddingToCart(true);
+    try {
+      const requested = Math.min(1, offer?.stock || 0);
+      const added = addToCart(product.id, offer?.variant?.id, requested, product) ?? requested;
+      showCartAddition(product.name, offer?.variant?.name, added, requested, true);
+      setAddedToCart(added > 0);
+      if (added < 1) return;
+      setTimeout(() => setAddedToCart(false), 2000);
+    } finally { setAddingToCart(false); }
+  };
 
   const playbackLabel = story.seconds === 0 ? 'Hekayələri təkrar başlat' : paused ? 'Davam et' : 'Dayandır';
   const PlaybackIcon = story.seconds === 0 ? RotateCcw : paused ? Play : Pause;
@@ -115,7 +140,29 @@ export function FreshTodayStoryModal({ open, initialIndex = 0, onClose, items }:
           <h2 id="home-story-title">{product.name}</h2>
           <p>{product.shortDescription || product.description}</p>
           <strong>{formatCurrency(productDisplayPrice(product))}</strong>
-          <Link href={`/products/${product.slug || product.id}`}>Məhsula bax <ArrowRight size={18} aria-hidden="true" /></Link>
+          <div className="home-story-actions">
+            <Link href={`/products/${product.slug || product.id}`} className="home-story-view-btn">Məhsula bax <ArrowRight size={18} aria-hidden="true" /></Link>
+            <button
+              type="button"
+              onClick={handleAddToCart}
+              disabled={isOutOfStock || addingToCart}
+              className={`home-story-cart-btn ${addedToCart ? 'added' : ''}`}
+            >
+              {addingToCart ? (
+                <span className="home-story-spinner" />
+              ) : addedToCart ? (
+                <>
+                  <CheckCircle2 size={18} aria-hidden="true" />
+                  Əlavə olundu
+                </>
+              ) : (
+                <>
+                  <ShoppingCart size={18} aria-hidden="true" />
+                  Səbətə at
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </dialog>

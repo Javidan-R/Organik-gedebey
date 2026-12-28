@@ -1,21 +1,30 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { Check, ChevronLeft, ChevronRight, Clock, Copy, MapPin, Package, RefreshCw, ShoppingBag } from 'lucide-react';
 import { OrderWhatsAppButton } from '@/components/account/OrderWhatsAppButton';
 import { OrderProgress } from '@/components/account/OrderProgress';
+import { OrderNotificationInbox } from '@/components/account/OrderNotificationInbox';
 import { OrderAmounts } from '@/components/account/OrderAmounts';
+import { useDebounce } from '@/hooks/useDebounce';
 import { useAuth } from '@/lib/auth-store';
 import { requestJson } from '@/lib/api/client';
 import { fulfillmentSummary, isPickupOrder, orderDate, orderStatusLabel, paymentLabels, type OrderOverview } from '@/lib/commerce/order-view';
 import { analyticsMoney } from '@/lib/analytics/contracts';
 
 type AccountOrder = OrderOverview & {
-  items: { id: string; productName: string; variantName: string | null; qty: number; priceAtOrder: string; subtotal: string }[];
+  items: { id: string; productName: string; variantName: string | null; qty: number; priceAtOrder: string; subtotal: string; image?: string | null }[];
 };
 type OrderResponse = { orders: AccountOrder[]; pagination: { page: number; total: number; totalPages: number; hasMore: boolean } };
+const subscribeHash = (callback: () => void) => {
+  window.addEventListener('hashchange', callback);
+  window.addEventListener('popstate', callback);
+  return () => { window.removeEventListener('hashchange', callback); window.removeEventListener('popstate', callback); };
+};
+const hashSnapshot = () => window.location.hash.slice(1);
+const serverHash = () => '';
 const filters = [{ id: 'all', label: 'Hamısı' }, { id: 'active', label: 'Davam edən' }, { id: 'completed', label: 'Bitmiş' }];
 
 function OrderCard({ order, copied, onCopy }: { order: AccountOrder; copied: boolean; onCopy: () => void }) {
@@ -37,6 +46,7 @@ function OrderCard({ order, copied, onCopy }: { order: AccountOrder; copied: boo
         </div>
         <div className="shrink-0 text-right">
           <strong>{analyticsMoney(order.total)}</strong>
+          <p className="text-xs font-semibold text-slate-600">{paymentLabels[order.paymentStatus] ?? order.paymentStatus}</p>
           {Number(order.discountAmount) > 0 && <p className="text-xs font-semibold text-emerald-800">−{analyticsMoney(order.discountAmount ?? 0)} endirim</p>}
         </div>
       </div>
@@ -47,8 +57,14 @@ function OrderCard({ order, copied, onCopy }: { order: AccountOrder; copied: boo
         <summary>Məhsullar və ödəniş <ChevronRight size={17} /></summary>
         <ul>
           {order.items.map(item => (
-            <li key={item.id}>
-              <span>{item.productName}{item.variantName && ` · ${item.variantName}`}<small>{item.qty} × {analyticsMoney(item.priceAtOrder)}</small></span>
+            <li key={item.id} className="flex items-center gap-3">
+              <span className="relative size-9 shrink-0 overflow-hidden rounded-lg bg-emerald-50">
+                {item.image
+                  // eslint-disable-next-line @next/next/no-img-element
+                  ? <img src={item.image} alt="" loading="lazy" className="h-full w-full object-cover" />
+                  : <Package size={15} className="absolute inset-0 m-auto text-emerald-300" />}
+              </span>
+              <span className="min-w-0 flex-1">{item.productName}{item.variantName && ` · ${item.variantName}`}<small>{item.qty} × {analyticsMoney(item.priceAtOrder)}</small></span>
               <b>{analyticsMoney(item.subtotal)}</b>
             </li>
           ))}
@@ -65,13 +81,27 @@ export default function OrdersPage() {
   const { user } = useAuth();
   const [filter, setFilter] = useState('all');
   const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search, 250);
+  const hash = useSyncExternalStore(subscribeHash, hashSnapshot, serverHash);
+  const orderId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(hash) ? hash : '';
+  const clearFocus = () => {
+    if (!orderId) return;
+    const url = new URL(window.location.href); url.hash = '';
+    window.history.replaceState(null, '', url);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  };
   const [copied, setCopied] = useState('');
   const [copyError, setCopyError] = useState('');
   const focusedOrder = useRef('');
   const query = useQuery({
-    queryKey: ['account-orders', user?.id, filter, page],
+    queryKey: ['account-orders', user?.id, orderId ? 'all' : filter, orderId ? 1 : page, orderId ? '' : debouncedSearch, orderId],
     enabled: Boolean(user?.id),
-    queryFn: ({ signal }) => requestJson<OrderResponse>(`/api/account/orders?filter=${filter}&page=${page}&limit=10`, { signal, cache: 'no-store' }),
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams({ filter: orderId ? 'all' : filter, page: String(orderId ? 1 : page), limit: '10',
+        ...(orderId ? { orderId } : debouncedSearch ? { search: debouncedSearch } : {}) });
+      return requestJson<OrderResponse>(`/api/account/orders?${params}`, { signal, cache: 'no-store' });
+    },
     staleTime: 15_000,
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
@@ -93,26 +123,29 @@ export default function OrdersPage() {
   if (page > lastPage) setPage(lastPage);
   useEffect(() => {
     if (page > lastPage) return;
-    const hash = window.location.hash.slice(1);
-    if (!data || !hash || focusedOrder.current === hash) return;
-    const target = document.getElementById(hash);
+    if (!data || !orderId || focusedOrder.current === orderId) return;
+    const target = document.getElementById(orderId);
     if (target) {
-      focusedOrder.current = hash;
+      focusedOrder.current = orderId;
       target.scrollIntoView({ block: 'nearest' });
     }
-  }, [data, page, lastPage]);
+  }, [data, page, lastPage, orderId]);
   return (
     <>
       <header className="account-page-heading">
         <h1>Sifarişlərim</h1>
         <p>Çatdırılma ünvanı, mağazadan təhvil vaxtı və ödəniş məlumatları.</p>
       </header>
+      <OrderNotificationInbox />
       <div className="account-orders-toolbar">
         <div role="group" aria-label="Sifariş vəziyyəti">
-          {filters.map(tab => <button type="button" key={tab.id} aria-pressed={filter === tab.id} onClick={() => { setFilter(tab.id); setPage(1); }}>{tab.label}</button>)}
+          {filters.map(tab => <button type="button" key={tab.id} aria-pressed={filter === tab.id} onClick={() => { clearFocus(); setFilter(tab.id); setPage(1); }}>{tab.label}</button>)}
         </div>
         <button type="button" aria-label="Sifarişləri yenilə" disabled={query.isFetching} onClick={() => void query.refetch()}><RefreshCw size={17} className={query.isFetching ? 'animate-spin' : ''} /></button>
       </div>
+      {orderId ? <button type="button" className="min-h-11 rounded-xl border border-ui-line px-4 font-semibold" onClick={() => { clearFocus(); setPage(1); }}>Bütün sifarişlərə bax</button>
+        : <label className="grid gap-1 text-sm font-semibold">Sifariş nömrəsi<input type="search" value={search} maxLength={100}
+          onChange={event => { setSearch(event.target.value); setPage(1); }} placeholder="Sifariş nömrəsini yazın" className="min-h-11 w-full rounded-xl border border-ui-line bg-ui-surface px-3 text-base"/></label>}
       {query.isError && <div role="alert" className="account-alert error">{query.error.message}<button type="button" onClick={() => void query.refetch()}>Yenidən cəhd et</button></div>}
       {copyError && <p role="status" className="account-alert error">{copyError}</p>}
       {!data ? <div className="account-panel" role="status">{query.isError ? 'Sifarişlər hazırda əlçatan deyil.' : 'Sifarişləriniz yüklənir…'}</div> : <>

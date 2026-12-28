@@ -6,6 +6,7 @@ import { db } from '@/lib/db';
 import { categories, products } from '@/lib/db/schema';
 import { eq, asc, and, getTableColumns, sql } from 'drizzle-orm';
 import { buildCategoryTree } from '@/lib/category-helpers';
+import { notArchivedCategories, visibleProducts } from '@/lib/db/product-visibility';
 import { logger } from '@/lib/logger';
 
 export async function GET(request: NextRequest) {
@@ -17,7 +18,7 @@ export async function GET(request: NextRequest) {
 
     const whereConditions = [];
     if (!includeArchived) {
-      whereConditions.push(eq(categories.archived, false));
+      whereConditions.push(notArchivedCategories);
     }
 
     //(displayOrder artan — storefront/catalog.ts ilə eyni konvensiya)
@@ -29,7 +30,7 @@ export async function GET(request: NextRequest) {
         productsCount: sql<number>`(
           select count(*)::int from ${products}
           where ${products.categoryId} = ${categories.id}
-            and ${products.archived} = false
+            and ${visibleProducts}
         )`,
       })
       .from(categories)

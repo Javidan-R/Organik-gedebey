@@ -8,6 +8,7 @@ import { requireAuth, AuthError } from '@/lib/auth';
 import { handleStockAdjustment } from '@/lib/services/inventoryAdjustment';
 import { z } from 'zod';
 import { businessDayRange, isBusinessDate } from '@/lib/commerce/reporting';
+import { visibleProducts } from '@/lib/db/product-visibility';
 import { logger } from '@/lib/logger';
 
 export async function GET(request: NextRequest) {
@@ -15,7 +16,7 @@ export async function GET(request: NextRequest) {
     await requireAuth(request, ['ADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'SUPERADMIN']);
     if (request.nextUrl.searchParams.get('view') === 'catalog') {
       const rows = await db.query.products.findMany({
-        where: eq(products.archived, false),
+        where: visibleProducts,
         columns: { id: true, name: true },
         with: { variants: { columns: { id: true, name: true, stock: true, basePrice: true, costPrice: true, unit: true, sku: true }, orderBy: [desc(productVariants.isDefault), asc(productVariants.createdAt), asc(productVariants.id)] } },
         orderBy: [asc(products.name), asc(products.id)],

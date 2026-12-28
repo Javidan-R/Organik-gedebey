@@ -2,6 +2,7 @@ import { db, type DB } from '@/lib/db';
 import { products, productVariants } from '@/lib/db/schema';
 import { eq, and, inArray } from 'drizzle-orm';
 import { productOffer } from '@/lib/commerce/product-offer';
+import { visibleProducts } from '@/lib/db/product-visibility';
 import { groupBy } from '@/lib/utils/groupBy';
 
 export interface ResolvedVariant {
@@ -57,7 +58,7 @@ function resolveProductVariant(
 export async function loadVariantResolver(productIds: readonly string[], database: Pick<DB, 'query'> = db) {
   const ids = [...new Set(productIds)];
   const [productRows, variantRows] = ids.length ? await Promise.all([
-    database.query.products.findMany({ where: and(inArray(products.id, ids), eq(products.archived, false)) }),
+    database.query.products.findMany({ where: and(inArray(products.id, ids), visibleProducts) }),
     database.query.productVariants.findMany({
       where: inArray(productVariants.productId, ids),
       orderBy: (rows, { asc }) => [asc(rows.createdAt), asc(rows.id)],

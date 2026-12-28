@@ -7,6 +7,7 @@ import Header from '@/components/Header';
 import { StorefrontThemeProvider } from './StorefrontThemeProvider';
 import ChatWidget from '@/components/ChatWidget';
 import StoreFooter from '@/components/StoreFooter';
+import { StorefrontSupportBar } from '@/components/storefront/StorefrontSupportBar';
 import { StorefrontFrame } from '@/components/auth/StorefrontFrame';
 import { StorefrontRuntime } from '@/components/storefront/StorefrontRuntime';
 import { StorefrontWidgets } from '@/components/storefront/StorefrontWidgets';
@@ -51,7 +52,7 @@ export default async function StorefrontLayout({ children }: { children: React.R
           topBannerLink={runtime.topBannerLink}
           topBannerEnabled={runtime.topBannerEnabled}
         />
-        <StorefrontFrame header={<Suspense fallback={<div className="h-24 border-b border-emerald-100 bg-ui-surface" aria-label="Menyu yüklənir" />}><Header /></Suspense>} footer={<StoreFooter/>} chat={<ChatWidget/>}>
+        <StorefrontFrame header={<Suspense fallback={<div className="h-24 border-b border-emerald-100 bg-ui-surface" aria-label="Menyu yüklənir" />}><Header /></Suspense>} footer={<><StorefrontSupportBar /><StoreFooter /></>} chat={<ChatWidget/>}>
           {children}
         </StorefrontFrame>
         <StorefrontWidgets />

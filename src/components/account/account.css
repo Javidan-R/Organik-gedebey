@@ -180,3 +180,10 @@
 @media (prefers-reduced-motion: reduce) {
   .account-sidebar .account-mobile-shortcuts a:active { transform: none; }
 }
+
+/* Keep long payment and handover details within narrow order cards. */
+@media (max-width: 560px) {
+  .account-order-summary > div:last-child { max-width: 46%; overflow-wrap: anywhere; }
+  .account-order-card footer { flex-wrap: wrap; gap: .3rem .7rem; }
+  .account-order-card li > span { min-width: 0; overflow-wrap: anywhere; }
+}

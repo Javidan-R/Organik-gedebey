@@ -1,6 +1,5 @@
 'use client';
 
-import { HomeLayoutSettings } from './HomeLayoutSettings';
 import { HeroProductSelection } from './HeroProductSelection';
 import { useProducts } from '@/hooks/useProducts';
 import { adminFetch } from '@/lib/fetch-admin';
@@ -221,7 +220,7 @@ export default function HeroConfigurationPage() {
             <ArrowLeft className="w-4 h-4" />
             Geri qayıt
           </Link>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-4">
               <div className="p-3 bg-gradient-to-br from-emerald-500 to-teal-600 rounded-2xl shadow-lg">
                 <Sparkles className="w-6 h-6 text-white" />
@@ -231,7 +230,7 @@ export default function HeroConfigurationPage() {
                 <p className="text-sm text-slate-500">Ana səhifənin görünüşünü idarə edin</p>
               </div>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={handleReset}
                 disabled={!hasChanges}
@@ -307,7 +306,7 @@ export default function HeroConfigurationPage() {
         </AnimatePresence>
 
         {/* Tabs */}
-        <div className="flex gap-1 p-1 bg-ui-surface rounded-ui-sm shadow-ui mb-6 border border-ui-line">
+        <div className="flex flex-wrap gap-1 p-1 bg-ui-surface rounded-ui-sm shadow-ui mb-6 border border-ui-line">
           {[
             { id: 'basic' as const, label: 'Əsas', icon: ImageIcon },
             { id: 'advanced' as const, label: 'Qabaqcıl', icon: Settings },
@@ -709,7 +708,7 @@ function AdvancedSettings({
         </div>
       </div>
 
-      <HomeLayoutSettings value={config.homeSectionLayout} onChange={homeSectionLayout => updateConfig({ homeSectionLayout })} />
+      <Link href="/admin/settings/home-layout" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-ui-line px-4 font-semibold text-emerald-800">Ana səhifənin düzülüş redaktoru ↗</Link>
       <fieldset className="grid gap-4 rounded-xl border border-ui-line p-4 sm:grid-cols-2">
         <legend className="px-2 text-sm font-bold text-slate-800">Yaylaq bazarı</legend>
         <label className="grid gap-2 text-sm font-semibold text-slate-700">

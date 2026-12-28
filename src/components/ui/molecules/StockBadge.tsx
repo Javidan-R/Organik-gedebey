@@ -1,4 +1,3 @@
-import { motion } from '@/lib/motion'
 import { X, AlertTriangle, Zap, CheckCircle2 } from 'lucide-react'
 
 export const StockBadge = ({ stock, unit, warnings = true, showQuantity = true }: { stock: number; unit: string; warnings?: boolean; showQuantity?: boolean }) => {
@@ -18,13 +17,11 @@ export const StockBadge = ({ stock, unit, warnings = true, showQuantity = true }
   }
   if (stock < 5) {
     return (
-      <motion.span
-        animate={{ scale: [1, 1.06, 1] }}
-        transition={{ repeat: Infinity, duration: 1.4 }}
+      <span
         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[10px] font-bold"
       >
         <AlertTriangle className="w-3 h-3" /> {showQuantity ? `Son ${stock} ${unit}!` : 'Az qalıb'}
-      </motion.span>
+      </span>
     )
   }
   if (stock < 15) {

@@ -7,18 +7,14 @@ import { db } from '@/lib/db';
 import { orders } from '@/lib/db/schema';
 import { and, desc, eq, gte, ilike, inArray, isNotNull, isNull, like, lt, notInArray, notLike, or, type SQL } from 'drizzle-orm';
 import { fromDisplayStatus } from '@/lib/utils/order-utils';
-import { orderDateBoundary } from '@/lib/commerce/admin-orders';
+import { orderAttentionConditions } from '@/lib/db/order-attention';
+import { csvCell } from '@/lib/utils/download';
+import { orderDateBoundary, validOrderDateInterval } from '@/lib/commerce/admin-orders';
 import { ORDER_TRANSITIONS } from '@/lib/commerce/rules';
 import { fulfillmentSummary, PICKUP_ADDRESS_MARKERS } from '@/lib/commerce/order-view';
 import { logger } from '@/lib/logger';
 
 const EXPORT_LIMIT = 5000;
-
-function csvCell(value: unknown): string {
-  if (value === null || value === undefined) return '';
-  const text = value instanceof Date ? value.toISOString() : String(value);
-  return /[",;\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
 
 export async function GET(request: NextRequest) {
   try {
@@ -48,6 +44,7 @@ export async function GET(request: NextRequest) {
 
     const dateFrom = searchParams.get('dateFrom');
     const dateTo = searchParams.get('dateTo');
+    if (!validOrderDateInterval(dateFrom, dateTo)) return NextResponse.json({ error: 'Tarix aralığı düzgün deyil' }, { status: 400 });
     try {
       if (dateFrom) conditions.push(gte(orders.createdAt, orderDateBoundary(dateFrom)));
       if (dateTo) conditions.push(lt(orders.createdAt, orderDateBoundary(dateTo, true)));
@@ -57,10 +54,12 @@ export async function GET(request: NextRequest) {
 
     const customerId = searchParams.get('userId');
     if (customerId) {
+      if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(customerId)) return NextResponse.json({ error: 'Müştəri identifikatoru düzgün deyil' }, { status: 400 });
       conditions.push(eq(orders.userId, customerId));
     }
 
     const fulfillment = searchParams.get('fulfillment');
+    if (fulfillment && !['all', 'pickup', 'delivery', 'pos'].includes(fulfillment)) return NextResponse.json({ error: 'Təhvil üsulu düzgün deyil' }, { status: 400 });
     if (fulfillment === 'pickup') {
       conditions.push(or(isNotNull(orders.pickupDate), isNotNull(orders.pickupSlotId), inArray(orders.deliveryAddressText, [...PICKUP_ADDRESS_MARKERS]))!);
     } else if (fulfillment === 'delivery') {
@@ -69,12 +68,19 @@ export async function GET(request: NextRequest) {
       conditions.push(like(orders.orderNumber, 'POS-%'));
     }
 
+    const attention = searchParams.get('attention');
+    if (attention && attention !== 'all') {
+      if (!['stale', 'unassigned', 'unpaid'].includes(attention)) return NextResponse.json({ error: 'İş növbəsi filtri düzgün deyil' }, { status: 400 });
+      conditions.push(orderAttentionConditions()[attention as 'stale' | 'unassigned' | 'unpaid']);
+    }
     const search = searchParams.get('search')?.trim();
+    if (search && search.length > 100) return NextResponse.json({ error: 'Axtarış mətni çox uzundur' }, { status: 400 });
     if (search) {
+      const term = `%${search.replace(/[\\%_]/g, '\\$&')}%`;
       conditions.push(or(
-        ilike(orders.orderNumber, `%${search}%`),
-        ilike(orders.customerName, `%${search}%`),
-        ilike(orders.customerPhone, `%${search}%`),
+        ilike(orders.orderNumber, term),
+        ilike(orders.customerName, term),
+        ilike(orders.customerPhone, term),
       )!);
     }
 
@@ -121,7 +127,7 @@ export async function GET(request: NextRequest) {
       order.total,
       'AZN',
       order.createdAt,
-    ].map(csvCell).join(';'));
+    ].map(value => csvCell(value instanceof Date ? value.toISOString() : value)).join(';'));
 
     const csv = '\uFEFF' + [header.map(csvCell).join(';'), ...lines].join('\r\n');
 

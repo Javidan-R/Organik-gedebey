@@ -4,7 +4,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { baskets, basketFavorites } from '@/lib/db/schema'
-import { eq, and } from 'drizzle-orm'
+import { eq, and, sql } from 'drizzle-orm'
 import { requireAuth, AuthError } from '@/lib/auth'
 import { logger } from '@/lib/logger';
 
@@ -24,38 +24,32 @@ export async function POST(
       return NextResponse.json({ error: 'Səbət tapılmadı' }, { status: 404 })
     }
 
-    // Check if already favorited
-    const existing = await db.query.basketFavorites.findFirst({
-      where: and(
+    const basketId = (await params).id
+    const favorited = await db.transaction(async (tx) => {
+      const inserted = await tx.insert(basketFavorites).values({
+        userId: session.user.id,
+        basketId,
+      }).onConflictDoNothing().returning({ id: basketFavorites.id })
+
+      if (inserted.length > 0) {
+        await tx.update(baskets)
+          .set({ favoriteCount: sql`coalesce(${baskets.favoriteCount}, 0) + 1` })
+          .where(eq(baskets.id, basketId))
+        return true
+      }
+
+      // Artıq favorit idi — sil
+      await tx.delete(basketFavorites).where(and(
         eq(basketFavorites.userId, session.user.id),
-        eq(basketFavorites.basketId, (await params).id)
-      ),
+        eq(basketFavorites.basketId, basketId),
+      ))
+      await tx.update(baskets)
+        .set({ favoriteCount: sql`greatest(0, coalesce(${baskets.favoriteCount}, 0) - 1)` })
+        .where(eq(baskets.id, basketId))
+      return false
     })
 
-    if (existing) {
-      // Remove favorite
-      await db.delete(basketFavorites).where(eq(basketFavorites.id, existing.id))
-      
-      // Update favorite count
-      await db.update(baskets)
-        .set({ favoriteCount: (basket.favoriteCount || 0) - 1 })
-        .where(eq(baskets.id, (await params).id))
-
-      return NextResponse.json({ favorited: false })
-    }
-
-    // Add favorite
-    await db.insert(basketFavorites).values({
-      userId: session.user.id,
-      basketId: (await params).id,
-    })
-
-    // Update favorite count
-    await db.update(baskets)
-      .set({ favoriteCount: (basket.favoriteCount || 0) + 1 })
-      .where(eq(baskets.id, (await params).id))
-
-    return NextResponse.json({ favorited: true })
+    return NextResponse.json({ favorited })
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status })

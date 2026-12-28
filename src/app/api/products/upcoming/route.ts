@@ -5,6 +5,7 @@ import { products, productImages, productTags, productVariants } from '@/lib/db/
 import { eq, and, desc, exists, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { formatPublicProducts } from '@/lib/utils/productFormatter';
+import { visibleProducts } from '@/lib/db/product-visibility';
 import { logger } from '@/lib/logger';
 
 export async function GET(req: NextRequest) {
@@ -15,7 +16,7 @@ export async function GET(req: NextRequest) {
     const { limit, offset } = parsed.data;
 
     const whereCondition = and(
-      eq(products.archived, false),
+      visibleProducts,
       exists(
         db.select({ id: productTags.id })
           .from(productTags)

@@ -3,6 +3,7 @@ import { unstable_cache } from 'next/cache';
 import { and, asc, desc, eq, exists, gt, inArray, isNotNull } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { products, productImages, productVariants } from '@/lib/db/schema';
+import { visibleProducts } from '@/lib/db/product-visibility';
 import { matchesRegion, productRegions, regionById, type ProductRegion } from '@/lib/commerce/regions';
 import { getRuntimeSettings } from '@/lib/storefront/runtime-settings';
 import { logger } from '@/lib/logger';
@@ -14,7 +15,7 @@ const getRegionCatalog = unstable_cache(async (regions: ProductRegion[]) => {
   const rows = await withDbRetry(() => db.select({
     id: products.id, origin: products.originRegion, name: products.name, slug: products.slug,
   }).from(products).where(and(
-    eq(products.archived, false), isNotNull(products.originRegion), exists(availablePack),
+    visibleProducts, isNotNull(products.originRegion), exists(availablePack),
   )).orderBy(desc(products.isFeatured), desc(products.createdAt), asc(products.id)),
   { retries: 3, baseDelayMs: 200, maxDelayMs: 2200 });
 

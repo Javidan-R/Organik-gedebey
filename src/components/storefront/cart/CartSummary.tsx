@@ -76,7 +76,11 @@ export const CartSummary = ({
 
       <div className="space-y-2 mb-4 max-h-48 overflow-y-auto pr-1">
         {items.map((item) => (
-          <div key={item.id} className="flex items-center gap-2 text-xs">
+          <div key={item.id} className="flex items-center gap-2.5 text-xs">
+            <span className="relative size-9 shrink-0 overflow-hidden rounded-lg border border-ui-line bg-ui-tint">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={item.image || '/placeholder.jpg'} alt="" loading="lazy" className="h-full w-full object-cover" />
+            </span>
             <div className="flex-1 min-w-0">
               <p className="font-semibold text-ui-ink break-words">
                 {item.name}

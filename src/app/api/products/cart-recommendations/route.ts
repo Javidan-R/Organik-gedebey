@@ -3,6 +3,7 @@ import { and, asc, desc, eq, exists, gt, inArray, or, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { orderItems, orders, products, productTags, productVariants } from '@/lib/db/schema';
 import { getPublicCatalog } from '@/lib/data/catalog';
+import { visibleProducts } from '@/lib/db/product-visibility';
 import { BREAKFAST_TAGS } from '@/const';
 import { logger } from '@/lib/logger';
 
@@ -10,7 +11,7 @@ const candidateLimit = 10;
 
 export async function GET() {
   try {
-    const available = and(eq(products.archived, false), exists(
+    const available = and(visibleProducts, exists(
       db.select({ id: productVariants.id }).from(productVariants)
         .where(and(eq(productVariants.productId, products.id), gt(productVariants.stock, 0))),
     ));

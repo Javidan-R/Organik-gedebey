@@ -18,7 +18,7 @@ export function OrderProgress({ status, pickup, expired, dates, compact = false 
     <ol aria-label="Sifarişin gedişi" className="grid gap-2 pt-3 sm:grid-cols-2 xl:grid-cols-3">
       {steps.map((step, index) => {
         const active = !terminal && index === current;
-        const reached = terminal || index < current;
+        const reached = terminal || index < current || (status === 'DELIVERED' && index === current);
         return (
           <li key={step.status} aria-current={active ? 'step' : undefined}
             className={`flex min-w-0 items-center gap-2.5 rounded-xl border px-3 py-2.5 ${active ? 'border-[#c7b070] bg-[#fff4d8] text-[#42351c]' : reached ? 'border-[#dce9d9] bg-[#eef5ec] text-[#234b33]' : 'border-[#e7e8e0] bg-white text-slate-600'}`}>
@@ -35,12 +35,16 @@ export function OrderProgress({ status, pickup, expired, dates, compact = false 
     </ol>
   );
 
+  const progress = terminal ? null : Math.round((current + 1) / workflow.length * 100);
   const statusLine = (
-    <span className="flex min-w-0 flex-col gap-1 py-1 text-left">
+    <span className="flex min-w-0 flex-1 flex-col gap-1 py-1 text-left">
       <span className="text-xs font-semibold uppercase tracking-wide text-[#5b6858]">Sifarişin gedişi</span>
       <strong className={`text-sm ${terminal ? 'text-rose-900' : 'text-yaylaq-pine'}`}>{title}</strong>
       {terminal && status === 'CANCELLED' && dates?.cancelledAt && <time dateTime={dates.cancelledAt} className="text-xs">{orderDate(dates.cancelledAt, true)}</time>}
-      {!terminal && <span className="text-xs text-[#5b6858]">Mərhələ {current + 1} / {workflow.length}</span>}
+      {!terminal && <span className="text-xs text-[#5b6858]">{status === 'DELIVERED' ? 'Tamamlanıb' : `Mərhələ ${current + 1} / ${workflow.length}`}</span>}
+      {progress !== null && <span role="progressbar" aria-label="Sifarişin tamamlanması" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="block h-1.5 w-full overflow-hidden rounded-full bg-emerald-100">
+        <span className="block h-full rounded-full bg-emerald-700 motion-safe:transition-[width]" style={{ width: `${progress}%` }}/>
+      </span>}
     </span>
   );
 

@@ -11,8 +11,9 @@ import {
   notifications,
   financeLedger,
   pickupSlots,
+  adminLogs,
 } from '@/lib/db/schema';
-import { eq, and, sql } from 'drizzle-orm'; // ✅ sql import edildi
+import { eq, and, desc, sql } from 'drizzle-orm'; // ✅ sql import edildi
 import { requireAuth, optionalAuth, AuthError } from '@/lib/auth';
 import { logger } from '@/lib/logger';
 import { requireCsrf } from '@/lib/csrf';
@@ -38,8 +39,9 @@ export async function GET(
         user: { columns: { id: true, firstName: true, lastName: true, email: true } },
         items: {
           with: {
-            product: true,
+            product: { with: { images: { columns: { url: true, displayOrder: true } } } },
             variant: true,
+            basket: { with: { media: { columns: { url: true, displayOrder: true } } } },
           },
         },
         pickupSlot: true, // ✅ İndi işləyir, çünki relations təyin olunub
@@ -50,7 +52,40 @@ export async function GET(
       return NextResponse.json({ error: 'Sifariş tapılmadı' }, { status: 404 });
     }
 
-    return NextResponse.json({ order: isAdmin ? order : customerOrder(order) }, { headers: { 'Cache-Control': 'private, no-store' } });
+    // Admin panel üçün əlavə kontekst: status tarixçəsi + müştərinin ümumi statistikası.
+    let history: (typeof adminLogs.$inferSelect)[] = [];
+    let customerStats: { totalOrders: number; deliveredOrders: number; totalSpent: string } | null = null;
+    if (isAdmin) {
+      const [logs, stats] = await Promise.all([
+        db.query.adminLogs.findMany({
+          where: and(eq(adminLogs.entityType, 'ORDER'), eq(adminLogs.entityId, id)),
+          with: { user: { columns: { id: true, firstName: true, lastName: true } } },
+          orderBy: [desc(adminLogs.createdAt)],
+          limit: 50,
+        }),
+        order.userId
+          ? db.select({
+              totalOrders: sql<number>`count(*)`,
+              deliveredOrders: sql<number>`count(*) filter (where ${orders.status} = 'DELIVERED')`,
+              totalSpent: sql<string>`coalesce(sum(case when ${orders.paymentStatus} = 'PAID' then ${orders.total}::numeric else 0 end), 0)`,
+            }).from(orders).where(eq(orders.userId, order.userId))
+          : Promise.resolve([]),
+      ]);
+      history = logs;
+      const row = stats[0];
+      if (row) {
+        customerStats = {
+          totalOrders: Number(row.totalOrders),
+          deliveredOrders: Number(row.deliveredOrders),
+          totalSpent: Number(row.totalSpent).toFixed(2),
+        };
+      }
+    }
+
+    return NextResponse.json(
+      { order: isAdmin ? { ...order, history, customerStats } : customerOrder(order) },
+      { headers: { 'Cache-Control': 'private, no-store' } }
+    );
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });

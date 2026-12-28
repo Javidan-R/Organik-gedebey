@@ -21,6 +21,7 @@ export function HeroMarket({ settings, scenes, active, reduced, enabled, product
   onFocusChange: (active: boolean) => void;
 }) {
   const scene = scenes[active];
+  if (!scene) return null;
   const href = sceneCatalogHref(scene);
   if (!enabled && !products.spotlightEnabled && !products.shelfEnabled) return null;
 
@@ -60,26 +61,22 @@ export function HeroMarket({ settings, scenes, active, reduced, enabled, product
       <div className={styles.spread} data-products={products.spotlightEnabled || products.shelfEnabled}>
         <div key={`scene-${scene.id}`} className={styles.feature} data-market-reveal
           style={{ '--scene-position': scene.position || 'center' } as CSSProperties}>
-          <Image src={scene.image} fallback={'fallbackImage' in scene ? scene.fallbackImage : scene.image}
-            alt="" fill sizes="(min-width: 1280px) 480px, (min-width: 1024px) 36vw, 95vw" />
+          <div className={styles.featureMedia}><Image className={styles.featureImg} src={scene.image} fallback={'fallbackImage' in scene ? scene.fallbackImage : scene.image}
+            alt="" fill sizes="(min-width: 1280px) 1200px, 95vw" /></div>
           <div className={styles.featureShade} aria-hidden="true" />
           <div className={styles.featureCopy}>
             <p className={styles.kicker}>
               {scene.regionId ? <MapPin size={14} aria-hidden="true" /> : <Compass size={14} aria-hidden="true" />}
-              {scene.kicker || scene.name}
+              {scene.regionId ? "Bölgədən süfrənizə" : "Yaylaq seçimi"}
             </p>
-            <h3>{scene.title}{scene.accent && <em> {scene.accent}</em>}</h3>
-            <p className={styles.story}>{scene.text}</p>
+            <h3>{scene.name}</h3>
+            <p className={styles.story}>{scene.regionId ? "Mənşəyinə görə seçin, sevdiyiniz dadları səbətinizə əlavə edin." : scene.text}</p>
             <div className={styles.actions}>
               <Link href={href} prefetch={false} className={styles.featureLink}>
                 {scene.regionId ? 'Bölgənin kataloqu' : 'Məhsullara bax'}
                 <ArrowUpRight size={16} aria-hidden="true" />
               </Link>
-              {scene.secondaryLink && (
-                <Link prefetch={false} href={scene.secondaryLink} className={styles.secondaryLink}>
-                  {scene.secondaryText || 'Kəşf et'}
-                </Link>
-              )}
+
             </div>
           </div>
         </div>

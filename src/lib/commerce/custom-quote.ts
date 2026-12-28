@@ -18,12 +18,13 @@ export function customBasketQuote(config: CustomSelection | undefined, catalog: 
       const product = catalog.find(p => p.id === selection.productId);
       if (!product) return null;
       const offer = productOffer(product, selection.variantId);
-      if (!offer.variant || product.archived) return null;
+      if (!offer.variant || product.archived || product.isActive === false) return null;
       const sourcePrice = offer.variant.price ?? offer.variant.basePrice ?? product.price ?? product.basePrice;
       if (sourcePrice == null || (typeof sourcePrice === 'string' && sourcePrice.trim() === '') || !Number.isFinite(Number(sourcePrice)) || Number(sourcePrice) < 0) return null;
       cents += Math.round(offer.price * 100) * selection.quantity;
-      const previous = components.get(selection.variantId)?.quantity ?? 0;
-      components.set(selection.variantId, { quantity: previous + selection.quantity, stock: offer.stock });
+      const key = `${selection.productId}:${selection.variantId}`;
+      const previous = components.get(key)?.quantity ?? 0;
+      components.set(key, { quantity: previous + selection.quantity, stock: offer.stock });
     }
     return { price: cents / 100, stock: Math.min(MAX_LINE_QUANTITY, ...[...components.values()].map(c => Math.floor(Math.min(MAX_LINE_QUANTITY, c.stock) / c.quantity))) };
   } catch { return null; }

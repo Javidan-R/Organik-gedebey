@@ -1,7 +1,7 @@
 'use client';
 
 import { useIntersectionObserver } from '@/hooks/useIntersectionObserver';
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 /**
  * LazySection — aşağıda qalan ağır bölmələri viewport-a yaxınlaşana qədər mount etmir.
@@ -14,11 +14,12 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
  * QEYD: SEO üçün kritik məzmun (məhsul grid-ləri) bununla wrap edilməməlidir —
  * yalnız marketinq/UI bölmələri üçün istifadə edin.
  */
-export function LazySection({ children, minHeight = 340, className, rootMargin = '700px 0px' }: {
+export function LazySection({ children, minHeight = 340, className, id, rootMargin = '700px 0px' }: {
   children: ReactNode;
   /** Placeholder hündürlüyü — layout shift-i önləyir (px). */
   minHeight?: number;
   className?: string;
+  id?: string;
   rootMargin?: string;
 }) {
   const { ref, isVisible } = useIntersectionObserver({ rootMargin, threshold: 0 });
@@ -31,33 +32,50 @@ export function LazySection({ children, minHeight = 340, className, rootMargin =
      IO-nun qaçırdığı halı əllə tuturuq. */
   const [fallbackVisible, setFallbackVisible] = useState(false);
   const nodeRef = useRef<HTMLDivElement | null>(null);
+  const attach = useCallback((node: HTMLDivElement | null) => {
+    nodeRef.current = node;
+    ref(node);
+  }, [ref]);
   useEffect(() => {
     if (isVisible || fallbackVisible) return;
     const margin = Math.max(0, parseFloat(rootMargin) || 0);
     const check = () => {
       const el = nodeRef.current;
-      if (!el) return;
+      if (!el || !el.getClientRects().length) return;
       const rect = el.getBoundingClientRect();
       if (rect.top < window.innerHeight + margin && rect.bottom > -margin) {
         setFallbackVisible(true);
       }
     };
-    window.addEventListener('scroll', check, { passive: true });
-    window.addEventListener('resize', check, { passive: true });
-    check();
-    return () => {
-      window.removeEventListener('scroll', check);
-      window.removeEventListener('resize', check);
+    let frame = 0;
+    const schedule = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => { frame = 0; check(); });
     };
-  }, [isVisible, fallbackVisible, rootMargin]);
+    const checkHash = () => {
+      if (id && window.location.hash === '#' + id) setFallbackVisible(true);
+      schedule();
+    };
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule, { passive: true });
+    window.addEventListener('hashchange', checkHash);
+    checkHash();
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+      window.removeEventListener('hashchange', checkHash);
+    };
+  }, [isVisible, fallbackVisible, rootMargin, id]);
 
   const mounted = isVisible || fallbackVisible;
 
   return (
     <div
-      ref={node => { nodeRef.current = node; ref(node); }}
+      ref={attach}
+      id={id}
       className={className}
-      style={mounted ? undefined : ({ minHeight, contentVisibility: 'auto' } as CSSProperties)}
+      style={mounted ? undefined : ({ minHeight } as CSSProperties)}
       aria-hidden={mounted ? undefined : true}
     >
       {mounted ? children : null}

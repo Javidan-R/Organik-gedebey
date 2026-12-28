@@ -69,6 +69,7 @@ const navItems: NavItem[] = [
   { id: "categories", href: "/admin/categories", label: "Kateqoriyalar", icon: <Grid2X2 className="w-4 h-4" />, type: "group-link", groupId: "inventory" },
   { id: "baskets", href: "/admin/baskets", label: "Səbətlər", icon: <ClipboardList className="w-4 h-4" />, type: "group-link", groupId: "inventory" },
   { id: "basket-config", href: "/admin/basket-config", label: "Səbət Qaydaları", icon: <Settings className="w-4 h-4" />, type: "group-link", groupId: "inventory" },
+  { id: "home-layout", href: "/admin/settings/home-layout", label: "Ana səhifənin düzülüşü", icon: <ClipboardList className="w-4 h-4" />, type: "link" },
   { id: "hero", href: "/admin/settings/hero", label: "Önə Çıxanlar", icon: <ClipboardList className="w-4 h-4" />, type: "link" },
   { id: "intake", href: "/admin/inventory/intake", label: "Mal qəbulu", icon: <Warehouse className="w-4 h-4" />, type: "group-link", groupId: "inventory" },
   { id: "spoilage", href: "/admin/inventory/spoilage", label: "Xarab olma", icon: <AlertTriangle className="w-4 h-4" />, type: "group-link", groupId: "inventory" },

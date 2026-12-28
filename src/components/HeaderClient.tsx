@@ -6,8 +6,6 @@
 import { useShallow } from 'zustand/react/shallow';
 import Link from 'next/link';
 import Image from '@/components/StorefrontImage';
-import CategoryImage from '@/components/StorefrontImage';
-import { categoryPhoto } from '@/lib/storefront/category-photo';
 import { usePathname } from 'next/navigation';
 import {
   useEffect,
@@ -18,7 +16,6 @@ import {
 } from 'react';
 import {
   motion,
-  AnimatePresence,
   MotionConfig,
   useReducedMotion,
 } from '@/lib/motion';
@@ -26,7 +23,6 @@ import {
   Search,
   ShoppingCart,
   User,
-  ChevronRight,
   ChevronDown,
   Grid2X2,
   Phone,
@@ -51,6 +47,7 @@ import { storefrontContacts } from '@/lib/storefront-contact';
 import { pickupOpeningHours } from '@/lib/commerce/pickup';
 import './storefront-header.css';
 import { MobileStoreMenu } from './MobileStoreMenu';
+import { CategoryDirectory } from '@/components/storefront/navigation/CategoryDirectory';
 import type { Category } from '@/lib/types';
 
 // Axtarış indi qlobal CommandPalette-lə işləyir (⌘K) — `yaylaq:open-cmdk` event-i onu açır
@@ -66,141 +63,55 @@ const HEADER_NAV_ICONS: Record<string, typeof Home> = {
 };
 
 /** Kateqoriya Dropdown – təkmilləşdirilmiş, scrollable, responsive */
-const CategoryDropdown = ({
-  categories,
-  topCategories,
-  moreCategories,
-  isOpen,
-  onToggle,
-  onClose,
-}: {
+function CategoryDropdown({ categories, isOpen, onToggle, onClose, pathname }: {
   categories: Category[];
-  topCategories: Category[];
-  moreCategories: Category[];
   isOpen: boolean;
   onToggle: () => void;
   onClose: () => void;
-}) => {
+  pathname: string;
+}) {
   const dropdownRef = useRef<HTMLDivElement>(null);
-
-  // Click outside – bağlanma
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+    if (!isOpen) return;
+    const outside = (event: MouseEvent) => {
+      if (!dropdownRef.current?.contains(event.target as Node)) onClose();
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
         onClose();
+        dropdownRef.current?.querySelector('button')?.focus();
       }
     };
-    if (isOpen) document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isOpen, onClose]);
-
-  // ESC düyməsi ilə bağlanma
-  useEffect(() => {
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { onClose(); dropdownRef.current?.querySelector('button')?.focus(); }
+    document.addEventListener('mousedown', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('mousedown', outside);
+      document.removeEventListener('keydown', escape);
     };
-    if (isOpen) document.addEventListener('keydown', handleEsc);
-    return () => document.removeEventListener('keydown', handleEsc);
   }, [isOpen, onClose]);
 
   return (
-    <div className="relative" ref={dropdownRef}>
+    <div className="header-category-anchor" ref={dropdownRef}>
       <button
+        type="button"
+        className="header-category-trigger"
         onClick={onToggle}
-        className={`relative px-4 py-2 text-[13px] font-semibold transition-all duration-200 rounded-xl flex items-center gap-1.5 group focus:outline-none focus:ring-2 focus:ring-[#e7d9a4] focus:ring-offset-2 focus:ring-offset-[#0d2719] ${
-          isOpen
-            ? 'text-[#22392a] bg-gradient-to-r from-[#e7d9a4] to-[#d4b96a] shadow-lg'
-            : 'text-[#e9dfc6] hover:text-[#f3e5bd] hover:bg-white/10'
-        }`}
         aria-expanded={isOpen}
+        data-current={pathname.startsWith("/categories")}
         aria-controls="header-category-panel"
       >
-        <Grid2X2 className="w-4 h-4" />
-        <motion.span whileHover={{ scale: 1.03 }}>Kateqoriyalar</motion.span>
-        <motion.span animate={{ rotate: isOpen ? 180 : 0 }}>
-          <ChevronDown className="w-3.5 h-3.5" />
-        </motion.span>
+        <Grid2X2 size={19} aria-hidden="true" />
+        <span>Kateqoriyalar</span>
+        <ChevronDown size={16} aria-hidden="true" />
       </button>
-      <AnimatePresence>
-        {isOpen && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 8 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 8 }}
-            transition={{ duration: 0.2, ease: 'easeOut' }}
-            id="header-category-panel"
-            className="header-category-panel"
-            style={{ maxHeight: '80vh', overflowY: 'auto' }}
-          >
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-store-tint flex items-center justify-center">
-                  <Grid2X2 className="w-4 h-4 text-emerald-600" />
-                </div>
-                <div>
-                  <p className="text-sm font-black text-gray-900">Kateqoriyalar</p>
-                  <p className="text-[10px] text-gray-400">{categories.length} kateqoriya</p>
-                </div>
-              </div>
-              <Link
-                href="/categories"
-                onClick={onClose}
-                className="text-[11px] font-semibold text-emerald-600 flex items-center gap-1 hover:underline"
-              >
-                Hamısı <ChevronRight className="w-3 h-3" />
-              </Link>
-            </div>
-            <div className="header-category-tiles">
-              {topCategories.map((category, index) => (
-                <motion.div key={category.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: index * .035 }}>
-                  <Link href={`/categories/${category.slug || category.id}`} onClick={onClose} prefetch={false}>
-                    <span><CategoryImage src={category.image || category.imageUrl || ''} fallback={categoryPhoto(category)} alt="" fill sizes="54px" /></span>
-                    <strong>{category.name}</strong>
-                  </Link>
-                </motion.div>
-              ))}
-            </div>
-            {/* Digər kateqoriyalar */}
-            {moreCategories.length > 0 && (
-              <div className="border-t border-gray-100 pt-3">
-                <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-2">
-                  Digər kateqoriyalar
-                </p>
-                <div className="grid grid-cols-2 gap-1 max-h-48 overflow-y-auto custom-scrollbar">
-                  {moreCategories.map((c) => (
-                    <Link
-                      key={c.id}
-                      href={`/categories/${c.slug}`}
-                      onClick={onClose}
-                      className="flex items-center gap-2 px-3 py-2 text-[13px] text-gray-700 hover:bg-emerald-50 hover:text-emerald-700 rounded-lg transition-colors"
-                    >
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 group-hover:bg-emerald-500" />
-                      <span className="truncate">{c.name}</span>
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            )}
-            {/* Footer – açar sözlər və bütün məhsullar */}
-            <div className="mt-3 pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-[11px] text-gray-500">
-                <span className="w-3 h-3 rounded-full bg-gray-300" />
-                Məhsullar kateqoriyalara görə təsnif edilib
-              </div>
-              <Link
-                href="/products"
-                onClick={onClose}
-                className="text-[11px] font-bold text-emerald-600 flex items-center gap-1 hover:underline"
-              >
-                Bütün məhsullar <ChevronRight className="w-3 h-3" />
-              </Link>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {isOpen && (
+        <div id="header-category-panel" className="header-category-panel">
+          <CategoryDirectory categories={categories} pathname={pathname} onNavigate={onClose} />
+        </div>
+      )}
     </div>
   );
-};
+}
 
 function HeaderBrand({ brand, compact = false }: {
   brand: { name: string; logo: string };
@@ -259,8 +170,7 @@ export function HeaderClient({ categories, brand, navItems: customNavItems }: He
   const pickupHours = pickupOpeningHours(storefrontConfig?.working_hours);
 
   // The server sends the ordered list so hydration is independent of browser locale data.
-  const topCategories = categories.slice(0, 8);
-  const moreCategories = categories.slice(8);
+  const topCategories = useMemo(() => categories.slice(0, 8), [categories]);
 
   // UI state
   const [scrolled, setScrolled] = useState(false);
@@ -291,6 +201,34 @@ export function HeaderClient({ categories, brand, navItems: customNavItems }: He
   const closeCategories = useCallback(() => setCategoriesOpen(false), []);
   const closeMobile = useCallback(() => setMobileOpen(false), []);
 
+  const showCategoryRail = pathname === '/' || pathname === '/products' || pathname.startsWith('/categories');
+
+  const renderCategoryRail = (withRef = false) => (
+    <nav className="header-category-rail" ref={withRef ? scrollRef : undefined} aria-label="Məhsul kateqoriyaları">
+      <Link href="/categories" data-active={pathname === '/categories'} aria-current={pathname === '/categories' ? 'page' : undefined}>
+        <Grid2X2 size={16} aria-hidden="true" /> Bütün kateqoriyalar
+      </Link>
+      {topCategories.slice(0, 4).map(category => {
+        const href = `/categories/${category.slug || category.id}`;
+        const active = pathname === href;
+        return <Link key={category.id} href={href} prefetch={false} data-active={active} aria-current={active ? 'page' : undefined}>
+          {category.name}
+        </Link>;
+      })}
+      {categories.length > 4 && (
+        <button
+          type="button"
+          onClick={isMobile ? () => setMobileOpen(true) : () => setCategoriesOpen(true)}
+          aria-label="Daha çox kateqoriya"
+          aria-expanded={isMobile ? mobileOpen : categoriesOpen}
+          aria-controls={isMobile ? 'yaylaq-mobile-menu' : 'header-category-panel'}
+          className="category-rail-more"
+        >
+          Daha çox kateqoriya <ChevronDown size={14} aria-hidden="true" />
+        </button>
+      )}
+    </nav>
+  );
 
   // ─── Desktop Layout ──────────────────────────────────────────
   const desktop = (
@@ -334,7 +272,7 @@ export function HeaderClient({ categories, brand, navItems: customNavItems }: He
                 <div className="flex items-center gap-1.5">
                   <MessageCircle className="w-3 h-3 text-amber-300/90" />
                   <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="hover:text-amber-200 transition-colors">
-                    WhatsApp
+                    WhatsApp-a yaz
                   </a>
                 </div>
                 <span className="yaylaq-top-divider" aria-hidden="true" />
@@ -357,14 +295,21 @@ export function HeaderClient({ categories, brand, navItems: customNavItems }: He
                 {/* Logo */}
                 <motion.div
                   initial={false}
-                  className="flex items-center gap-16 shrink-0"
+                  className="flex items-center shrink-0"
                 >
                   <HeaderBrand brand={brand} />
                 </motion.div>
 
+                <CategoryDropdown
+                  categories={categories}
+                  pathname={pathname}
+                  isOpen={categoriesOpen}
+                  onToggle={() => setCategoriesOpen(value => !value)}
+                  onClose={closeCategories}
+                />
                 {/* Navigation (desktop) */}
                 <nav className="yaylaq-header-nav hidden lg:flex items-center gap-1" aria-label="Əsas menyu">
-                  {desktopNavItems.map((item) => {
+                  {desktopNavItems.filter(item => item.href !== "/categories").map((item) => {
                     const isActive = pathname === item.href || (item.href !== '/' && Boolean(item.href) && pathname.startsWith(`${item.href}/`));
                     return (
                       <Link
@@ -409,14 +354,6 @@ export function HeaderClient({ categories, brand, navItems: customNavItems }: He
                       </Link>
                     );
                   })}
-                  <CategoryDropdown
-                    categories={categories}
-                    topCategories={topCategories}
-                    moreCategories={moreCategories}
-                    isOpen={categoriesOpen}
-                    onToggle={() => setCategoriesOpen((v) => !v)}
-                    onClose={closeCategories}
-                  />
                 </nav>
 
                 {/* Right actions */}
@@ -460,6 +397,15 @@ export function HeaderClient({ categories, brand, navItems: customNavItems }: He
                 </div>
               </div>
             </motion.div>
+
+            {/* Alt menyu — əlaqə düymələri + kateqoriya zolağı */}
+            {showCategoryRail && (
+              <div className="yaylaq-header-submenu">
+                <div className="container-page yaylaq-header-submenu-inner">
+                  {renderCategoryRail()}
+                </div>
+              </div>
+            )}
           </div>
         </motion.header>
 
@@ -509,20 +455,12 @@ export function HeaderClient({ categories, brand, navItems: customNavItems }: He
           </div>
         </motion.div>
 
-        <nav className="header-category-rail" ref={scrollRef} aria-label="Məhsul kateqoriyaları">
-          <Link href="/products" data-active={pathname === '/products'} aria-current={pathname === '/products' ? 'page' : undefined}>
-            <Grid2X2 size={16} aria-hidden="true" /> Hamısı
-          </Link>
-          {topCategories.map(category => {
-            const href = `/categories/${category.slug || category.id}`;
-            const active = pathname === href;
-            return <Link key={category.id} href={href} prefetch={false} data-active={active} aria-current={active ? 'page' : undefined}>
-              <span className="header-rail-image relative"><CategoryImage src={categoryPhoto(category)} alt="" fill sizes="26px" /></span>
-              {category.name}
-            </Link>;
-          })}
-        </nav>
       </motion.header>
+      {showCategoryRail && (
+        <div className="yaylaq-header-submenu yaylaq-header-submenu--mobile">
+          {renderCategoryRail(true)}
+        </div>
+      )}
 
       </div>
       <MobileStoreMenu

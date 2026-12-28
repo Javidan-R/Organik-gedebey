@@ -1,348 +1,380 @@
 /* ============================================================
-   RusticProductCard — hover dalğa/shine effekləri + mobil press
-   Bütün animasiyalar transform/opacity ONLY (GPU-friendly).
+   RusticProductCard — Botanical Artisan 3D System (Parıltısız)
+   Layered Deck Fan + Amplified 3D Physics + Tall Portrait Media
    ============================================================ */
 
+.home-product-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (min-width: 640px) {
+  .home-product-grid {
+    gap: 18px;
+  }
+}
+@media (min-width: 1024px) {
+  .home-product-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 22px;
+  }
+}
+@media (max-width: 350px) {
+  .home-product-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ── Wrapper: Stacked Deck alt qatını saxlayır ── */
+.rpc-shell {
+  position: relative;
+  height: 100%;
+  min-width: 0;
+  --rpc-parchment: #f9f7f2;
+  --rpc-linen: #f1ede2;
+  --rpc-forest: #0e2419;
+  --rpc-forest-mid: #1a402d;
+  --rpc-sage: #4c6054;
+  --rpc-fig: #7f1d2d;
+  --rpc-brass: #9b6b1d;
+  --rpc-border: rgba(14, 36, 25, 0.1);
+}
+
+/* ── Əlavə Effekt: Stacked Deck Fan (arxadan açılan fiziki alt qat) ── */
+.rpc-deck-layer {
+  position: absolute;
+  inset: 2px;
+  border-radius: 16px;
+  background: linear-gradient(155deg, #e5e9e2 0%, #dbe1d6 100%);
+  border: 1px solid rgba(14, 36, 25, 0.09);
+  transform: translate3d(0, 0, 0) rotate(0deg);
+  opacity: 0;
+  transition:
+    transform 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.35s ease;
+  pointer-events: none;
+  z-index: 0;
+}
+@media (min-width: 640px) {
+  .rpc-deck-layer {
+    border-radius: 20px;
+  }
+}
+
+/* ── Əsas kart: gücləndirilmiş 3D + maqnit hərəkət ── */
 .rpc-card {
   position: relative;
+  z-index: 1;
   isolation: isolate;
-}
-
-/* ── diagonal shine sweep — hover-də kartın üzərindən keçir ── */
-.rpc-sheen {
-  position: absolute;
-  inset: -40%;
-  z-index: 15;
-  pointer-events: none;
-  background: linear-gradient(
-    115deg,
-    transparent 30%,
-    rgba(255, 255, 255, 0.16) 45%,
-    rgba(255, 255, 255, 0.34) 50%,
-    rgba(255, 255, 255, 0.16) 55%,
-    transparent 70%
-  );
-  transform: translateX(-60%) skewX(-8deg);
-  opacity: 0;
-}
-
-/* ── dalğa: şəkil-in alt kənarında yumşaq wave ── */
-.rpc-wave {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  z-index: 12;
-  height: 26px;
-  pointer-events: none;
-  opacity: 0;
-  transform: translateY(8px);
+  background: linear-gradient(180deg, #fcfbf8 0%, var(--rpc-parchment) 100%);
+  border: 1px solid var(--rpc-border);
+  box-shadow:
+    0 2px 4px rgba(14, 36, 25, 0.04),
+    0 12px 26px -18px rgba(14, 36, 25, 0.24);
+  transform-style: preserve-3d;
+  transform:
+    perspective(920px)
+    translate3d(var(--tx, 0px), var(--ty, 0px), 0)
+    rotateX(var(--rx, 0deg))
+    rotateY(var(--ry, 0deg));
   transition:
-    opacity 0.45s ease,
-    transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.rpc-wave svg {
-  display: block;
-  width: 200%;
-  height: 100%;
-  animation: rpc-wave-drift 5s linear infinite;
-}
-.rpc-wave path {
-  fill: rgba(255, 255, 255, 0.92);
-}
-@keyframes rpc-wave-drift {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
+    transform 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.32s ease,
+    opacity 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+  -webkit-tap-highlight-color: transparent;
 }
 
-/* ── hover (yalnız real hover cihazları) ── */
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .rpc-card:hover .rpc-sheen {
-    opacity: 1;
-    transform: translateX(60%) skewX(-8deg);
-    transition:
-      transform 0.9s cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 0.3s ease;
-  }
-  .rpc-card:hover .rpc-wave {
-    opacity: 1;
-    transform: translateY(0);
-  }
+/* Kursor hərəkətində anlıq və hamar izləmə */
+.rpc-card[data-hover] {
+  transition:
+    transform 0.12s ease-out,
+    box-shadow 0.28s ease,
+    border-color 0.25s ease;
 }
 
-/* badge-lər: giriş animasiyası + hover-da "sıçrayış" */
-@media (prefers-reduced-motion: no-preference) {
-  .rpc-badge {
-    animation: rpc-enter 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both;
-  }
-}
-@keyframes rpc-enter {
-  from { transform: scale(0.4) rotate(-14deg); opacity: 0; }
-  to { transform: scale(1) rotate(0deg); opacity: 1; }
-}
-@keyframes rpc-pop {
-  0% { transform: scale(0.6); }
-  60% { transform: scale(1.12); }
-  100% { transform: scale(1); }
+/* Alt qatın kursor/hover ilə açılması */
+.rpc-card[data-hover] .rpc-deck-layer {
+  opacity: 1;
+  transform:
+    translate3d(var(--deck-x, -4px), var(--deck-y, 8px), -20px)
+    rotate(var(--deck-r, 2.2deg));
 }
 
-/* ── mobil / toxunuş: press + yumşaq canlılıq ── */
-@media (hover: none) and (prefers-reduced-motion: no-preference) {
-  .rpc-card {
-    transition: transform 0.18s ease-out;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .rpc-card:active {
-    transform: scale(0.965);
-  }
+/* Scroll reveal */
+.rpc-card[data-reveal='pending'] {
+  opacity: 0;
+  transform: translate3d(0, 28px, 0) scale(0.95);
+}
+.rpc-card[data-reveal='in'] {
+  opacity: 1;
+  transition-delay: calc(min(var(--rpc-i, 0), 3) * 60ms);
 }
 
-/* variant pill seçim animasiyası */
-.rpc-variant {
+/* Fiziki basılma */
+.rpc-card[data-pressing] {
+  transform: translate3d(0, 2px, 0) scale(0.966) !important;
+  transition-duration: 0.09s !important;
+}
+
+/* ── Uzun portrait şəkil & əks-parallax ── */
+.rpc-media {
   position: relative;
+  overflow: hidden;
+  background-color: var(--rpc-linen);
+}
+.rpc-zoom {
+  position: absolute;
+  inset: 0;
+  transform: translate3d(var(--px, 0px), calc(var(--img-y, 0px) + var(--py, 0px)), 0) scale(1.13);
+  transition: transform 0.22s ease-out;
+  will-change: transform;
+}
+.rpc-photo {
   transition:
-    border-color 0.25s ease,
-    background-color 0.25s ease,
-    box-shadow 0.25s ease,
-    transform 0.15s ease;
-}
-.rpc-variant:active {
-  transform: scale(0.96);
-}
-.rpc-variant[data-selected='true'] {
-  box-shadow: 0 0 0 1px rgba(5, 150, 105, 0.25), 0 4px 14px -6px rgba(5, 150, 105, 0.45);
+    opacity 0.5s ease,
+    filter 0.45s ease;
 }
 
-/* ── mobil "canlılıq": giriş animasiyası + periodik sheen ── */
-@media (prefers-reduced-motion: no-preference) {
-  /* mount entrance — hər cihazda; stagger --rpc-i ilə (max 8 kart) */
-  .rpc-card {
-    animation: rpc-card-enter 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards;
-    animation-delay: calc(min(var(--rpc-i, 0), 8) * 60ms);
-  }
-  /* toxunuş cihazlarında hover yoxdur — sheen öz-özünə dövri süpürür */
-  @media (hover: none) {
-    .rpc-card .rpc-sheen {
-      animation: rpc-idle-sheen 6.5s ease-in-out infinite;
-    }
-  }
-  /* variant pill-lər də girişdə kaskadla gəlir */
-  .rpc-variant {
-    animation: rpc-variant-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+/* İkinci şəkil — yalnız hover zamanı əsas shapes-in üzərinə yumşaq keçid */
+.rpc-photo-alt {
+  opacity: 0;
+  transition: opacity 0.55s ease;
+  pointer-events: none;
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .rpc-card:hover .rpc-photo-alt[data-loaded='true'] {
+    opacity: 1;
   }
 }
-@keyframes rpc-card-enter {
-  from { opacity: 0; transform: translateY(16px) scale(0.97); }
+
+/* Şəkilin daxili mat çərçivəsi hover zamanı zərifcə görünür */
+.rpc-frame-inset {
+  position: absolute;
+  inset: 8px;
+  border: 1px solid rgba(252, 251, 248, 0.52);
+  border-radius: 10px;
+  pointer-events: none;
+  z-index: 18;
+  opacity: 0;
+  transform: scale(1.04);
+  transition:
+    opacity 0.35s ease,
+    transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Alt kənar xətti */
+.rpc-hairline {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 2.5px;
+  background: var(--rpc-forest);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 22;
+  pointer-events: none;
+}
+
+/* ── 3D dərinlik qatları ── */
+.rpc-layer-badges {
+  transform: translate3d(calc(var(--px, 0px) * -0.25), var(--badge-y, 0px), 22px);
+  transition: transform 0.25s ease-out;
+}
+.rpc-layer-content {
+  transform: translateZ(14px);
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.rpc-badge {
+  animation: rpc-badge-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@keyframes rpc-badge-in {
+  from { opacity: 0; transform: translateY(-6px) scale(0.92); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
-@keyframes rpc-idle-sheen {
-  0%, 84% { opacity: 0; transform: translateX(-60%) skewX(-8deg); }
-  90% { opacity: 0.5; }
-  96%, 100% { opacity: 0; transform: translateX(60%) skewX(-8deg); }
+
+/* ── Desktop Hover ── */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .rpc-card:hover {
+    border-color: rgba(14, 36, 25, 0.24);
+    box-shadow:
+      0 6px 14px rgba(14, 36, 25, 0.08),
+      0 30px 54px -22px rgba(14, 36, 25, 0.36);
+  }
+  .rpc-card:hover .rpc-hairline {
+    transform: scaleX(1);
+  }
+  .rpc-card:hover .rpc-frame-inset {
+    opacity: 1;
+    transform: scale(1);
+  }
+  .rpc-card:hover .rpc-photo[data-loaded='true'] {
+    filter: contrast(1.045) saturate(1.06);
+  }
+  .rpc-shell:hover > .rpc-deck-layer {
+    opacity: 1;
+    transform: translate3d(6px, 8px, 0) rotate(2.1deg);
+  }
+  .rpc-quickview-desktop {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+    transition:
+      opacity 0.26s ease,
+      transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 0.2s ease,
+      color 0.2s ease;
+  }
+  .rpc-card:hover .rpc-quickview-desktop {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
-@keyframes rpc-variant-in {
-  from { opacity: 0; transform: translateY(6px); }
+
+/* ── Mobil Scroll-Fokus ── */
+@media (hover: none), (max-width: 767px) {
+  .rpc-card[data-focus] {
+    border-color: rgba(14, 36, 25, 0.22);
+    box-shadow:
+      0 6px 14px rgba(14, 36, 25, 0.09),
+      0 24px 38px -18px rgba(14, 36, 25, 0.32);
+    transform: translate3d(0, -5px, 0) scale(1.015);
+  }
+  .rpc-card[data-focus] .rpc-hairline {
+    transform: scaleX(1);
+  }
+  .rpc-card[data-focus] .rpc-frame-inset {
+    opacity: 0.72;
+    transform: scale(1);
+  }
+  .rpc-shell:has(.rpc-card[data-focus]) > .rpc-deck-layer {
+    opacity: 0.92;
+    transform: translate3d(4px, 5px, 0) rotate(1.6deg);
+  }
+  .rpc-card[data-focus] .rpc-cta-btn {
+    background-color: var(--rpc-forest);
+    box-shadow: 0 10px 20px -10px rgba(14, 36, 25, 0.65);
+  }
+}
+
+/* ── Qiymət dəyişmə animasiyası ── */
+.rpc-price {
+  animation: rpc-price-up 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes rpc-price-up {
+  from { opacity: 0; transform: translateY(5px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* endirim badge fırlanma halqası — subtle idle */
-@media (prefers-reduced-motion: no-preference) {
-  .rpc-badge-ring {
-    animation: rpc-badge-spin 14s linear infinite;
-  }
+/* ── Səbətə əlavə olundu + "+N" ── */
+.rpc-cta-btn {
+  transition:
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.24s ease,
+    color 0.24s ease,
+    box-shadow 0.24s ease;
 }
-@keyframes rpc-badge-spin {
-  to { transform: rotate(360deg); }
+.rpc-cta-btn:active {
+  transform: scale(0.93);
 }
-
-/* skeleton shimmer (şəkil yüklənmədən) */
-.rpc-skeleton {
-  background: linear-gradient(100deg, #e2e8f0 40%, #f1f5f9 50%, #e2e8f0 60%);
-  background-size: 200% 100%;
-  animation: rpc-shimmer 1.4s linear infinite;
+.rpc-added {
+  animation: rpc-added-pop 0.36s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
-@keyframes rpc-shimmer {
-  from { background-position: 120% 0; }
-  to { background-position: -80% 0; }
+@keyframes rpc-added-pop {
+  0% { transform: scale(0.92); }
+  55% { transform: scale(1.06); }
+  100% { transform: scale(1); }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .rpc-card, .rpc-variant {
-    animation: none !important;
-  }
-  .rpc-sheen, .rpc-wave, .rpc-wave svg, .rpc-badge-ring {
-    animation: none !important;
-    transition: none !important;
-  }
-  .rpc-card:active { transform: none; }
-}
-
-/* ════════════════════════════════════════════════════════════
-   PREMIUM MƏCMU — mobil-də "canlı" hiss: breathing glow,
-   Ken Burns foto, accent-bar pulse, tap ripple, stagger.
-   Hamısı transform/opacity ONLY.
-   ════════════════════════════════════════════════════════════ */
-
-/* ── yumşaq yaşıl işıq — kartın içinə doğru breathing ── */
-.rpc-glow {
+.rpc-fly {
   position: absolute;
-  inset: 0;
-  z-index: 9;
+  top: -12px;
+  right: 8px;
   pointer-events: none;
-  border-radius: inherit;
-  background:
-    radial-gradient(90% 70% at 50% 0%, rgba(52, 211, 153, 0.14), transparent 60%),
-    radial-gradient(70% 55% at 85% 100%, rgba(250, 204, 21, 0.07), transparent 60%);
-  opacity: 0.55;
+  border-radius: 999px;
+  background: var(--rpc-forest);
+  color: var(--rpc-parchment);
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
+  animation: rpc-fly-up 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes rpc-fly-up {
+  0% { opacity: 0; transform: translateY(8px) scale(0.7); }
+  25% { opacity: 1; transform: translateY(-6px) scale(1.06); }
+  100% { opacity: 0; transform: translateY(-28px) scale(0.92); }
 }
 
-/* ── Ken Burns: foto very slowly "nəfəs alır" ── */
-.rpc-kenburns {
-  will-change: transform;
+/* ── Stok təcililiyi zolağı ── */
+.rpc-urgency-fill {
+  transform-origin: left center;
+  animation: rpc-urgency-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes rpc-urgency-in {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
 }
 
-/* ── variant check pop ── */
-.rpc-check svg {
-  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+/* ── Skeleton ── */
+.rpc-skeleton {
+  background: linear-gradient(100deg, #e7e3d8 35%, #f3f0e8 50%, #e7e3d8 65%);
+  background-size: 220% 100%;
+  animation: rpc-skel 1.4s linear infinite;
 }
-.rpc-variant[data-selected='true'] .rpc-check svg {
-  animation: rpc-check-draw 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-@keyframes rpc-check-draw {
-  0% { transform: scale(0) rotate(-30deg); }
-  70% { transform: scale(1.25) rotate(6deg); }
-  100% { transform: scale(1) rotate(0deg); }
+@keyframes rpc-skel {
+  from { background-position: 130% 0; }
+  to { background-position: -90% 0; }
 }
 
-/* ── variant pill-lər: kaskadlı giriş (nth-child delay) ── */
-@media (prefers-reduced-motion: no-preference) {
-  .rpc-variant:nth-child(1) { animation-delay: 0.02s; }
-  .rpc-variant:nth-child(2) { animation-delay: 0.07s; }
-  .rpc-variant:nth-child(3) { animation-delay: 0.12s; }
-  .rpc-variant:nth-child(4) { animation-delay: 0.17s; }
-  .rpc-variant:nth-child(5) { animation-delay: 0.22s; }
-  .rpc-variant:nth-child(n+6) { animation-delay: 0.26s; }
-}
-
-/* ── badge-lər: entrance-dən sonra yüngül "üzmə" ── */
-@media (prefers-reduced-motion: no-preference) {
-  .rpc-badge {
-    animation:
-      rpc-enter 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) backwards,
-      rpc-float 4.5s ease-in-out 1.1s infinite;
-  }
-  .rpc-card:hover .rpc-pop {
-    animation: rpc-pop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both;
-  }
-}
-@keyframes rpc-float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-2.5px); }
-}
-
-/* ── yalnız TOXUNUŞ cihazları: periodik "canlılıq" ── */
-@media (hover: none) and (prefers-reduced-motion: no-preference) {
-  /* Ken Burns — foto yavaş-yavaş yaxınlaşır/uzaklaşır */
-  .rpc-kenburns {
-    animation: rpc-kenburns 9s ease-in-out infinite alternate;
-  }
-  @keyframes rpc-kenburns {
-    from { transform: scale(1) translate(0, 0); }
-    to { transform: scale(1.07) translate(-1.5%, -1%); }
-  }
-
-  /* glow breathing — 6s dövrdə */
-  .rpc-glow {
-    animation: rpc-glow-breathe 6s ease-in-out infinite;
-  }
-  @keyframes rpc-glow-breathe {
-    0%, 100% { opacity: 0.35; }
-    50% { opacity: 0.75; }
-  }
-
-  /* alt accent xətt periodik parlayır (JS opacity:0-i üstələyir) */
-  .rpc-accent-bar {
-    animation: rpc-bar-pulse 5.5s ease-in-out infinite;
-  }
-  @keyframes rpc-bar-pulse {
-    0%, 78%, 100% { opacity: 0; }
-    84% { opacity: 0.9; }
-    92% { opacity: 0.25; }
-  }
-
-  /* tap ripple — mərkəzdən yumşaq işıq dalğası */
-  .rpc-card::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: 14;
-    border-radius: inherit;
-    background: radial-gradient(circle at 50% 62%, rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0) 55%);
-    opacity: 0;
-    transform: scale(0.55);
-    pointer-events: none;
-    transition:
-      opacity 0.35s ease,
-      transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  .rpc-card:active::after {
-    opacity: 1;
-    transform: scale(1.2);
-    transition:
-      opacity 0.06s ease,
-      transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  /* hər 3-cü kartda subtly fərqli sheen sürəti — təbii hiss */
-  .rpc-card:nth-child(3n) .rpc-sheen {
-    animation-duration: 8s;
-  }
-}
-
-/* ── desktop hover: glow bir az canlanır ── */
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .rpc-card:hover .rpc-glow {
-    opacity: 0.9;
-    transition: opacity 0.5s ease;
-  }
-}
-
-/* ── endirim mətni: incə canlı parıltı ── */
-.rpc-card .rpc-badge span:last-child {
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
-}
-
+/* ── Reduced motion ── */
 @media (prefers-reduced-motion: reduce) {
-  .rpc-glow, .rpc-kenburns, .rpc-accent-bar, .rpc-card::after, .rpc-check svg {
+  .rpc-card,
+  .rpc-deck-layer,
+  .rpc-zoom,
+  .rpc-frame-inset,
+  .rpc-layer-badges,
+  .rpc-layer-content,
+  .rpc-badge,
+  .rpc-hairline,
+  .rpc-price,
+  .rpc-added,
+  .rpc-fly,
+  .rpc-urgency-fill {
     animation: none !important;
     transition: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
+  .rpc-deck-layer {
+    display: none;
   }
 }
-
-/* ── Mobil genişlik qoruyucuları: kart heç vaxt viewport-dan daşmır ── */
-@media (max-width: 640px) {
-  .rpc-card {
-    min-width: 0;
-    max-width: 100%;
-  }
-  .rpc-card :is(h3, p, span) {
-    overflow-wrap: break-word;
-  }
-  /* Variant zolağı kart daxilində qalır — öz daxili scroll-u var */
-  .rpc-card .rpc-variant {
-    max-width: 100%;
-  }
+.rpc-shell {
+  --rpc-parchment: #fffaf1;
+  --rpc-linen: #eee8d9;
+  --rpc-border: #26463425;
 }
-
-/* ── Variant "Son N ədəd" alt-mətni ── */
-.rpc-variant[data-out] .rpc-check {
-  border-color: #cbd5e1 !important;
-  color: transparent !important;
-}
-
-/* ── Mobil: quick-view düyməsi tam enli, asan toxunuş ── */
-@media (max-width: 640px) {
-  .rpc-card .rpc-quickview {
-    min-height: 44px;
+.rpc-card { will-change: auto; }
+.rpc-zoom { will-change: auto; transform: translate3d(var(--px, 0px), calc(var(--img-y, 0px) + var(--py, 0px)), 0) scale(1.08); }
+.rpc-layer-content { min-width: 0; transform: none; }
+.rpc-card .rpc-cta-btn { border-radius: .75rem; }
+.rpc-card .rpc-price { font-variant-numeric: tabular-nums; }
+.rpc-card:focus-within .rpc-quickview-desktop { opacity: 1; transform: none; }
+.rpc-card :is(a,button):focus-visible { outline: 2px solid #9b6b1d; outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .rpc-shell[data-motion="true"] .rpc-card[data-hover] {
+    will-change: transform;
+    transform: perspective(1050px) translate3d(var(--tx,0px), calc(var(--ty,0px) - 3px),0) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));
+    box-shadow: 0 18px 32px -16px #142c2266;
   }
+  .rpc-shell[data-motion="true"] .rpc-card[data-hover] .rpc-zoom {
+    transform: translate3d(var(--px,0px),calc(var(--img-y,0px) + var(--py,0px)),0) scale(1.15);
+  }
+  .rpc-shell[data-motion="true"] .rpc-card[data-hover] .rpc-layer-badges {
+    transform: translate3d(calc(var(--px,0px) * -.5),calc(var(--py,0px) * -.5),0);
+  }
+  .rpc-shell[data-motion="false"] > .rpc-deck-layer { opacity: 0; transform: none; }
+}
+@media (max-width: 480px) {
+  .rpc-card .rpc-layer-content > div:last-of-type { flex-wrap: wrap; }
+  .rpc-card .rpc-cta-btn { flex: 1 1 auto; }
 }

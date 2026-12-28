@@ -1,4 +1,4 @@
-import { homeSectionIds, homeSectionWidths, homeSectionSpacings, homeSectionDevices } from '@/lib/storefront/home-layout';
+import { homeSectionIds, homeSectionWidths, homeSectionSpacings, homeSectionDevices, homeSectionSurfaces, homeSectionColumns, homeSectionMobileColumns } from '@/lib/storefront/home-layout';
 import { editorialSceneIds, homeSceneIds } from '@/data/home-scenes';
 import { pickupOpeningHours } from '@/lib/commerce/pickup';
 import { deliveryPolicySchema, introOfferSchema } from '@/lib/commerce/delivery';
@@ -112,7 +112,7 @@ const fields: Record<string, z.ZodType> = {
   radiusSize: z.enum(['small', 'medium', 'large']).nullable(),
   shadowStyle: z.enum(['none', 'soft', 'medium', 'dramatic']).nullable(),
   animationEasing: z.enum(['ease', 'ease-out', 'ease-in-out', 'snappy']).nullable(),
-  homeSectionLayout: z.array(z.object({ id: z.enum(homeSectionIds), visible: z.boolean(), width: z.enum(homeSectionWidths).optional(), spacing: z.enum(homeSectionSpacings).optional(), device: z.enum(homeSectionDevices).optional() }).strict())
+  homeSectionLayout: z.array(z.object({ id: z.enum(homeSectionIds), visible: z.boolean(), width: z.enum(homeSectionWidths).optional(), spacing: z.enum(homeSectionSpacings).optional(), device: z.enum(homeSectionDevices).optional(), surface: z.enum(homeSectionSurfaces).optional(), columns: z.enum(homeSectionColumns).optional(), mobileColumns: z.enum(homeSectionMobileColumns).optional() }).strict())
     .max(homeSectionIds.length).refine(rows => new Set(rows.map(row => row.id)).size === rows.length),
   heroMarketTitle: z.string().max(90),
   heroMarketDescription: z.string().max(200),

@@ -3,7 +3,7 @@ import { POST } from '@/app/api/pusher/auth/route';
 import { requireAuth, requireCustomerAuth } from '@/lib/auth';
 import { getServerPusher } from '@/lib/pusher/server';
 import { pusherErrorCode, pusherPublicConfig } from '@/lib/pusher/config';
-import { expiredPickupAction } from '@/lib/commerce/admin-order-action';
+import { expiredPickupAction, orderActionRequirements, bulkOrderEligible } from '@/lib/commerce/admin-order-action';
 
 jest.mock('@/lib/auth', () => ({
   AuthError: class extends Error { status = 401; },
@@ -36,4 +36,11 @@ test('expiring a paid pickup includes a valid cancellation reason and refund con
     status: 'CANCELLED', pickupStatus: 'EXPIRED', cancellationReason: expect.stringMatching(/təhvil/), refundCompleted: true,
   });
   expect(expiredPickupAction({ paymentStatus: 'UNPAID' }).refundCompleted).toBe(false);
+});
+
+test('staged actions require financial and stock confirmations independently', () => {
+  const order = { status: 'OUT_FOR_DELIVERY', paymentStatus: 'PAID', total: '30.00' } as import('@/lib/commerce/order-view').OrderOverview;
+  expect(orderActionRequirements([order], 'CANCELLED')).toEqual({ reason: true, paymentReceived: false, refundCompleted: true, stockReturned: true });
+  expect(bulkOrderEligible(order, 'CANCELLED')).toBe(false);
+  expect(orderActionRequirements([{ ...order, paymentStatus: 'UNPAID' }], 'DELIVERED').paymentReceived).toBe(true);
 });

@@ -5,6 +5,7 @@ import { AuthError, requireCustomerAuth } from '@/lib/auth';
 import { isTrustedMutationOrigin } from '@/lib/auth/request-origin';
 import { db } from '@/lib/db';
 import { products, productImages, productVariants, wishlist } from '@/lib/db/schema';
+import { visibleProducts } from '@/lib/db/product-visibility';
 import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
 
@@ -50,7 +51,7 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return json({ error: 'Məhsul və variant düzgün göstərilməyib.' }, 400);
     const { productId, variantId } = parsed.data;
     const [product] = await db.select({ id: products.id }).from(products)
-      .where(and(eq(products.id, productId), eq(products.archived, false))).limit(1);
+      .where(and(eq(products.id, productId), visibleProducts)).limit(1);
     if (!product) return json({ error: 'Məhsul tapılmadı.' }, 404);
     if (variantId) {
       const [variant] = await db.select({ id: productVariants.id }).from(productVariants)

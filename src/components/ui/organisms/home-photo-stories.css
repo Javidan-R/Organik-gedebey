@@ -73,3 +73,40 @@
 .hps-story[data-compact="true"] .hps-story-desc, .hps-story[data-compact="true"] .hps-story-tag { color: var(--sf-muted); }
 .hps-story[data-compact="true"] .hps-story-foot { gap: .5rem; flex-wrap: wrap; border-color: var(--sf-line); }
 .hps-story[data-compact="true"] .hps-story-cta { color: var(--sf-primary); }
+
+/* Editorial layout uses normal document flow and stable image dimensions. */
+.hps-panel {
+  border-radius: clamp(1rem, 2.5vw, 2rem);
+  background: #182f25;
+  box-shadow: none;
+  border-color: #354c3d;
+}
+.hps-head { align-items: start; }
+.hps-head-copy { min-width: 0; }
+.hps-head h2 { margin: 0; max-width: 18ch; text-wrap: balance; overflow-wrap: anywhere; }
+.hps-head-sub { font-size: 1rem; }
+.hps-eyebrow { padding: 0; border: 0; background: transparent; backdrop-filter: none; }
+.hps-grid { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: clamp(.8rem, 2vw, 1.4rem); }
+.hps-story[data-span=feature] { grid-column: 1; grid-row: span 2; }
+.hps-story[data-span=std] { grid-column: 2; }
+.hps-story-link { overflow: hidden; border-radius: 1rem; box-shadow: none; text-decoration: none; }
+.hps-story[data-span=feature] .hps-story-link { grid-template-rows: minmax(230px, 1fr) auto; }
+.hps-story[data-span=std] .hps-story-link { grid-template-rows: auto auto; }
+.hps-story-media { border-radius: 0; min-height: 0; aspect-ratio: 16/9; }
+.hps-story[data-span=feature] .hps-story-media { aspect-ratio: auto; }
+.hps-story-body { gap: .65rem; }
+.hps-story-title { margin: 0; }
+.hps-story-tag { color: #75613e; }
+.hps-story-desc { display: block; overflow: visible; }
+.hps-story-link:focus-visible { outline: 3px solid #e0bd72; outline-offset: 3px; }
+.hps-story[data-compact=true] { grid-column: auto; grid-row: auto; }
+@media (max-width: 860px) {
+  .hps-grid { grid-template-columns: minmax(0, 1fr); }
+  .hps-story[data-span] { grid-column: auto; grid-row: auto; }
+  .hps-story[data-span] .hps-story-link { grid-template-rows: auto auto !important; }
+  .hps-story[data-span] .hps-story-media { aspect-ratio: 16/10; min-height: 0; }
+}
+@media (hover: none) {
+  .hps-story-link:hover { transform: none !important; }
+  .hps-story-link:hover .hps-story-media img { transform: none; }
+}

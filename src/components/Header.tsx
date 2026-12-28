@@ -3,7 +3,8 @@ import { unstable_cache } from 'next/cache';
 import { HeaderClient } from './HeaderClient';
 import { db } from '@/lib/db';
 import { categories } from '@/lib/db/schema';
-import { and, eq, desc } from 'drizzle-orm';
+import { visibleCategories } from '@/lib/db/product-visibility';
+import { desc } from 'drizzle-orm';
 import type { Category } from '@/lib/types';
 import { logger } from '@/lib/logger';
 import { withDbRetry } from '@/lib/db/retry';
@@ -15,7 +16,7 @@ function readHeaderCategories() {
   return db
     .select()
     .from(categories)
-    .where(and(eq(categories.archived, false), eq(categories.isActive, true)))
+    .where(visibleCategories)
     .orderBy(desc(categories.isFeatured), desc(categories.displayOrder), desc(categories.createdAt), categories.id)
     .limit(20);
 }

@@ -5,6 +5,7 @@ import { products, categories, productImages, productVariants } from '@/lib/db/s
 import { eq, and, desc, or, gt, sql, SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { formatPublicProducts } from '@/lib/utils/productFormatter';
+import { visibleCategories, visibleProducts } from '@/lib/db/product-visibility';
 import { logger } from '@/lib/logger';
 
 export async function GET(req: NextRequest) {
@@ -21,7 +22,7 @@ export async function GET(req: NextRequest) {
     const dateThresholdISO = dateThreshold.toISOString();
 
     const whereConditions: SQL[] = [
-      eq(products.archived, false),
+      visibleProducts!,
       or(
         eq(products.isNewArrival, true),
         gt(products.createdAt, dateThreshold)
@@ -66,7 +67,7 @@ export async function GET(req: NextRequest) {
     const categoryIds = [...new Set(freshProducts.map(p => p.categoryId).filter(Boolean))] as string[];
     const freshCategories = categoryIds.length > 0
       ? await db.query.categories.findMany({
-          where: and(eq(categories.archived, false), eq(categories.isActive, true)),
+          where: visibleCategories,
           columns: { id: true, name: true, slug: true },
         })
       : [];

@@ -1,4 +1,4 @@
-import { orderHasPayment, orderNeedsPayment, type OrderOverview } from './order-view';
+import { availableOrderActions, orderHasPayment, orderNeedsPayment, type OrderOverview } from './order-view';
 
 export type OrderStatusRequest = {
   status: string;
@@ -43,4 +43,21 @@ export function expiredPickupAction(order: Pick<OrderOverview, 'paymentStatus'>)
     cancellationReason: 'Müştəri ayrılmış təhvil vaxtında sifarişi götürməyib.',
     refundCompleted: orderHasPayment(order),
   };
+}
+
+export function orderActionRequirements(orders: readonly OrderOverview[], status: string) {
+  const cancelling = status === 'CANCELLED';
+  const refunding = status === 'REFUNDED';
+  return {
+    reason: cancelling || refunding,
+    paymentReceived: status === 'DELIVERED' && orders.some(orderNeedsPayment),
+    refundCompleted: refunding || (cancelling && orders.some(orderHasPayment)),
+    stockReturned: cancelling && orders.some(order => order.status === 'OUT_FOR_DELIVERY'),
+  };
+}
+
+export function bulkOrderEligible(order: OrderOverview, status: string) {
+  if (!availableOrderActions(order).includes(status)) return false;
+  if (status === 'CANCELLED') return !orderHasPayment(order) && order.status !== 'OUT_FOR_DELIVERY';
+  return ['CONFIRMED', 'PREPARING', 'READY_FOR_DELIVERY', 'OUT_FOR_DELIVERY'].includes(status);
 }

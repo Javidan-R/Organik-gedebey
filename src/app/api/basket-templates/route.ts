@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { basketTemplates, basketTypeEnum } from '@/lib/db/schema';
-import { eq, desc, and } from 'drizzle-orm';
+import { eq, desc, and, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { parsePaginationParams } from '@/lib/validation';
@@ -15,10 +15,13 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const type = z.enum(basketTypeEnum.enumValues).nullable().safeParse(searchParams.get('type'));
     if (!type.success) return NextResponse.json({ error: 'Səbət şablonunun növü düzgün deyil' }, { status: 400 });
+    const placement = z.literal('home-table').nullable().safeParse(searchParams.get('placement'));
+    if (!placement.success) return NextResponse.json({ error: 'Süfrənin yerləşimi düzgün deyil' }, { status: 400 });
     const { limit, offset } = parsePaginationParams(searchParams);
 
     const conditions = [eq(basketTemplates.isActive, true), eq(basketTemplates.isPublic, true)];
     if (type.data) conditions.push(eq(basketTemplates.type, type.data));
+    if (placement.data) conditions.push(sql`${basketTemplates.config}->>'placement' = ${placement.data}`);
 
     const templates = await db
       .select()

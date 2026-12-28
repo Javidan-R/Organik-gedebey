@@ -7,6 +7,7 @@ import BasketDetailClient from './BasketDetailClient';
 import type { Metadata } from 'next';
 import type { Basket } from '@/types/basket';
 import { formatPublicProducts } from '@/lib/utils/productFormatter';
+import { visibleBaskets } from '@/lib/data/baskets';
 
 interface Props {
   params: Promise<{ slug: string }>;
@@ -22,7 +23,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   }
 
   const basket = await db.query.baskets.findFirst({
-    where: and(eq(baskets.slug, slug), eq(baskets.archived, false), eq(baskets.isActive, true)),
+    where: and(eq(baskets.slug, slug), visibleBaskets),
   });
 
   if (!basket) return { title: 'Səbət tapılmadı | Yaylaq' };
@@ -42,7 +43,7 @@ export default async function BasketDetailPage({ params, searchParams }: Props) 
   }
 
   const basket = await db.query.baskets.findFirst({
-    where: and(eq(baskets.slug, slug), eq(baskets.archived, false), eq(baskets.isActive, true)),
+    where: and(eq(baskets.slug, slug), visibleBaskets),
     with: {
       media: {
         orderBy: (media, { asc }) => [asc(media.displayOrder)],

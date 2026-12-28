@@ -3,13 +3,12 @@
 .storefront-main{min-inline-size:0}
 .storefront-main :is(input,select,textarea){max-inline-size:100%}
 @media(width < 1024px){
-  .storefront-shell[data-dock=true]{--storefront-dock-space:calc(66px + env(safe-area-inset-bottom,0px));padding-block-end:var(--storefront-dock-space)}
+  .storefront-shell[data-dock=true]{--storefront-dock-space:calc(57px + env(safe-area-inset-bottom,0px));padding-block-end:var(--storefront-dock-space)}
   .storefront-dock{position:fixed;z-index:45;inset:auto 0 0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;padding:5px max(5px,env(safe-area-inset-right,0px)) calc(5px + env(safe-area-inset-bottom,0px)) max(5px,env(safe-area-inset-left,0px));background:var(--sf-dark);color:var(--sf-light-ink);border-top:1px solid var(--sf-line);box-shadow:0 -5px 24px #10291b30}
   .storefront-dock a{position:relative;display:grid;justify-items:center;align-content:center;gap:3px;padding:4px 1px;min-height:54px;border-radius:var(--sf-radius);color:inherit;font-size:clamp(.61rem,2.5vw,.78rem);font-weight:650;line-height:1.2}
   .storefront-dock a[aria-current=page]{background:var(--sf-accent);color:var(--sf-on-accent)}
   .storefront-dock-icon{position:relative;display:grid;place-items:center}
   .storefront-dock-icon b{position:absolute;top:-6px;left:calc(100% - 4px);padding:2px 4px;border-radius:10px;background:var(--sf-accent);color:var(--sf-on-accent);font-size:.56rem}
-  .storefront-shell[data-dock=true] .yaylaq-chat-launcher{bottom:calc(var(--storefront-dock-space) + 10px)}
   .storefront-shell .home-scroll-top{bottom:calc(var(--storefront-dock-space,0px) + 72px)}
   .storefront-shell .yaylaq-header-mobile .yaylaq-header-brand{min-width:0}
   .storefront-shell .yaylaq-header-mobile .yaylaq-header-brand span:last-child{letter-spacing:.07em}
@@ -21,7 +20,6 @@
 }
 @media(prefers-reduced-motion:reduce){.storefront-shell :is(a,button){scroll-behavior:auto}}
 @media(width < 1024px){
-  .storefront-shell[data-dock=true]{--storefront-dock-space:calc(66px + env(safe-area-inset-bottom,0px))}
   .storefront-dock a{min-width:0;overflow:hidden;transition:background-color var(--sf-duration),color var(--sf-duration)}
   .storefront-dock a:active .storefront-dock-icon{transform:scale(.9)}
   .storefront-dock a:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
@@ -29,9 +27,7 @@
   body:has(.storefront-dock) .sf-cookie{bottom:calc(74px + env(safe-area-inset-bottom,0px));width:calc(100% - 20px);padding:.78rem;gap:.55rem;backdrop-filter:none}
   body:has(.storefront-dock) .sf-cookie-accept{min-height:44px}
   body:has(.storefront-dock) .sf-back-to-top{left:12px;right:auto;bottom:calc(74px + env(safe-area-inset-bottom,0px));backdrop-filter:none}
-  body:has(.storefront-dock) .sf-contact-pill{bottom:calc(74px + env(safe-area-inset-bottom,0px))}
-  body:has(.yaylaq-chat-launcher,.yaylaq-chat-panel) .sf-contact-pill,
-  body:has(.sf-cookie,.yaylaq-chat-panel) .sf-back-to-top{display:none}
+    body:has(.sf-cookie,.yaylaq-chat-panel) .sf-back-to-top{display:none}
 }
 @media(prefers-reduced-motion:reduce){.storefront-dock a:active .storefront-dock-icon{transform:none}}
 
@@ -45,4 +41,400 @@
   .storefront-dock a::after,.storefront-dock-icon{transition:scale .2s ease-out,opacity .2s ease-out,transform .2s ease-out}
   .storefront-dock a[aria-current=page] .storefront-dock-icon{animation:storefront-dock-selected var(--sf-duration) cubic-bezier(.2,.72,.28,1)}
   @keyframes storefront-dock-selected{from{transform:translateY(3px);opacity:.64}to{transform:translateY(0);opacity:1}}
+}
+
+/* ═══ Əlaqə FAB + altdan açılan glass sheet ═══
+   Normal halda yalnız 56px-lik dairəvi düymə görünür;
+   klikləyəndə WhatsApp / zəng / sosial şəbəkələr paneli
+   dock-un üzərindən altdan-yuxarı spring ilə açılır. */
+
+.storefront-dock-contact { display: none; }
+
+@media (width < 1024px) {
+  .storefront-shell[data-contact="true"] {
+    padding-block-end: calc(var(--storefront-dock-space) + 68px);
+  }
+
+  .storefront-dock-contact {
+    position: fixed;
+    right: max(.7rem, env(safe-area-inset-right, 0px));
+    bottom: calc(var(--storefront-dock-space) + 10px);
+    z-index: 46;
+    display: block;
+  }
+
+  /* ── FAB düyməsi ── */
+  .dock-contact-fab {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 54px;
+    height: 54px;
+    padding: 0;
+    border: 1px solid rgba(231, 217, 164, .5);
+    border-radius: 50%;
+    background: linear-gradient(140deg, #1f7a4d 0%, #143d2b 70%, #0f2c1f 100%);
+    color: #f3e7c8;
+    cursor: pointer;
+    box-shadow:
+      0 10px 26px rgba(13, 39, 25, .42),
+      0 2px 6px rgba(13, 39, 25, .25),
+      inset 0 1px 0 rgba(255, 255, 255, .18);
+    -webkit-backdrop-filter: blur(10px) saturate(1.2);
+    backdrop-filter: blur(10px) saturate(1.2);
+    transition: transform .25s cubic-bezier(.32,1.18,.56,1), box-shadow .25s ease, background .3s ease;
+  }
+
+  .dock-contact-fab::before {
+    content: "";
+    position: absolute;
+    inset: -4px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(74, 222, 128, .5);
+    animation: sf-fab-pulse 2.8s ease-out infinite;
+    pointer-events: none;
+  }
+
+  .dock-contact-fab:active { transform: scale(.9); }
+
+  .dock-contact-fab-icon {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    transition: transform .4s cubic-bezier(.32,1.18,.56,1), opacity .3s ease;
+  }
+
+  .dock-contact-fab-icon--close {
+    transform: rotate(-90deg) scale(.4);
+    opacity: 0;
+  }
+
+  .storefront-dock-contact.is-open .dock-contact-fab-icon--chat {
+    transform: rotate(90deg) scale(.4);
+    opacity: 0;
+  }
+
+  .storefront-dock-contact.is-open .dock-contact-fab-icon--close {
+    transform: rotate(0deg) scale(1);
+    opacity: 1;
+  }
+
+  .storefront-dock-contact.is-open .dock-contact-fab {
+    background: linear-gradient(140deg, #8a2f3c 0%, #5e1f2a 100%);
+    border-color: rgba(255, 220, 170, .45);
+  }
+
+  .storefront-dock-contact.is-open .dock-contact-fab::before { animation: none; opacity: 0; }
+
+  .dock-contact-fab:focus-visible {
+    outline: 2px solid #efd49a;
+    outline-offset: 3px;
+  }
+
+  /* ── Sheet (panel) ── */
+  .dock-contact-sheet {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 12px);
+    display: grid;
+    gap: .55rem;
+    width: min(15.5rem, calc(100vw - 1.6rem));
+    padding: .7rem;
+    border: 1px solid rgba(255, 255, 255, .55);
+    border-radius: 1.3rem;
+    background: rgba(255, 250, 240, .78);
+    color: #1d3a2b;
+    box-shadow:
+      0 18px 44px rgba(13, 39, 25, .3),
+      0 4px 12px rgba(13, 39, 25, .14);
+    -webkit-backdrop-filter: blur(20px) saturate(1.35);
+    backdrop-filter: blur(20px) saturate(1.35);
+    transform-origin: bottom right;
+    transform: translateY(16px) scale(.88);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      transform .45s cubic-bezier(.2, 1.1, .3, 1.15),
+      opacity .3s ease,
+      visibility 0s linear .45s;
+  }
+
+  .storefront-dock-contact.is-open .dock-contact-sheet {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition:
+      transform .45s cubic-bezier(.2, 1.1, .3, 1.15),
+      opacity .3s ease,
+      visibility 0s;
+  }
+
+  /* ──Əsas əlaqə düymələri ── */
+  .dock-contact-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: .45rem;
+  }
+
+  .dock-contact-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .45rem;
+    min-height: 46px;
+    padding: .5rem .8rem;
+    border-radius: .95rem;
+    font-size: .8rem;
+    font-weight: 800;
+    letter-spacing: .01em;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: transform .22s cubic-bezier(.32,1.18,.56,1), box-shadow .25s ease, background-color .2s ease, color .2s ease;
+  }
+
+  .dock-contact-link:active { transform: scale(.94); }
+
+  .dock-contact-whatsapp {
+    background: linear-gradient(135deg, #1d7a4a 0%, #166b41 100%);
+    color: #f2fff5;
+    box-shadow: 0 6px 16px rgba(22, 107, 65, .32);
+  }
+
+  .dock-contact-phone {
+    background: rgba(23, 51, 38, .08);
+    border: 1px solid rgba(23, 51, 38, .14);
+    color: #1d3a2b;
+  }
+
+  .dock-contact-whatsapp svg { color: #7dffb0; }
+
+  /* ── Sosial şəbəkə ikonları ── */
+  .dock-contact-socials {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .4rem;
+    padding-top: .55rem;
+    border-top: 1px solid rgba(23, 51, 38, .12);
+  }
+
+  .dock-contact-socials a {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    color: #2c5340;
+    background: rgba(255, 255, 255, .6);
+    border: 1px solid rgba(23, 51, 38, .14);
+    text-decoration: none;
+    transition: transform .25s cubic-bezier(.32,1.18,.56,1), background-color .2s ease, color .2s ease, border-color .2s ease, box-shadow .25s ease;
+  }
+
+  .dock-contact-socials a:hover {
+    transform: translateY(-3px) scale(1.08);
+    background: #1d3a2b;
+    border-color: #1d3a2b;
+    color: #f3e7c8;
+    box-shadow: 0 6px 14px rgba(13, 39, 25, .25);
+  }
+
+  .dock-contact-socials a:active { transform: scale(.9); }
+
+  .dock-contact-socials a:focus-visible,
+  .dock-contact-link:focus-visible {
+    outline: 2px solid #8c6a28;
+    outline-offset: 2px;
+  }
+
+  /* The independent floating controls would duplicate these actions. */
+  body:has(.storefront-shell) :is(.yaylaq-chat-launcher, .sf-contact-pill) { display: none; }
+  body:has(.sf-cookie, dialog[open], .yaylaq-chat-panel) .storefront-dock-contact { visibility: hidden; }
+  body:has(.storefront-dock) .sf-cookie { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+  body:has(.storefront-dock) .sf-back-to-top { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); left: 10px; right: auto; }
+  body:has(.storefront-shell[data-purchase="true"]) .sf-back-to-top { display: none; }
+}
+
+/* Dar ekranlar — sheet bir az kiçilir */
+@media (max-width: 359px) {
+  .dock-contact-fab { width: 50px; height: 50px; }
+  .dock-contact-sheet { width: min(14rem, calc(100vw - 1.4rem)); padding: .6rem; }
+  .dock-contact-link { font-size: .74rem; min-height: 42px; }
+  .dock-contact-socials a { width: 34px; height: 34px; }
+}
+
+/* Giriş animasiyaları */
+@media (width < 1024px) and (prefers-reduced-motion: no-preference) {
+  .storefront-dock-contact {
+    animation: sf-contact-pop .55s cubic-bezier(.2,.75,.25,1) .15s both;
+    transform-origin: bottom right;
+  }
+
+  /* Sheet elementləri — açılışda staggered pop */
+  .storefront-dock-contact.is-open .dock-contact-link {
+    animation: sf-sheet-item .4s cubic-bezier(.32,1.18,.56,1) backwards;
+  }
+  .storefront-dock-contact.is-open .dock-contact-whatsapp { animation-delay: .05s; }
+  .storefront-dock-contact.is-open .dock-contact-phone { animation-delay: .1s; }
+
+  .storefront-dock-contact.is-open .dock-contact-socials a {
+    animation: sf-social-pop .4s cubic-bezier(.32,1.18,.56,1) backwards;
+    animation-delay: calc(.16s + var(--si, 0) * 45ms);
+  }
+
+  .dock-contact-fab:focus-visible { outline: 2px solid #efd49a; outline-offset: 3px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock-contact-fab::before { display: none; }
+  .dock-contact-sheet { transition: opacity .15s ease, visibility 0s linear .15s; }
+  .storefront-dock-contact.is-open .dock-contact-sheet { transition: opacity .15s ease, visibility 0s; }
+}
+
+@keyframes sf-fab-pulse {
+  0% { transform: scale(.9); opacity: .85; }
+  70% { transform: scale(1.35); opacity: 0; }
+  100% { transform: scale(1.35); opacity: 0; }
+}
+
+@keyframes sf-contact-pop {
+  0% { transform: translateY(16px) scale(.6); opacity: 0; }
+  70% { transform: translateY(-2px) scale(1.05); opacity: 1; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+@keyframes sf-sheet-item {
+  from { transform: translateY(10px) scale(.9); opacity: 0; }
+  to { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+@keyframes sf-social-pop {
+  0% { transform: scale(.3) translateY(8px); opacity: 0; }
+  70% { transform: scale(1.12) translateY(-1px); opacity: 1; }
+  100% { transform: scale(1) translateY(0); opacity: 1; }
+}
+
+/* ═══ Əlaqə sheet — ikinci dərinlik qatları (premium hiss) ═══ */
+
+@media (width < 1024px) {
+  /* Açıq vəziyyətdə yüngül tünd vignette — fokus effekti */
+  .storefront-dock-contact.is-open::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: radial-gradient(120% 90% at 85% 100%, rgba(16, 39, 30, .28), rgba(16, 39, 30, .1) 55%, transparent 75%);
+    pointer-events: none;
+    animation: sf-sheet-scrim .4s ease both;
+  }
+
+  /* Sheet — üst parıltı xətti + daxili kölgə dərinliyi */
+  .dock-contact-sheet {
+    box-shadow:
+      0 24px 60px rgba(13, 39, 25, .38),
+      0 6px 18px rgba(13, 39, 25, .16),
+      inset 0 1px 0 rgba(255, 255, 255, .7);
+  }
+
+  .dock-contact-sheet::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 12%;
+    right: 12%;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(231, 217, 164, .85), transparent);
+    pointer-events: none;
+  }
+
+  /* Əsas linklər — hover-də parıltı sweep */
+  .dock-contact-link {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+  }
+
+  .dock-contact-link::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(105deg, transparent 36%, rgba(255, 255, 255, .34) 50%, transparent 64%);
+    transform: translateX(-130%);
+    transition: transform .7s cubic-bezier(.2,.75,.25,1);
+  }
+
+  .dock-contact-link:hover::after,
+  .dock-contact-link:focus-visible::after {
+    transform: translateX(130%);
+  }
+
+  /* Sosial ikonlar — brend rəngləri hover-də */
+  .dock-contact-socials a[aria-label="Instagram"]:hover { background: #d6249f; border-color: #d6249f; color: #fff; }
+  .dock-contact-socials a[aria-label="Facebook"]:hover { background: #1877f2; border-color: #1877f2; color: #fff; }
+  .dock-contact-socials a[aria-label="Telegram"]:hover { background: #229ed9; border-color: #229ed9; color: #fff; }
+  .dock-contact-socials a[aria-label="YouTube"]:hover { background: #ff0033; border-color: #ff0033; color: #fff; }
+  .dock-contact-socials a[aria-label="X"]:hover,
+  .dock-contact-socials a[aria-label="Twitter"]:hover { background: #111; border-color: #111; color: #fff; }
+  .dock-contact-socials a[aria-label="TikTok"]:hover { background: #111; border-color: #111; color: #fff; }
+
+  /* FAB — hover-də halqa fırlanma + böyümə */
+  .dock-contact-fab {
+    transition: transform .3s cubic-bezier(.32,1.18,.56,1), box-shadow .3s ease, background .35s ease;
+  }
+
+  .dock-contact-fab:hover {
+    transform: translateY(-3px) scale(1.05);
+    box-shadow:
+      0 16px 34px rgba(13, 39, 25, .5),
+      0 3px 8px rgba(13, 39, 25, .3),
+      inset 0 1px 0 rgba(255, 255, 255, .22);
+  }
+
+  .storefront-dock-contact.is-open .dock-contact-fab:hover {
+    transform: translateY(-3px) scale(1.05) rotate(90deg);
+  }
+
+  /* Sheet-in altındanFAB-a doğru incə bağlantı */
+  .storefront-dock-contact.is-open .dock-contact-sheet {
+    animation: sf-sheet-open .5s cubic-bezier(.2,1.05,.3,1.1) both;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dock-contact-socials a svg {
+    transition: transform .3s cubic-bezier(.32,1.18,.56,1);
+  }
+
+  .dock-contact-socials a:hover svg {
+    transform: scale(1.15) rotate(-6deg);
+  }
+
+  .dock-contact-link svg {
+    transition: transform .3s cubic-bezier(.32,1.18,.56,1);
+  }
+
+  .dock-contact-link:hover svg {
+    transform: scale(1.15);
+  }
+}
+
+@keyframes sf-sheet-scrim {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes sf-sheet-open {
+  0% { transform: translateY(18px) scale(.9); opacity: 0; }
+  60% { transform: translateY(-3px) scale(1.02); opacity: 1; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .storefront-dock-contact.is-open::before { display: none; }
+  .dock-contact-link::after { display: none; }
+  .storefront-dock-contact.is-open .dock-contact-sheet { animation: none; }
 }

@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { baskets, basketProducts } from '@/lib/db/schema';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
  
@@ -44,11 +44,12 @@ export async function GET(
       return NextResponse.json({ baskets: [] });
     }
 
-    // Get basket details
+    // Get basket details — admin konteksti: arxiv/satışdan kənar səbətlər də göstərilir
+    const basketIds = [...new Set(basketProductRelations.map((relation) => relation.basketId))];
     const basketDetails = await db
       .select()
       .from(baskets)
-      .where(eq(baskets.isActive, true));
+      .where(inArray(baskets.id, basketIds));
 
     const enrichedBaskets = basketProductRelations.map((relation) => {
       const basket = basketDetails.find((b) => b.id === relation.basketId);

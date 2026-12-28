@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { baskets, basketVariants, basketAnalytics, orderItems, orders } from '@/lib/db/schema';
 import { eq, and, gte, lte, sql, desc, asc } from 'drizzle-orm';
 import { analyticsWindow, ANALYTICS_PERIODS, analyticsNumber } from '@/lib/analytics/contracts';
+import { visibleBaskets } from '@/lib/data/baskets';
 import { logger } from '@/lib/logger';
 const headers = { 'Cache-Control': 'private, no-store' };
 export async function GET(request: NextRequest) {
@@ -12,7 +13,7 @@ export async function GET(request: NextRequest) {
     const period = request.nextUrl.searchParams.get('period') ?? '7d';
     if (!ANALYTICS_PERIODS.some(item => item.value === period)) return NextResponse.json({ error: 'Dövr düzgün deyil' }, { status: 400, headers });
     const { start, end } = analyticsWindow(period);
-    const active = and(eq(baskets.isActive, true), eq(baskets.archived, false));
+    const active = visibleBaskets;
     const delivered = and(eq(orders.status, 'DELIVERED'), gte(orders.createdAt, start!), lte(orders.createdAt, end), sql`${orderItems.basketId} is not null`);
     const [[catalog], [sales], [events], topBaskets, lowStockBaskets, basketSalesByType] = await Promise.all([
       db.select({ count: sql<number>`count(*)` }).from(baskets).where(active),

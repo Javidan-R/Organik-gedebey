@@ -134,11 +134,10 @@ export function NotificationProvider({ children, userId }: { children: React.Rea
     retry: false,
   });
 
-  useEffect(() => subscribeToNotifications(userId, (notification: Notification) => {
-    const current = queryClient.getQueryData<Notification[]>(notificationsKey);
-    if (current?.some(entry => entry.id === notification.id)) return;
-    if (current) queryClient.setQueryData(notificationsKey, [notification, ...current].slice(0, 50));
-    if (!notification.isRead) queryClient.setQueryData<number>(unreadCountKey, (value = 0) => value + 1);
+  useEffect(() => subscribeToNotifications(userId, () => {
+    // Push is a wake-up signal. Only the persisted inbox provides authoritative IDs.
+    void queryClient.invalidateQueries({ queryKey: notificationsKey });
+    void queryClient.invalidateQueries({ queryKey: unreadCountKey });
   }), [userId, queryClient, notificationsKey, unreadCountKey]);
 
   const markAllMutation = useMutation({
@@ -227,8 +226,8 @@ export function NotificationProvider({ children, userId }: { children: React.Rea
         );
         queryClient.setQueryData(notificationsKey, updated);
 
-        const newCount = updated.filter((n) => !n.isRead).length;
-        queryClient.setQueryData(unreadCountKey, newCount);
+        const wasUnread = previousNotifications.some(n => n.id === id && !n.isRead);
+        if (wasUnread) queryClient.setQueryData(unreadCountKey, Math.max(0, (previousCount ?? 0) - 1));
       }
 
       return { previousNotifications, previousCount };

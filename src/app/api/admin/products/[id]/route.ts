@@ -8,8 +8,8 @@ import { productUpdateError } from '@/lib/commerce/product-validation';
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidateTag } from 'next/cache';
 import { db } from '@/lib/db';
-import { products, productVariants, productImages, productTags, orderItems, basketProducts, cartItems, inventoryLogs, financePurchases, financeBatches, freshCampaigns } from '@/lib/db/schema';
-import { eq, inArray, and, not } from 'drizzle-orm';
+import { products, productVariants, productImages, productTags, orderItems, orders, basketProducts, cartItems, inventoryLogs, financePurchases, financeBatches, freshCampaigns, categories, wishlist } from '@/lib/db/schema';
+import { eq, inArray, and, not, sql } from 'drizzle-orm';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { requireCsrf } from '@/lib/csrf';
 import { logger } from '@/lib/logger';
@@ -50,15 +50,41 @@ function slugify(text: string): string {
 }
 
 async function readAdminProduct(id: string) {
-  const [[product], variants, images, tags] = await Promise.all([
+  const nonCancelled = sql`${orders.status} not in ('CANCELLED', 'REFUNDED')`;
+  const [[product], variants, images, tags, [category], [soldRow], [orderRow], [basketRow], [cartRow], [wishRow]] = await Promise.all([
     db.select().from(products).where(eq(products.id, id)).limit(1),
     db.select().from(productVariants).where(eq(productVariants.productId, id)),
     db.select().from(productImages).where(eq(productImages.productId, id)),
     db.select().from(productTags).where(eq(productTags.productId, id)),
+    db.select({ name: categories.name, slug: categories.slug })
+      .from(products).innerJoin(categories, eq(categories.id, products.categoryId))
+      .where(eq(products.id, id)).limit(1),
+    db.select({ sold: sql<number>`coalesce(sum(${orderItems.qty}), 0)::int` })
+      .from(orderItems).innerJoin(orders, eq(orderItems.orderId, orders.id))
+      .where(and(eq(orderItems.productId, id), nonCancelled)),
+    db.select({ count: sql<number>`count(distinct ${orderItems.orderId})::int` })
+      .from(orderItems).innerJoin(orders, eq(orderItems.orderId, orders.id))
+      .where(and(eq(orderItems.productId, id), nonCancelled)),
+    db.select({ count: sql<number>`count(*)::int` }).from(basketProducts)
+      .where(eq(basketProducts.productId, id)),
+    db.select({ count: sql<number>`count(*)::int` }).from(cartItems)
+      .where(eq(cartItems.productId, id)),
+    db.select({ count: sql<number>`count(*)::int` }).from(wishlist)
+      .where(eq(wishlist.productId, id)),
   ]);
   if (!product) return null;
+  const formatted = formatProductWithRelations({ ...product, variants, images, tags });
   return {
-    ...formatProductWithRelations({ ...product, variants, images, tags }),
+    ...formatted,
+    categoryName: category?.name ?? null,
+    categorySlug: category?.slug ?? null,
+    stats: {
+      soldCount: Number(soldRow?.sold ?? 0),
+      orderCount: Number(orderRow?.count ?? 0),
+      basketCount: Number(basketRow?.count ?? 0),
+      cartCount: Number(cartRow?.count ?? 0),
+      wishlistCount: Number(wishRow?.count ?? 0),
+    },
     protectedVariantIds: await protectedVariantIds(db, variants.map(variant => variant.id)),
   };
 }

@@ -2,10 +2,11 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { basketReviews, baskets, users } from '@/lib/db/schema';
 import { and, desc, eq, sql } from 'drizzle-orm';
+import { visibleBaskets } from '@/lib/data/baskets';
 
 export async function GET() {
   try {
-    const visible = and(eq(basketReviews.isApproved, true), eq(baskets.isActive, true), eq(baskets.archived, false));
+    const visible = and(eq(basketReviews.isApproved, true), visibleBaskets);
     const [[summary], rows] = await Promise.all([
       db.select({ count: sql<number>`count(*)`, average: sql<string>`coalesce(avg(${basketReviews.rating}), 0)` }).from(basketReviews).innerJoin(baskets, eq(basketReviews.basketId, baskets.id)).where(visible),
       db.select({ id: basketReviews.id, rating: basketReviews.rating, comment: basketReviews.comment, createdAt: basketReviews.createdAt, firstName: users.firstName, lastName: users.lastName, basketName: baskets.name }).from(basketReviews).innerJoin(baskets, eq(basketReviews.basketId, baskets.id)).leftJoin(users, eq(basketReviews.userId, users.id)).where(visible).orderBy(desc(basketReviews.createdAt)).limit(4),

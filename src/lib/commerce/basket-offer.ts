@@ -6,7 +6,7 @@ export function basketOffer<V extends PackageVariant>(basket: { variants?: V[]; 
     ?? variants.find(v => (v.stock ?? 0) > 0 && valid(v)) ?? variants.find(v => v.variant === 'standard') ?? variants[0];
   const price = variant && valid(variant) ? Math.round(Number(variant.price) * 100) / 100 : 0;
   const rawOriginal = Number(variant?.originalPrice);
-  const originalPrice = Number.isFinite(rawOriginal) && rawOriginal > price ? rawOriginal : null;
+  const originalPrice = price > 0 && Number.isFinite(rawOriginal) && rawOriginal > price ? rawOriginal : null;
   const stock = Number.isFinite(Number(variant?.stock)) ? Math.max(0, Math.floor(Number(variant?.stock ?? 0))) : 0;
   return { variant, price, stock, originalPrice, discountPercent: originalPrice ? Math.round((originalPrice - price) / originalPrice * 100) : 0,
     available: Boolean(variant && valid(variant) && stock > 0 && !basket.archived && basket.isActive !== false) };

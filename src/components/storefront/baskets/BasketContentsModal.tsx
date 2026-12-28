@@ -1,12 +1,14 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from '@/lib/motion';
-import { ArrowRight, Award, Box, Check, Gift, MapPin, Package, Star, X } from 'lucide-react';
+import { ArrowRight, Award, Check, Gift, MapPin, Package, Star, X } from 'lucide-react';
 import Link from 'next/link';
 import Image from '@/components/StorefrontImage';
 import { basketOffer } from '@/lib/commerce/basket-offer';
-import { basketComposition, basketTextContents } from '@/lib/commerce/basket-composition';
+import { basketComposition } from '@/lib/commerce/basket-composition';
+import { BasketCompositionList } from './BasketCompositionList';
 import { formatAzeriMoney } from '@/lib/format-money';
 import { resolveImageUrl } from '@/utils/product';
 import type { Basket } from '@/types/basket';
@@ -22,7 +24,7 @@ function VariantPill({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`relative flex-1 rounded-2xl border-2 px-3 py-2.5 text-center transition-all duration-200 ${
+      className={`relative min-h-11 flex-1 rounded-2xl border-2 px-3 py-2.5 text-center transition-all duration-200 ${
         active
           ? 'border-emerald-800 bg-emerald-900 text-white shadow-lg shadow-emerald-900/25'
           : 'border-[#D4C3A3] bg-[#FAF7F2] text-slate-700 hover:border-emerald-700/50 hover:bg-white'
@@ -51,6 +53,47 @@ export function BasketContentsModal({
   customizing?: boolean;
   initialVariantId?: string;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const isOpen = Boolean(basket);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const frame = requestAnimationFrame(() => closeRef.current?.focus());
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onCloseRef.current();
+      }
+      if (event.key !== 'Tab') return;
+      const controls = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(
+        'a[href], button:not(:disabled), input:not(:disabled), [tabindex="0"]',
+      ) ?? []);
+      const first = controls[0];
+      const last = controls.at(-1);
+      if (!first || !last) return;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', keydown);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', keydown);
+      previousFocus?.focus({ preventScroll: true });
+    };
+  }, [isOpen]);
+
   const [selectedVariant, setSelectedVariant] = useState<string | undefined>(undefined);
 
   // Səbət dəyişəndə variant seçimini sıfırla
@@ -70,19 +113,16 @@ export function BasketContentsModal({
     () => (basket ? basketComposition(basket, variantId, products) : []),
     [basket, variantId, products],
   );
-  const textContents = useMemo(
-    () => (basket ? basketTextContents(basket, variantId) : []),
-    [basket, variantId],
-  );
   const extras = useMemo(() => {
     const variant = basket?.variants?.find(v => v.id === variantId);
     return (variant?.extras ?? []).map(item => (typeof item === 'string' ? item : item?.extra ?? '').trim()).filter(Boolean);
   }, [basket, variantId]);
 
   const imageUrl = resolveImageUrl(basket?.media?.[0], '');
-  const totalItems = rows.reduce((sum, r) => sum + r.qty, 0);
 
-  return (
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
     <AnimatePresence>
       {basket && offer && (
         <div
@@ -91,6 +131,7 @@ export function BasketContentsModal({
           role="presentation"
         >
           <motion.div
+            ref={dialogRef}
             role="dialog"
             aria-modal="true"
             aria-label={`${basket.name} — tərkib`}
@@ -98,7 +139,7 @@ export function BasketContentsModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 40, scale: 0.98 }}
             transition={{ duration: 0.32, ease: EASE }}
-            className="relative w-full sm:max-w-3xl bg-[#FAF7F2] rounded-t-[2rem] sm:rounded-[2.5rem] shadow-2xl max-h-[92vh] overflow-hidden flex flex-col border border-[#D4C3A3]"
+            className="relative w-full sm:max-w-3xl bg-[#FAF7F2] rounded-t-[2rem] sm:rounded-[2.5rem] shadow-2xl max-h-[92dvh] overflow-hidden flex flex-col border border-[#D4C3A3]"
             onClick={e => e.stopPropagation()}
           >
             {/* ── Hero header ── */}
@@ -110,9 +151,10 @@ export function BasketContentsModal({
                 <div className="absolute inset-0 bg-gradient-to-t from-[#0B1F14]/85 via-[#0B1F14]/25 to-transparent" />
                 <button
                   type="button"
+                  ref={closeRef}
                   onClick={onClose}
                   aria-label="Bağla"
-                  className="absolute top-3 right-3 z-10 w-10 h-10 rounded-full bg-white/90 backdrop-blur text-slate-800 flex items-center justify-center shadow-lg hover:bg-white transition"
+                  className="absolute top-3 right-3 z-10 w-11 h-11 rounded-full bg-white/90 backdrop-blur text-slate-800 flex items-center justify-center shadow-lg hover:bg-white transition"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -126,17 +168,17 @@ export function BasketContentsModal({
             </div>
 
             {/* ── Body ── */}
-            <div className="grow overflow-y-auto px-5 sm:px-7 py-5 space-y-5">
+            <div className="min-h-0 grow overflow-y-auto overscroll-contain px-3 sm:px-7 py-4 space-y-4">
               {/* Variant seçimi */}
               {basket.variants && basket.variants.length > 1 && (
                 <div>
                   <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Paket ölçüsü</p>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     {basket.variants.map(v => (
                       <VariantPill
                         key={v.id}
                         active={variantId === v.id}
-                        label={v.variant}
+                        label={({ econom: 'Ekonom', standard: 'Standart', premium: 'Premium' })[v.variant]}
                         price={Number(v.price) || 0}
                         onClick={() => setSelectedVariant(v.id)}
                       />
@@ -148,7 +190,7 @@ export function BasketContentsModal({
               {/* Meta */}
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] font-bold text-slate-600">
                 {basket.origin && <span className="inline-flex items-center gap-1"><MapPin className="w-3.5 h-3.5 text-emerald-700" />{basket.origin}</span>}
-                <span className="inline-flex items-center gap-1"><Box className="w-3.5 h-3.5 text-emerald-700" />{rows.length} növ · {totalItems} ədəd</span>
+                
                 {basket.averageRating && Number(basket.averageRating) > 0 && (
                   <span className="inline-flex items-center gap-1 text-amber-600">
                     <Star className="w-3.5 h-3.5 fill-current" />{Number(basket.averageRating).toFixed(1)}
@@ -156,64 +198,7 @@ export function BasketContentsModal({
                 )}
               </div>
 
-              {/* Məhsul sətirləri — şəkillərlə */}
-              {rows.length > 0 ? (
-                <ul className="space-y-2.5">
-                  {rows.map((row, i) => (
-                    <motion.li
-                      key={row.key}
-                      initial={{ opacity: 0, x: -14 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: 0.05 + i * 0.05, duration: 0.3, ease: EASE }}
-                      className="flex items-center gap-3 p-2.5 rounded-2xl bg-white/80 border border-[#E3D7C3] hover:border-emerald-700/40 hover:shadow-md transition-all"
-                    >
-                      <div className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden bg-[#EFE8DA] shrink-0">
-                        {row.image ? (
-                          <Image src={row.image} alt={row.name} fill className="object-cover" sizes="64px" />
-                        ) : (
-                          <div className="w-full h-full grid place-items-center text-emerald-800"><Box className="w-6 h-6" /></div>
-                        )}
-                        <span className="absolute bottom-1 left-1 bg-[#0B1F14]/85 text-white text-[9px] font-black px-1.5 py-0.5 rounded-full tabular-nums">
-                          ×{row.qty}
-                        </span>
-                        {row.highlight && (
-                          <span className="absolute top-1 right-1 bg-amber-400 text-amber-950 rounded-full p-1 shadow" title="Ulduz məhsul">
-                            <Star className="w-2.5 h-2.5 fill-current" />
-                          </span>
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-black text-slate-900 leading-tight truncate">{row.name}</p>
-                        <p className="text-[10px] font-bold text-slate-500 mt-0.5 truncate">
-                          {row.origin || 'Yaylaq'}{row.stock != null ? ` · stok ${row.stock}` : ''}
-                        </p>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <p className="text-sm font-black text-emerald-800 tabular-nums">{row.lineTotal === null ? '—' : formatAzeriMoney(row.lineTotal)}</p>
-                        {row.qty > 1 && row.unitPrice !== null && row.unitPrice > 0 && (
-                          <p className="text-[9px] font-bold text-slate-400 tabular-nums">{formatAzeriMoney(row.unitPrice)} / {row.unit || 'əd'}</p>
-                        )}
-                      </div>
-                    </motion.li>
-                  ))}
-                </ul>
-              ) : textContents.length > 0 ? (
-                <ul className="flex flex-wrap gap-2">
-                  {textContents.map((c, i) => (
-                    <motion.li
-                      key={c}
-                      initial={{ opacity: 0, scale: 0.9 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      transition={{ delay: i * 0.04 }}
-                      className="px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-900"
-                    >
-                      {c}
-                    </motion.li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm text-slate-500 font-semibold py-4 text-center">Bu paket üçün ətraflı tərkib göstərilmir.</p>
-              )}
+              <BasketCompositionList basket={basket} variantId={variantId} products={products} showRetailPrices />
 
               {/* Extras */}
               {extras.length > 0 && (
@@ -252,7 +237,7 @@ export function BasketContentsModal({
             </div>
 
             {/* ── Footer actions ── */}
-            <div className="shrink-0 border-t border-[#E3D7C3] bg-[#F4EDDF]/80 px-5 sm:px-7 py-4 flex flex-col sm:flex-row gap-2.5">
+            <div className="shrink-0 border-t border-[#E3D7C3] bg-[#F4EDDF]/80 px-3 sm:px-7 py-3 pb-[max(.75rem,env(safe-area-inset-bottom))] flex flex-col sm:flex-row gap-2.5">
               <Link
                 href={`/baskets/${encodeURIComponent(basket.slug || basket.id)}${variantId ? `?${new URLSearchParams({ variant: variantId })}` : ''}`}
                 className="flex-1 inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl border-2 border-emerald-800 bg-white text-emerald-900 text-sm font-black hover:bg-emerald-50 transition"
@@ -281,6 +266,7 @@ export function BasketContentsModal({
           </motion.div>
         </div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

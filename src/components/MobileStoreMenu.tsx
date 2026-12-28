@@ -1,22 +1,25 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import {
-  ArrowRight, ArrowUpRight, ChevronDown, Grid2X2, Home, Layers3,
-  LogIn, MessageCircle, Mountain, Phone, Search, ShoppingBag, Sparkles,
+  ArrowRight, ArrowUpRight, Grid2X2, Home, Layers3,
+  LogIn, MessageCircle, Mountain, Phone, Search, ShoppingBag, ShoppingBasket, Sparkles, Utensils,
   Sprout, UserRound, X,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-store';
 import type { Category } from '@/lib/types';
+import { CategoryDirectory } from '@/components/storefront/navigation/CategoryDirectory';
 
 const primaryLinks = [
   { key: 'home', label: 'Ana Səhifə', href: '/', icon: Home },
   { key: 'products', label: 'Məhsullar', href: '/products', icon: Grid2X2 },
   { key: 'categories', label: 'Kateqoriyalar', href: '/categories', icon: Layers3 },
   { key: 'fresh', label: 'Təzə gələnlər', href: '/fresh-today', icon: Sprout },
+  { key: 'baskets', label: 'Hədiyyə səbətləri', href: '/baskets', icon: ShoppingBasket },
+  { key: 'table', label: 'Süfrəni hazırla', href: '/baskets#table-planner', icon: Utensils },
   { key: 'cart', label: 'Səbət', href: '/cart', icon: ShoppingBag },
 ] as const;
 
@@ -34,9 +37,6 @@ export function MobileStoreMenu({ isOpen, onClose, categories, cartCount, phone,
   const router = useRouter();
   const { user, hasHydrated } = useAuth();
   const [query, setQuery] = useState('');
-  const [expanded, setExpanded] = useState(false);
-  const available = categories.filter(category => !category.archived && category.isActive !== false);
-  const visible = expanded ? available : available.slice(0, 4);
   const openedPath = useRef(pathname);
 
   useEffect(() => {
@@ -86,6 +86,8 @@ export function MobileStoreMenu({ isOpen, onClose, categories, cartCount, phone,
             <button aria-label="Axtar" disabled={!query.trim()}><ArrowRight size={20} /></button>
           </form>
 
+          <CategoryDirectory categories={categories} pathname={pathname} onNavigate={onClose} compact />
+
           {/* Hesab kartı — mobil menyu daxilində premium giriş nöqtəsi */}
           <Link href={user ? '/account' : '/login?next=%2Faccount'} className="mobile-menu-account" onClick={onClose} prefetch={false}>
             <span className="mobile-menu-account-avatar" aria-hidden="true">
@@ -102,9 +104,9 @@ export function MobileStoreMenu({ isOpen, onClose, categories, cartCount, phone,
           </Link>
 
           <nav className="mobile-menu-links" aria-label="Mağaza bölmələri">
-            {primaryLinks.map(({ key, label, href, icon: Icon }) => {
+            {primaryLinks.map(({ key, label, href, icon: Icon }, index) => {
               const current = pathname === href || (href !== '/' && pathname.startsWith(href + '/'));
-              return <Link key={key} href={href} onClick={onClose} prefetch={['/', '/products', '/categories', '/fresh-today'].includes(href) ? undefined : false} aria-current={current ? 'page' : undefined}>
+              return <Link key={key} href={href} onClick={onClose} prefetch={['/', '/products', '/categories', '/fresh-today'].includes(href) ? undefined : false} aria-current={current ? 'page' : undefined} style={{ '--li': index } as CSSProperties}>
                 {Icon && <Icon size={19} aria-hidden="true" />}<span>{label}</span>
                 {key === 'fresh'
                   ? <Sparkles size={15} className="mobile-menu-fresh-dot" aria-hidden="true" />
@@ -114,15 +116,7 @@ export function MobileStoreMenu({ isOpen, onClose, categories, cartCount, phone,
               </Link>;
             })}
           </nav>
-          <section className="mobile-menu-categories">
-            <Link href="/categories" onClick={onClose} prefetch={false}><Grid2X2 size={19} aria-hidden="true" /> Bütün kateqoriyalar <ArrowUpRight size={16} aria-hidden="true" /></Link>
-            {visible.length > 0 && <div id="mobile-menu-category-links">
-              {visible.map(category => <Link key={category.id} href={`/categories/${category.slug || category.id}`} prefetch={false} onClick={onClose}>{category.name}</Link>)}
-            </div>}
-            {available.length > 4 && <button type="button" aria-expanded={expanded} aria-controls="mobile-menu-category-links" onClick={() => setExpanded(value => !value)}>
-              {expanded ? 'Daha az göstər' : 'Daha çox kateqoriya'} <ChevronDown size={17} aria-hidden="true" />
-            </button>}
-          </section>
+
         </div>
         <footer className="mobile-menu-contact">
           <a href={`tel:${phone}`}><Phone size={17} aria-hidden="true" /> Zəng et</a>

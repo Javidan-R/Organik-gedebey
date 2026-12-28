@@ -96,15 +96,17 @@ export const APP_CONFIG = {
 
   // ─── SEO ──────────────────────────────────────────────────────────────
   seo: {
-    defaultTitle: process.env.NEXT_PUBLIC_DEFAULT_TITLE || 'Yaylaq – Təbii Məhsullar',
+    defaultTitle: process.env.NEXT_PUBLIC_DEFAULT_TITLE || 'Yaylaq – Təbii Kənd Məhsulları və Azərbaycanın Yerli Nemətləri',
     defaultDescription:
       process.env.NEXT_PUBLIC_DEFAULT_DESCRIPTION ||
-      'Yaylaqda kənd balı, pendir, qaymaq və süfrəlik ərzaq seçimləri.',
+      'Yaylaq-dan təbii bal, pendir, qaymaq və kənd nemətləri sifariş edin. Azərbaycanda ünvana çatdırılma, təhlükəsiz ödəniş və təzə məhsullar.',
     defaultKeywords:
       process.env.NEXT_PUBLIC_DEFAULT_KEYWORDS ||
-      'organik məhsullar, təbii qidalar, sağlam qidalanma, Gədəbəy, Azərbaycan',
+      'təbii kənd məhsulları, Azərbaycan kənd məhsulları, Gədəbəy balı, təbii bal, kənd pendiri, qaymaq, orqanik məhsullar, kənd nemətləri',
     ogImage: process.env.NEXT_PUBLIC_OG_IMAGE || '/og-image.jpg',
     twitterCard: process.env.NEXT_PUBLIC_TWITTER_CARD || 'summary_large_image',
+    canonicalUrl: process.env.NEXT_PUBLIC_CANONICAL_URL || 'https://yaylaq.az',
+    twitterSite: process.env.NEXT_PUBLIC_TWITTER_SITE || '@yaylaq',
   },
 
   // ─── Environment Helpers ──────────────────────────────────────────────

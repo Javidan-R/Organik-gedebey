@@ -9,7 +9,7 @@ import { HomePageClient } from './HomePageClient';
 import { HomePageIntro } from './HomePageIntro';
 import { APP_CONFIG } from '@/lib/config';
 import { HOME_MARKET_FAQ } from '@/data/home-marketing';
-import { resolveHomeSections } from '@/lib/storefront/home-layout';
+import { resolveHomeSections, usesLeadingHero } from '@/lib/storefront/home-layout';
 import { homeSettingKeys, type HomeSettings } from '@/lib/public-settings';
 import { getRuntimeSettings } from '@/lib/storefront/runtime-settings';
 import './home.css';
@@ -73,7 +73,7 @@ async function loadHomeCatalog() {
   return { data, referenceTime: Date.now() };
 }
 
-async function HomeCatalog({ settings }: { settings: HomeSettings }) {
+async function HomeCatalog({ settings, leadingHero }: { settings: HomeSettings; leadingHero: boolean }) {
   const frame = (children: React.ReactNode) => (
     <div className="restored-home">
       <div className="home-landscape" aria-hidden="true" />
@@ -83,7 +83,7 @@ async function HomeCatalog({ settings }: { settings: HomeSettings }) {
   const { data: initialData, referenceTime } = await loadHomeCatalog();
   return frame(
     <HomePageClient initialData={initialData ?? { products: [], categories: [] }} settings={settings}
-      initialLoadFailed={!initialData} referenceTime={referenceTime} />
+      initialLoadFailed={!initialData} referenceTime={referenceTime} leadingHero={leadingHero} />
   );
 }
 
@@ -93,7 +93,9 @@ export default async function HomePage() {
     homeSettingKeys.flatMap(key => runtime[key] === undefined ? [] : [[key, runtime[key]]])
   ) as HomeSettings;
 
-  const hidden = new Set(resolveHomeSections(homeSettings.homeSectionLayout).filter(section => !section.visible).map(section => section.id));
+  const homeLayout = resolveHomeSections(homeSettings.homeSectionLayout);
+  const hidden = new Set(homeLayout.filter(section => !section.visible).map(section => section.id));
+  const leadingHero = usesLeadingHero(homeLayout);
 
   const homeUrl = new URL('/', APP_CONFIG.url).href;
   const jsonLd = {
@@ -188,9 +190,9 @@ export default async function HomePage() {
       <JsonLd data={localBusinessJsonLd} />
       {!hidden.has('faq') && <JsonLd data={faqJsonLd} />}
 
-      <HomePageIntro settings={homeSettings} />
+      {leadingHero && <HomePageIntro settings={homeSettings} />}
       <Suspense fallback={<div className="restored-home"><div className="home-landscape" aria-hidden="true" /><div className="home-page-content"><div className="home-catalog-skeleton village-loading" role="status" aria-label="Məhsullar yüklənir">{[1, 2, 3, 4].map(n => <div key={n} />)}</div></div></div>}>
-        <HomeCatalog settings={homeSettings} />
+        <HomeCatalog settings={homeSettings} leadingHero={leadingHero} />
       </Suspense>
     </>
   );

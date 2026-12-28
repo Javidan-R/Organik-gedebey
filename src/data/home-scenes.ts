@@ -1,6 +1,6 @@
 import { yaylaqPhotography } from '@/data/yaylaq-photography';
 import { productRegions, regionById, regions, regionPhoto, type ProductRegion } from '@/lib/commerce/regions';
-import { resolveHomeSections } from '@/lib/storefront/home-layout';
+import { resolveHomeSections, isHomeSectionVisible } from '@/lib/storefront/home-layout';
 import type { HomeSettings } from "@/lib/public-settings";
 
 const editorialScenes = [
@@ -48,7 +48,7 @@ function storefrontHref(value: string | undefined) {
   return href && /^(?:\/(?![/\\])|#[a-z])/i.test(href) && !/[\u0000-\u001f\\]/.test(href) ? href : undefined;
 }
 
-export function getHomeScene(index: number, settings: HomeSettings, registry: readonly ProductRegion[] = productRegions(settings.productRegions)) {
+export function getHomeScene(index: number, settings: HomeSettings, registry: readonly ProductRegion[] = productRegions(settings.productRegions), mobile?: boolean) {
   const scene = homeScenes[index] ?? homeScenes[0];
   const first = scene.id === 'pasture';
   const override = settings.heroSlides?.find(entry => entry.id === scene.id);
@@ -69,8 +69,8 @@ export function getHomeScene(index: number, settings: HomeSettings, registry: re
   };
 
   const layout = resolveHomeSections(settings.homeSectionLayout);
-  const tableVisible = settings.heroTableEnabled !== false && layout.some(section => section.id === 'table' && section.visible);
-  const valuesLink = layout.some(section => section.id === 'values' && section.visible) ? '#yaylaq-values' : '/products';
+  const tableVisible = settings.heroTableEnabled !== false && layout.some(section => section.id === 'table' && (mobile === undefined ? section.visible : isHomeSectionVisible(section, mobile)));
+  const valuesLink = layout.some(section => section.id === 'values' && (mobile === undefined ? section.visible : isHomeSectionVisible(section, mobile))) ? '#yaylaq-values' : '/products';
   const href = storefrontHref(override?.ctaLink) || (first && storefrontHref(settings.heroButtonLink)) || (region ? `/products?region=${region.id}` : scene.href);
 
   const tableUnavailable = href === '#table-planner' && !tableVisible;

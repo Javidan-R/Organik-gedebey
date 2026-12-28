@@ -37,8 +37,8 @@ function harness({ rows = [], authenticated = true, stale = false } = {}) {
   const json = (body, init) => { const response = Response.json(body, init); response.cookies = { set() {}, delete() {} }; return response; };
   const load = loader({
     'next/server': { NextResponse: { json } }, '@/lib/db': { db }, '@/lib/db/schema': schema,
-    'drizzle-orm': { sql, eq: condition('eq'), and: condition('and'), gte: condition('gte'), lte: condition('lte'), inArray: condition('inArray'), like: condition('like'), desc: condition('desc') },
-    '@/lib/auth': { AuthError, invalidateUserCache() {}, requireCustomerAuth: async () => { if (!authenticated) throw new AuthError('Login required'); return { user: { id: ID } }; } },
+    'drizzle-orm': { sql, eq: condition('eq'), and: condition('and'), gte: condition('gte'), lte: condition('lte'), inArray: condition('inArray'), like: condition('like'), ilike: condition('ilike'), desc: condition('desc'), asc: condition('asc') },
+    '@/lib/auth': { AuthError, invalidateUserCache() {}, requireCustomerAuth: async () => { if (!authenticated) throw new AuthError('Login required'); return { user: { id: ID } }; }, requireAuth: async () => { if (!authenticated) throw new AuthError('Login required'); return { user: { id: ID, role: 'ADMIN' } }; } },
     '@/lib/rate-limit': { checkRateLimit: () => ({ allowed: true }), getClientIp: () => 'test', rateLimitResponse: () => ({}) },
     '@/lib/logger': { logger: { error() {} } },
   });
@@ -70,12 +70,18 @@ test('Baku calendar rolls over independently of the execution host timezone', ()
   assert.equal(bounds.month.toISOString(), '2026-10-31T20:00:00.000Z');
 });
 
-test('revenue charts skip unknown dates and unfinished/refunded orders instead of assigning them to today', () => {
-  const { buildTimeSeries, buildTopProducts } = loader({ '@/lib/calc': {} })('@/lib/analytics-selectors');
-  const order = (status, createdAt, total = 12) => ({ status, createdAt, total, items: [{ productId: 'p', priceAtOrder: 5, qty: 2 }] });
-  const rows = [order('DELIVERED','2026-11-23T21:00:00Z'), order('PENDING','2026-11-23T21:00:00Z'), order('REFUNDED','2026-11-23T21:00:00Z'), order('DELIVERED','invalid'), order('DELIVERED')];
-  const series = buildTimeSeries(rows); assert.equal(series.length,1); assert.equal(series[0].date,'2026-11-24'); assert.equal(series[0].revenue,12); assert.equal(series[0].count,1);
-  assert.equal(buildTopProducts(rows.slice(0,3),[{id:'p',name:'Honey'}])[0].value,10);
+test('revenue charts use bounded Baku dates and delivered orders in the server aggregation', async () => {
+  const h = harness({ rows: [[], [], [], [], [{ productId: 'p', productName: 'Honey', totalSold: '2', totalRevenue: '10.00' }], [], [],
+    [{ date: '2026-11-24', revenue: '12.00', orders: '1' }]] });
+  const response = await h.load('@/app/api/admin/analytics/dashboard/route').GET(request('/api/admin/analytics/dashboard?period=7d'));
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.deepEqual(result.dailyRevenue, [{ date: '2026-11-24', revenue: 12, orders: 1 }]);
+  assert.equal(result.topProducts[0].totalRevenue, 10);
+  assert.match(JSON.stringify(h.filters[7]), /DELIVERED/);
+  assert.match(JSON.stringify(h.filters[7]), /gte/);
+  assert.match(JSON.stringify(h.filters[7]), /lte/);
+  assert.match(JSON.stringify(h.reads[7].date), /Asia\/Baku/);
 });
 
 test('preference reads return an opaque exact-microsecond version without putting it in the editable profile', async () => {
@@ -122,7 +128,7 @@ test('per-page activity cache keys never equal scope-wide visitor counts',()=>{
 
 test('order history paginates and filters all real active statuses without exposing internal order notes', async()=>{
  const order={id:ID,orderNumber:'YQ-1',status:'PREPARING',total:'12.00'};
- const h=harness({rows:[[order],[{total:11}],[{id:'line',orderId:ID,productName:'Honey',qty:1,priceAtOrder:'12.00',subtotal:'12.00'}]]});
+ const h=harness({rows:[[order],[{total:11}],[{total:2}],[{id:'line',orderId:ID,productName:'Honey',qty:1,priceAtOrder:'12.00',subtotal:'12.00'}]]});
  const response=await h.load('@/app/api/account/orders/route').GET(request('/api/account/orders?filter=active&page=2&userId=someone-else'));
  assert.equal(response.status,200);const result=await response.json();assert.equal(result.pagination.totalPages,2);assert.equal(result.orders[0].items.length,1);
  const criteria=JSON.stringify(h.filters);assert(criteria.includes('PREPARING'));assert(criteria.includes('READY_FOR_DELIVERY'));assert(criteria.includes(ID));assert(!criteria.includes('someone-else'));
@@ -131,4 +137,16 @@ test('order history paginates and filters all real active statuses without expos
 test('order errors never manufacture an empty successful history',async()=>{
  const invalid=harness();assert.equal((await invalid.load('@/app/api/account/orders/route').GET(request('/api/account/orders?page=no'))).status,400);assert.equal(invalid.reads.length,0);
  const denied=harness({authenticated:false});assert.equal((await denied.load('@/app/api/account/orders/route').GET(request('/api/account/orders'))).status,401);assert.equal(denied.reads.length,0);
+});
+
+test('direct customer order links and number searches use the authenticated owner scope', async () => {
+  const order = { id: ID, orderNumber:'YQ-1',status:'DELIVERED' };
+  const h = harness({ rows: [[order], [{total:1}], [{total:1}], []] });
+  const response = await h.load('@/app/api/account/orders/route').GET(request(`/api/account/orders?orderId=${ID}&search=YQ-1&userId=other`));
+  assert.equal(response.status, 200);
+  const criteria = JSON.stringify(h.filters[0]);
+  assert(criteria.includes('orders.userId'));
+  assert(criteria.includes('orders.id'));
+  assert(criteria.includes('YQ-1'));
+  assert(!criteria.includes('other'));
 });

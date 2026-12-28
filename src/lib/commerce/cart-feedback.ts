@@ -1,6 +1,8 @@
 'use client';
 
+import { createElement } from 'react';
 import toast from 'react-hot-toast';
+import { CartToastCard, CartToastError } from './cart-toast';
 
 let audio: AudioContext | undefined;
 
@@ -39,12 +41,23 @@ function playCartSound() {
 export function showCartAddition(name: string, variant: string | undefined, added: number, requested: number, notify = true) {
   const label = variant ? `${name} · ${variant}` : name;
   if (added < 1) {
-    toast.error('Səbətə əlavə edilmədi. Stoku və səbətdəki miqdarı yoxlayın.', { id: 'cart-add-failed' });
+    toast.custom(() => createElement(CartToastError, { message: 'Stoku və səbətdəki miqdarı yoxlayın.' }), {
+      id: 'cart-add-failed',
+      duration: 3200,
+    });
     return;
   }
   toast.dismiss('cart-add-failed');
-  if (notify) toast.success(added < requested
-    ? `${label} — mövcud stokdan ${added} ədəd əlavə edildi.`
-    : `${label} — ${added} ədəd səbətə əlavə edildi.`);
+  if (notify) {
+    toast.custom(
+      t => createElement(CartToastCard, {
+        label,
+        added,
+        requested,
+        onNavigate: () => toast.dismiss(t.id),
+      }),
+      { id: 'cart-added', duration: 3400 },
+    );
+  }
   playCartSound();
 }

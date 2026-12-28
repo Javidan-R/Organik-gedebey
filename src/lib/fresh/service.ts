@@ -5,6 +5,7 @@ import { CommerceError } from '@/lib/commerce/errors';
 import { assertVariantVersion } from '@/lib/commerce/variant-edit-plan';
 import { reservationQuote, committedQuantity, effectiveStatus, cancelReservationStatus } from './rules';
 import type { z } from 'zod';
+import { visibleProducts } from '@/lib/db/product-visibility';
 import type { campaignSchema, reservationSchema, adminActionSchema, requestSchema } from './contracts';
 
 async function lockCampaign(tx: Transaction, id: string) {
@@ -21,7 +22,7 @@ export async function saveWish(userId: string, productId: string, saved: boolean
     return;
   }
   const [product] = await db.select({ id: products.id }).from(products).innerJoin(productTags, eq(productTags.productId, products.id))
-    .where(and(eq(products.id, productId), eq(products.archived, false), eq(productTags.tag, 'upcoming'))).limit(1);
+    .where(and(eq(products.id, productId), visibleProducts, eq(productTags.tag, 'upcoming'))).limit(1);
   if (!product) throw new CommerceError('Bu məhsul gələcək məhsullar siyahısında deyil', 409);
   await db.insert(freshWishes).values({ userId, productId }).onConflictDoNothing();
 }
@@ -39,7 +40,7 @@ export async function reserveFresh(userId: string, input: z.infer<typeof reserva
     const now = new Date();
     if (!campaign.enabled || campaign.cutoffAt <= now) throw new CommerceError('Bu təklif üçün qəbul bağlanıb', 409);
     if (input.campaignVersion !== campaign.updatedAt.toISOString()) throw new CommerceError('Təklif dəyişib. Yeniləyib yeni şərtləri təsdiqləyin.', 409);
-    const [product] = await tx.select().from(products).where(and(eq(products.id, campaign.productId), eq(products.archived, false)));
+    const [product] = await tx.select().from(products).where(and(eq(products.id, campaign.productId), visibleProducts));
     const [variant] = await tx.select().from(productVariants).where(and(eq(productVariants.id, campaign.variantId), eq(productVariants.productId, campaign.productId)));
     const [tag] = await tx.select().from(productTags).where(and(eq(productTags.productId, campaign.productId), eq(productTags.tag, 'upcoming'))).limit(1);
     if (!product || !variant || !tag) throw new CommerceError('Məhsul artıq əvvəlcədən ayırma üçün açıq deyil', 409);
@@ -64,7 +65,7 @@ export async function saveCampaign(input: z.infer<typeof campaignSchema>) {
       if (committedQuantity(await campaignReservations(tx, existing.id)) > input.capacity) throw new CommerceError('Limit artıq ayrılmış paketlərin sayından az ola bilməz', 409);
     }
     const [variant] = await tx.select({ basePrice: productVariants.basePrice }).from(productVariants).innerJoin(products, eq(products.id, productVariants.productId))
-      .where(and(eq(productVariants.id, input.variantId), eq(productVariants.productId, input.productId), eq(products.archived, false)));
+      .where(and(eq(productVariants.id, input.variantId), eq(productVariants.productId, input.productId), visibleProducts));
     const [tag] = await tx.select().from(productTags).where(and(eq(productTags.productId, input.productId), eq(productTags.tag, 'upcoming'))).limit(1);
     if (!variant || !tag) throw new CommerceError('Aktiv gələcək məhsul və ona aid variant seçin');
     reservationQuote(Number(variant.basePrice), input.feePercent, 1);
@@ -143,7 +144,7 @@ const OPEN_REQUEST_STATUSES = ['NEW', 'IN_PROGRESS'] as const;
 export async function saveFreshRequest(userId: string, input: z.infer<typeof requestSchema>) {
   return db.transaction(async tx => {
     const [product] = await tx.select({ id: products.id, name: products.name }).from(products)
-      .where(and(eq(products.id, input.productId), eq(products.archived, false)));
+      .where(and(eq(products.id, input.productId), visibleProducts));
     const [tag] = await tx.select({ id: productTags.id }).from(productTags)
       .where(and(eq(productTags.productId, input.productId), eq(productTags.tag, 'upcoming'))).limit(1);
     if (!product || !tag) throw new CommerceError('Bu məhsul gələcək məhsullar siyahısında deyil', 409);

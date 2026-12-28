@@ -132,7 +132,11 @@
   padding:clamp(20px,3vw,32px);
   background:#fbfaf3;
   box-shadow:0 12px 30px #35552904;
-  scroll-margin-top:120px
+  scroll-margin-top:120px;
+  min-height: 500px;
+  display: block;
+  visibility: visible;
+  opacity: 1;
 }
 
 .market-occasion-tabs {
@@ -1094,7 +1098,7 @@
 @media(width < 768px){
   .market-kenburns,.market-deco-item{animation:none}
   .hps-eyebrow{backdrop-filter:none}
-  .home-page-content :is(.hps,.yaylaq-regions,.home-village-editorial){
+  .home-page-content :is(.hps,.yaylaq-regions,.home-village-editorial,.market-planner){
     content-visibility:auto;
     contain-intrinsic-block-size:auto 720px;
   }
@@ -1109,4 +1113,35 @@
   #basket-table-planner .market-occasion-tabs { grid-template-columns: minmax(0, 1fr); gap: .5rem; }
   #basket-table-planner .market-occasion-tabs button { justify-content: flex-start; text-align: start; }
   #basket-table-planner .market-occasion-arrow { margin-left: auto; }
+}
+
+/* The table planner is interactive content; keep labels and rows visible on every viewport. */
+.market-planner > .market-deco { position: absolute; z-index: 0; }
+.market-occasion-tabs button { min-width: 0; }
+.market-occasion-tabs button > .market-occasion-label { font-size: .875rem; font-weight: 700; overflow-wrap: anywhere; color: inherit; }
+.market-choice-name strong, .market-choice-name small { white-space: normal; overflow-wrap: anywhere; }
+.market-choice[data-selected=false] { opacity: 1; }
+.market-choice[data-selected=false] .market-choice-name small { color: #59684f; }
+.market-choice:focus-within { outline: 2px solid #467c40; outline-offset: 2px; }
+.market-composition-notice { color: #81551d; font-size: .85rem; margin-top: .75rem; }
+.market-no-choice button, .market-planner-status button { min-height: 44px; text-decoration: underline; color: #315e35; }
+@media (max-width: 767px) {
+  .home-page-content .market-planner { content-visibility: visible; contain-intrinsic-block-size: none; }
+  .market-occasion-tabs { grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr)); }
+  .market-occasion-tabs button { flex-direction: row; justify-content: flex-start; padding: 8px; min-height: 50px; text-align: left; }
+  .market-occasion-tabs button > .market-occasion-label { display: block; font-size: .75rem; }
+  .market-occasion-tabs button > svg { flex: none; }
+  .market-choice { gap: 8px; padding: 8px; }
+  .market-choice-image { width: 40px; height: 40px; }
+  .market-choice-name strong { font-size: .85rem; }
+  .market-choice-name small { font-size: .72rem; }
+  .market-choice > b { font-size: .85rem; }
+  .market-selection-heading { flex-wrap: wrap; gap: 5px; }
+  .market-add-selection { min-height: 48px; font-size: .8rem; }
+}
+
+@media (max-width: 767px) {
+  /* Put the selectable composition directly under its tabs on smaller screens. */
+  .market-planner-selection { order: -1; padding-block: 0; }
+  .market-occasion-photo { min-height: 220px; }
 }

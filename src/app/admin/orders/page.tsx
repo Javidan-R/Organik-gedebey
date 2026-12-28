@@ -3,11 +3,11 @@
 
 'use client';
 
-import { confirmOrderAction } from '@/lib/commerce/admin-order-action';
-import { adminFetch, adminRequest, HttpError } from '@/lib/fetch-admin';
+import { bulkOrderEligible, type OrderStatusRequest } from '@/lib/commerce/admin-order-action';
+import { adminFetch, adminRequest } from '@/lib/fetch-admin';
 import { useQueryClient } from '@tanstack/react-query';
 import { invalidateCommerce } from '@/lib/commerce/query-invalidation';
-import { fulfillmentSummary, allowedOrderTransitions, orderActionLabel, orderHasPayment, orderStatusLabel, orderDate, isPickupOrder, paymentLabels, type OrderOverview } from '@/lib/commerce/order-view';
+import { fulfillmentSummary, orderActionLabel, orderStatusLabel, orderDate, isPickupOrder, paymentLabels, type OrderOverview } from '@/lib/commerce/order-view';
 import { analyticsMoney } from '@/lib/analytics/contracts';
 import { Suspense, useState, useEffect, useRef, useCallback, type CSSProperties } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -20,15 +20,17 @@ import {
   Download,
   Eye,
   ChevronRight,
-  AlertCircle,
+  MessageCircle,
   SlidersHorizontal,
 } from 'lucide-react';
 import { useDebounce } from '@/hooks/useDebounce';
-import { buildOrderSearch, settleInBatches } from '@/lib/commerce/admin-orders';
+import { buildOrderSearch, parseOrderListFilters, settleInBatches } from '@/lib/commerce/admin-orders';
 import { Button } from '@/components/atoms/button';
 import { AdminEmptyState } from '@/components/admin/AdminEmptyState';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { WhatsAppIconButton } from '@/components/admin/WhatsAppShareButton';
+import { OrderStatusSelect } from '@/components/admin/orders/OrderStatusSelect';
+import { OrderActionDialog, type OrderActionSelection } from '@/components/admin/orders/OrderActionDialog';
 import { orderWhatsappText } from '@/lib/whatsapp-share';
 
 type Order = OrderOverview & {
@@ -36,6 +38,7 @@ type Order = OrderOverview & {
   customerName: string;
   customerEmail: string | null;
   customerPhone: string;
+  whatsappHandoffAt?: string | null;
   _count: { items: number };
 };
 
@@ -70,8 +73,24 @@ export default function AdminOrdersPage() {
 
 function AdminOrders() {
   const router = useRouter();
-  const customerId = useSearchParams().get('userId');
-  const [fulfillment, setFulfillment] = useState('all');
+  const urlParams = useSearchParams();
+  const customerId = urlParams.get('userId');
+  const filters = parseOrderListFilters(urlParams);
+  const { fulfillment, attention, from, to, search: searchQuery, status: statusFilter, paymentStatus: paymentFilter, dateRange: dateFilter } = filters;
+  function updateFilter(name: string, value: string) {
+    const url = new URL(window.location.href);
+    if (!value || value === 'all') url.searchParams.delete(name);
+    else url.searchParams.set(name, value);
+    if (name === 'dateRange' && value !== 'custom') { url.searchParams.delete('from'); url.searchParams.delete('to'); }
+    window.history.replaceState(null, '', url);
+  }
+  const setSearchQuery = (value: string) => updateFilter('search', value);
+  const setStatusFilter = (value: string) => updateFilter('status', value);
+  const setPaymentFilter = (value: string) => updateFilter('paymentStatus', value);
+  const setDateFilter = (value: string) => updateFilter('dateRange', value);
+  const setFulfillment = (value: string) => updateFilter('fulfillment', value);
+  const [stageCounts, setStageCounts] = useState<{ status: string; count: number }[]>([]);
+  const [action, setAction] = useState<OrderActionSelection | null>(null);
   const queryClient = useQueryClient();
 
   const [orders, setOrders] = useState<Order[]>([]);
@@ -86,22 +105,17 @@ function AdminOrders() {
     totalRevenue: '0',
   });
   const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [paymentFilter, setPaymentFilter] = useState('all');
-  const [dateFilter, setDateFilter] = useState('all');
   const [pageState, setPageState] = useState({ scope: "", page: 1 });
   const [totalPages, setTotalPages] = useState(1);
   const [selectedOrders, setSelectedOrders] = useState<Set<string>>(new Set());
-  const [showErrorModal, setShowErrorModal] = useState(false);
-  const [errorOrder, setErrorOrder] = useState<Order | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [listFetching, setListFetching] = useState(false);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [requestError, setRequestError] = useState('');
   const [pending, setPending] = useState<Set<string>>(new Set());
   const [bulkPending, setBulkPending] = useState(false);
   const debouncedSearch = useDebounce(searchQuery, 300);
-  const scope = JSON.stringify([debouncedSearch, statusFilter, paymentFilter, dateFilter, customerId, fulfillment]);
+  const scope = JSON.stringify([debouncedSearch, statusFilter, paymentFilter, dateFilter, customerId, fulfillment, from, to, attention]);
   const page = pageState.scope === scope ? pageState.page : 1;
   const [selectionScope, setSelectionScope] = useState({ scope, page });
   if (selectionScope.scope !== scope || selectionScope.page !== page) {
@@ -124,8 +138,9 @@ function AdminOrders() {
     requestController.current?.abort();
     const controller = new AbortController();
     requestController.current = controller;
+    setListFetching(true);
     try {
-      const params = buildOrderSearch({ search: debouncedSearch, status: statusFilter, paymentStatus: paymentFilter, dateRange: dateFilter, page });
+      const params = buildOrderSearch({ search: debouncedSearch, status: statusFilter, paymentStatus: paymentFilter, dateRange: dateFilter, page, from, to, attention });
       if (customerId) params.set('userId', customerId);
       params.set('fulfillment', fulfillment);
       params.set('view', 'summary');
@@ -134,8 +149,9 @@ function AdminOrders() {
       if (!response.ok) throw new Error(data.error || 'Sifarişlər yüklənmədi');
       if (sequence !== requestSequence.current) return;
       setRequestError('');
-      setOrders((data.orders || []).map((o: Order & { items?: unknown[] }) => ({ ...o, _count: { items: o.items?.length ?? 0 } })));
+      setOrders((data.orders || []).map((o: Order & { items?: unknown[] }) => ({ ...o, _count: { items: o._count?.items ?? o.items?.length ?? 0 } })));
       if (data.statistics) setStatistics(data.statistics);
+      setStageCounts(data.stageCounts ?? []);
       const lastPage = Math.max(1, data.pagination?.totalPages || 1);
       setTotalPages(lastPage);
       if (page > lastPage) setPage(lastPage);
@@ -145,10 +161,11 @@ function AdminOrders() {
       }
     } finally {
       if (sequence === requestSequence.current && !controller.signal.aborted) {
-        setLoading(false); setIsRefreshing(false);
+        requestController.current = null;
+        setLoading(false); setIsRefreshing(false); setListFetching(false);
       }
     }
-  }, [debouncedSearch, statusFilter, paymentFilter, dateFilter, page, customerId, fulfillment, setPage, setRequestError, setOrders, setStatistics, setTotalPages, setLoading, setIsRefreshing]);
+  }, [debouncedSearch, statusFilter, paymentFilter, dateFilter, page, customerId, fulfillment, from, to, attention, setPage, setRequestError, setOrders, setStatistics, setTotalPages, setLoading, setIsRefreshing]);
 
   useEffect(() => {
     let subscribed = true;
@@ -162,6 +179,13 @@ function AdminOrders() {
   }, [fetchOrders]);
 
 
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && !requestController.current && !bulkBusy.current && !busy.current.size) void fetchOrders();
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [fetchOrders]);
+
   const handleRefresh = () => {
     setIsRefreshing(true);
     fetchOrders();
@@ -169,63 +193,47 @@ function AdminOrders() {
 
   const pullToRefresh = usePullToRefresh(handleRefresh);
 
-  const handleStatusChange = async (orderId: string, newStatus: string) => {
-    if (busy.current.has(orderId) || bulkBusy.current) return;
+  const handleStatusChange = (orderId: string, status: string) => {
+    if (action || listFetching || busy.current.has(orderId) || bulkBusy.current) return;
     const order = orders.find(entry => entry.id === orderId);
-    const action = order && confirmOrderAction(order, newStatus);
+    if (order) setAction({ orders: [order], status });
+  };
+
+  const handleBulkStatusChange = (status: string) => {
+    if (action || listFetching || !selectedOrders.size || bulkBusy.current || busy.current.size) return;
+    const eligible = orders.filter(order => selectedOrders.has(order.id) && bulkOrderEligible(order, status));
+    if (!eligible.length) {
+      setRequestError('Bu seçimdə uyğun sifariş yoxdur. Ödənişli və yolda olan sifarişləri ayrıca idarə edin.');
+      return;
+    }
+    setAction({ orders: eligible, status });
+  };
+
+  async function submitAction(payload: OrderStatusRequest) {
     if (!action) return;
-    busy.current.add(orderId); setPending(new Set(busy.current));
+    const ids = action.orders.map(order => order.id);
+    const bulk = ids.length > 1;
+    if (bulkBusy.current || ids.some(id => busy.current.has(id))) throw new Error('Əməliyyat artıq icra olunur.');
+    bulkBusy.current = bulk;
+    setBulkPending(bulk);
+    for (const id of ids) busy.current.add(id);
+    setPending(new Set(busy.current));
+    setRequestError('');
     try {
-      await adminFetch(`/api/orders/${encodeURIComponent(orderId)}/status`, { method: 'PATCH', body: action });
+      const results = await settleInBatches(ids, id => adminFetch(`/api/orders/${encodeURIComponent(id)}/status`, { method: 'PATCH', body: payload }), 4);
+      const successful = ids.filter((_, index) => results[index].status === 'fulfilled');
+      const failures = results.filter(result => result.status === 'rejected');
+      setSelectedOrders(current => new Set([...current].filter(id => !successful.includes(id))));
       await invalidateCommerce(queryClient);
       await fetchOrders();
-    } catch (error) {
-      if (error instanceof HttpError && error.status === 409) await fetchOrders();
-      setErrorOrder(orders.find(o => o.id === orderId) || null);
-      setShowErrorModal(true);
-      setRequestError(error instanceof Error ? error.message : 'Status yenilənmədi');
-    } finally { busy.current.delete(orderId); setPending(new Set(busy.current)); }
-  };
-
-  const handleBulkStatusChange = async (newStatus: string) => {
-    if (!selectedOrders.size || bulkBusy.current || busy.current.size) return;
-    const reason = ['CANCELLED', 'REFUNDED'].includes(newStatus) ? window.prompt('Səbəbi daxil edin') : undefined;
-    if (reason === null || (reason !== undefined && !reason.trim())) return;
-    bulkBusy.current = true; setBulkPending(true); setRequestError('');
-    try {
-      const ids = Array.from(selectedOrders).filter(id => {
-        const order = orders.find(entry => entry.id === id);
-        return order && allowedOrderTransitions(order.status, isPickupOrder(order)).includes(newStatus)
-          && (newStatus !== 'CANCELLED' || (!orderHasPayment(order) && order.status !== 'OUT_FOR_DELIVERY'));
-      });
-      if (!ids.length) {
-        setRequestError('Bu seçimdə toplu əməliyyata uyğun sifariş yoxdur. Ödənişli və yolda olan sifarişləri ayrı-ayrı ləğv edin.');
-        return;
-      }
-      const results = await settleInBatches(ids, async id => {
-        const response = await adminRequest(`/api/orders/${id}/status`, { method: 'PATCH', body: { status: newStatus, cancellationReason: reason } });
-        if (!response.ok) { const data = await response.json(); throw new Error(data.error || 'Status yenilənmədi'); }
-      }, 4);
-      const failedIds = [...Array.from(selectedOrders).filter(id => !ids.includes(id)),
-        ...ids.filter((_, index) => results[index].status === 'rejected')];
-      setSelectedOrders(new Set(failedIds));
-      if (failedIds.length) setRequestError(`${failedIds.length} sifariş yenilənmədi. Təkrar cəhd üçün seçili saxlanıldı.`);
-      await invalidateCommerce(queryClient);
-      await fetchOrders();
-    } finally { bulkBusy.current = false; setBulkPending(false); }
-  };
-
-  const getStatusColor = (status: string) => {
-    const colors: Record<string, string> = {
-      PENDING: 'bg-yellow-100 text-yellow-700 border-yellow-200',
-      CONFIRMED: 'bg-blue-100 text-blue-700 border-blue-200',
-      PROCESSING: 'bg-purple-100 text-purple-700 border-purple-200',
-      SHIPPED: 'bg-indigo-100 text-indigo-700 border-indigo-200',
-      DELIVERED: 'bg-emerald-100 text-emerald-700 border-emerald-200',
-      CANCELLED: 'bg-red-100 text-red-700 border-red-200',
-    };
-    return colors[status] || 'bg-slate-100 text-slate-700 border-slate-200';
-  };
+      if (failures.length && !bulk) throw (failures[0] as PromiseRejectedResult).reason;
+      if (failures.length) setRequestError(`${successful.length} uğurlu · ${failures.length} uğursuz. Uğursuz sifarişlər seçili qaldı.`);
+    } finally {
+      for (const id of ids) busy.current.delete(id);
+      setPending(new Set(busy.current));
+      bulkBusy.current = false; setBulkPending(false);
+    }
+  }
 
   const getPaymentStatusColor = (status: string) => {
     const colors: Record<string, string> = {
@@ -233,6 +241,7 @@ function AdminOrders() {
       PENDING: 'bg-yellow-100 text-yellow-700',
       PAID: 'bg-emerald-100 text-emerald-700',
       REFUNDED: 'bg-orange-100 text-orange-700',
+      PARTIALLY_REFUNDED: 'bg-amber-100 text-amber-800',
     };
     return colors[status] || 'bg-slate-100 text-slate-700';
   };
@@ -248,6 +257,7 @@ function AdminOrders() {
   return (
     <div className="admin-page-enter space-y-6">
       {pullToRefresh.element}
+      {listFetching && <p role="status" className="text-sm text-emerald-800">Sifariş siyahısı yenilənir…</p>}
       {requestError && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{requestError} <button type="button" className="underline" onClick={handleRefresh}>Yenidən cəhd et</button></div>}
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-950 p-4 sm:gap-4 sm:p-6">
@@ -261,7 +271,7 @@ function AdminOrders() {
             size="sm"
             leftIcon={<Download className="w-4 h-4" />}
             onClick={() => {
-              const params = buildOrderSearch({ search: debouncedSearch, status: statusFilter, paymentStatus: paymentFilter, dateRange: dateFilter, page: 1 });
+              const params = buildOrderSearch({ search: debouncedSearch, status: statusFilter, paymentStatus: paymentFilter, dateRange: dateFilter, page: 1, from, to, attention });
               if (customerId) params.set('userId', customerId);
               params.set('fulfillment', fulfillment);
               params.set('format', 'csv');
@@ -281,40 +291,15 @@ function AdminOrders() {
         </div>
       </div>
 
-      {/* Statistics Cards — mobil-də üfüqi snap rail */}
-      <div className="admin-stats-rail">
-        <div className="bg-ui-surface rounded-ui-sm p-4 border border-ui-line shadow-ui">
-          <p className="text-xs text-slate-600 mb-1">Cəmi</p>
-          <p className="text-2xl font-bold text-slate-900">{statistics.total}</p>
-        </div>
-        <div className="bg-ui-surface rounded-ui-sm p-4 border border-ui-line shadow-ui">
-          <p className="text-xs text-slate-600 mb-1">Gözləyir</p>
-          <p className="text-2xl font-bold text-yellow-600">{statistics.pending}</p>
-        </div>
-        <div className="bg-ui-surface rounded-ui-sm p-4 border border-ui-line shadow-ui">
-          <p className="text-xs text-slate-600 mb-1">Təsdiqləndi</p>
-          <p className="text-2xl font-bold text-blue-600">{statistics.confirmed}</p>
-        </div>
-        <div className="bg-ui-surface rounded-ui-sm p-4 border border-ui-line shadow-ui">
-          <p className="text-xs text-slate-600 mb-1">Hazırlanır</p>
-          <p className="text-2xl font-bold text-purple-600">{statistics.processing}</p>
-        </div>
-        <div className="bg-ui-surface rounded-ui-sm p-4 border border-ui-line shadow-ui">
-          <p className="text-xs text-slate-600 mb-1">Yoldadır</p>
-          <p className="text-2xl font-bold text-indigo-600">{statistics.shipped}</p>
-        </div>
-        <div className="bg-ui-surface rounded-ui-sm p-4 border border-ui-line shadow-ui">
-          <p className="text-xs text-slate-600 mb-1">Çatdırıldı</p>
-          <p className="text-2xl font-bold text-emerald-600">{statistics.delivered}</p>
-        </div>
-        <div className="bg-ui-surface rounded-ui-sm p-4 border border-ui-line shadow-ui">
-          <p className="text-xs text-slate-600 mb-1">Ləğv edildi</p>
-          <p className="text-2xl font-bold text-red-600">{statistics.cancelled}</p>
-        </div>
-        <div className="bg-ui-surface rounded-ui-sm p-4 border border-ui-line shadow-ui">
-          <p className="text-xs text-slate-600 mb-1">Gəlir</p>
-          <p className="text-2xl font-bold text-emerald-600">{Number(statistics.totalRevenue || 0).toFixed(2)} ₼</p>
-        </div>
+      <div className="admin-stage-strip" role="group" aria-label="Sifariş mərhələsi">
+        {[['all','Hamısı'], ['PENDING','Gözləyir'], ['CONFIRMED','Təsdiqləndi'], ['PREPARING','Hazırlanır'], ['READY_FOR_DELIVERY','Hazır'], ['OUT_FOR_DELIVERY','Yoldadır'], ['DELIVERED','Təhvil verilib'], ['CANCELLED','Ləğv edilib'], ['REFUNDED','Geri ödəniş']] .map(([status,label]) =>
+          <button type="button" key={status} aria-pressed={statusFilter === status} onClick={() => setStatusFilter(status)}>
+            <span>{label}</span><strong>{status === 'all' ? stageCounts.reduce((sum,row) => sum + row.count, 0) : stageCounts.find(row => row.status === status)?.count ?? 0}</strong>
+          </button>)}
+      </div>
+      <div className="rounded-ui-sm border border-ui-line bg-ui-surface p-3 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm">Seçilmiş filtr · {statistics.total} sifariş</span>
+        <strong className="text-emerald-800 tabular-nums">{analyticsMoney(statistics.totalRevenue)} tam ödənilmiş sifariş məbləği</strong>
       </div>
 
       {/* Filters */}
@@ -324,6 +309,7 @@ function AdminOrders() {
             <input
               type="text"
               placeholder="Sifariş nömrəsi, ad və ya telefon"
+              maxLength={100}
               aria-label="Sifariş axtar"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -370,6 +356,7 @@ function AdminOrders() {
               <option value="all">Bütün Ödənişlər</option>
               <option value="UNPAID">Ödənilməyib</option>
               <option value="PAID">Ödənildi</option>
+              <option value="PARTIALLY_REFUNDED">Qismən qaytarıldı</option>
               <option value="REFUNDED">Geri qaytarıldı</option>
             </select>
             <select
@@ -381,6 +368,7 @@ function AdminOrders() {
               <option value="today">Bugün</option>
               <option value="week">Bu həftə</option>
               <option value="month">Bu ay</option>
+              <option value="custom">Tarix aralığı</option>
             </select>
             <Button
               variant="secondary"
@@ -396,29 +384,33 @@ function AdminOrders() {
         </div>
       </div>
 
+      {dateFilter === 'custom' && <div className="flex flex-wrap gap-3 rounded-lg border border-ui-line bg-ui-surface p-3">
+        <label className="grid gap-1 text-sm">Başlanğıc<input type="date" value={from} max={to || undefined} onChange={event => updateFilter('from', event.target.value)} className="min-h-11 rounded-lg border border-ui-line px-2"/></label>
+        <label className="grid gap-1 text-sm">Son tarix<input type="date" value={to} min={from || undefined} onChange={event => updateFilter('to', event.target.value)} className="min-h-11 rounded-lg border border-ui-line px-2"/></label>
+      </div>}
+      <label className="flex flex-wrap items-center gap-2 text-sm font-semibold">İş növbəsi
+        <select value={attention} onChange={event => updateFilter('attention', event.target.value)} className="min-h-11 rounded-lg border border-ui-line bg-ui-surface px-3">
+          <option value="all">Bütün sifarişlər</option><option value="stale">60 dəqiqədir gözləyən</option>
+          <option value="unassigned">Kuryer təyinatı gözləyən</option><option value="unpaid">Təhvil verilib, ödəniş gözləyən</option>
+        </select>
+      </label>
+
       {/* Bulk Actions */}
       {selectedOrders.size > 0 && (
         <div className="admin-sticky-bulk bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-emerald-800">
             {selectedOrders.size} sifariş seçildi
           </p>
-          <div className="flex gap-2">
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={bulkPending || pending.size > 0}
-              onClick={() => void handleBulkStatusChange('CONFIRMED')}
-            >
-              Təsdiqlə
-            </Button>
-            <Button
-              variant="danger"
-              size="sm"
-              disabled={bulkPending || pending.size > 0}
-              onClick={() => void handleBulkStatusChange('CANCELLED')}
-            >
-              Ləğv et
-            </Button>
+          <div className="flex flex-wrap gap-2">
+            {['CONFIRMED','PREPARING','READY_FOR_DELIVERY','OUT_FOR_DELIVERY','CANCELLED'].map(status => {
+              const eligible = orders.filter(order => selectedOrders.has(order.id) && bulkOrderEligible(order, status)).length;
+              if (!eligible) return null;
+              return <Button key={status} variant={status === 'CANCELLED' ? 'danger' : 'primary'} size="sm"
+                disabled={listFetching || bulkPending || pending.size > 0} onClick={() => handleBulkStatusChange(status)}>
+                {orderActionLabel(status, false)} ({eligible})
+              </Button>;
+            })}
+            <button type="button" onClick={() => setSelectedOrders(new Set())} disabled={bulkPending} className="min-h-11 rounded-lg border border-emerald-200 px-3 text-sm">Seçimi sil</button>
           </div>
         </div>
       )}
@@ -439,8 +431,6 @@ function AdminOrders() {
       <div className="bg-ui-surface rounded-ui-sm border border-ui-line shadow-ui overflow-hidden">
         <div className="space-y-2 p-3 md:hidden">
           {orders.map((order, orderIndex) => {
-            const pickup = isPickupOrder(order);
-            const transitions = allowedOrderTransitions(order.status, pickup).filter(s => s !== 'REFUNDED' || orderHasPayment(order));
             return (
             <article key={order.id} className="admin-order-card admin-card-enter" style={{ '--admin-i': orderIndex % 8 } as CSSProperties}>
               <div className="flex items-center justify-between gap-2">
@@ -469,20 +459,9 @@ function AdminOrders() {
                 </span>
                 <strong className="ml-auto tabular-nums text-emerald-950">{analyticsMoney(order.total)}</strong>
               </div>
-              <div className="mt-2 flex items-center gap-2 pl-12">
-                <select
-                  value={order.status}
-                  disabled={pending.has(order.id) || bulkPending}
-                  aria-busy={pending.has(order.id)}
-                  aria-label={`${order.orderNumber} statusu`}
-                  onChange={(e) => void handleStatusChange(order.id, e.target.value)}
-                  className={`min-h-11 flex-1 rounded-xl border px-3 text-xs font-semibold ${getStatusColor(order.status)}`}
-                >
-                  <option value={order.status}>{order.pickupStatus === 'EXPIRED' ? 'Təhvil müddəti bitib' : orderStatusLabel(order.status, pickup)}</option>
-                  {transitions.map(status => (
-                    <option key={status} value={status}>{orderActionLabel(status, pickup)}</option>
-                  ))}
-                </select>
+              <div className="mt-2 flex flex-wrap items-center gap-2 pl-1 sm:pl-12">
+                <OrderStatusSelect order={order} disabled={listFetching || pending.has(order.id) || bulkPending} busy={pending.has(order.id)}
+                  className="basis-full sm:basis-auto sm:flex-1" onSelect={status => handleStatusChange(order.id, status)}/>
                 <Link href={`/admin/orders/${encodeURIComponent(order.id)}`} className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-900">
                   Detallar <ChevronRight size={15} aria-hidden="true" />
                 </Link>
@@ -537,7 +516,6 @@ function AdminOrders() {
             <tbody className="divide-y divide-slate-200">
               {orders.map(order => {
                 const fulfillment = fulfillmentSummary(order);
-                const pickup = isPickupOrder(order);
                 return (
                 <tr key={order.id} className="hover:bg-slate-50 transition-colors">
                   <td className="px-4 py-3">
@@ -561,6 +539,11 @@ function AdminOrders() {
                     <div>
                       <p className="font-semibold text-slate-900">#{order.orderNumber}</p>
                       <p className="text-xs text-slate-500">{order._count.items} məhsul</p>
+                      {order.whatsappHandoffAt && (
+                        <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                          <MessageCircle size={10} /> WhatsApp
+                        </span>
+                      )}
                       <p className="mt-1 text-xs font-semibold text-emerald-800">{fulfillment.label}</p>
                       <p className="max-w-60 text-xs text-slate-600">{fulfillment.detail}</p>
                       {fulfillment.status && <p className="text-xs text-slate-600">{fulfillment.status}</p>}
@@ -574,18 +557,8 @@ function AdminOrders() {
                     </div>
                   </td>
                   <td className="px-4 py-3">
-                    <select
-                      value={order.status}
-                      disabled={pending.has(order.id) || bulkPending}
-                      aria-busy={pending.has(order.id)}
-                      onChange={(e) => void handleStatusChange(order.id, e.target.value)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${getStatusColor(order.status)}`}
-                    >
-                      <option value={order.status}>{orderStatusLabel(order.status, pickup)}</option>
-                      {allowedOrderTransitions(order.status, isPickupOrder(order)).filter(status => status !== 'REFUNDED' || orderHasPayment(order)).map(status => (
-                        <option key={status} value={status}>{orderActionLabel(status, pickup)}</option>
-                      ))}
-                    </select>
+                    <OrderStatusSelect order={order} disabled={listFetching || pending.has(order.id) || bulkPending} busy={pending.has(order.id)}
+                      onSelect={status => handleStatusChange(order.id, status)}/>
                   </td>
                   <td className="px-4 py-3">
                     <span className={`px-3 py-1 rounded-full text-xs font-semibold ${getPaymentStatusColor(order.paymentStatus)}`}>
@@ -600,7 +573,8 @@ function AdminOrders() {
                     <p className="text-sm text-slate-600">{orderDate(order.createdAt, true)}</p>
                   </td>
                   <td className="px-4 py-3">
-                    <div className="flex items-center justify-end gap-2">
+                    <div className="flex items-center justify-end gap-1.5">
+                      <WhatsAppIconButton label={`Sifariş ${order.orderNumber} paylaş`} text={orderShareText(order)} />
                       <Link href={`/admin/orders/${order.id}`} aria-label={`${order.orderNumber} detallarına bax`} className="inline-flex rounded-lg p-2 text-emerald-800 hover:bg-emerald-50">
                         <Eye size={18} />
                       </Link>
@@ -651,49 +625,7 @@ function AdminOrders() {
         )}
       </div>
 
-      {/* Error Modal */}
-      {showErrorModal && errorOrder && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-ui-surface rounded-ui p-6 max-w-md w-full shadow-xl">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 bg-red-100 rounded-full flex items-center justify-center">
-                <AlertCircle className="w-5 h-5 text-red-600" />
-              </div>
-              <h3 className="text-lg font-bold text-slate-900">Xəta baş verdi</h3>
-            </div>
-            <p className="text-slate-600 mb-4">
-              Sifariş #{errorOrder.orderNumber} statusu yenilənərkən xəta baş verdi.
-            </p>
-            <div className="space-y-2 mb-4">
-              <p className="text-sm text-slate-600">
-                <strong>Müştəri:</strong> {errorOrder.customerName}
-              </p>
-              <p className="text-sm text-slate-600">
-                <strong>Status:</strong> {errorOrder.status}
-              </p>
-            </div>
-            <div className="flex gap-3">
-              <Button
-                variant="secondary"
-                onClick={() => setShowErrorModal(false)}
-                fullWidth
-              >
-                Bağla
-              </Button>
-              <Button
-                variant="primary"
-                onClick={() => {
-                  setShowErrorModal(false);
-                  router.push(`/admin/orders/${errorOrder.id}`);
-                }}
-                fullWidth
-              >
-                Təfərrüfat et
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      {action && <OrderActionDialog key={action.orders.map(order => order.id).join(',') + action.status} selection={action} submit={submitAction} close={() => setAction(null)} />}
     </div>
   );
 }

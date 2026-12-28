@@ -13,14 +13,16 @@ export function StorefrontFrame({ children, header, footer, chat }: {
   const account = pathname === '/account' || pathname.startsWith('/account/');
   const home = pathname === '/';
   const focused = access || account;
-  const showDock = !access;
-  return <div className="storefront-shell flex min-h-screen flex-col" data-dock={showDock}>
+  const purchase = pathname === '/cart' || pathname === '/baskets/build';
+  const showDock = !access && !purchase;
+  const showContact = showDock && !account && pathname !== '/chat';
+  return <div className="storefront-shell flex min-h-screen flex-col" data-dock={showDock} data-contact={showContact} data-purchase={purchase}>
     {!focused && header}
     <PageContent layout={home ? 'full' : 'content'} className={access ? "storefront-main ui-page-access flex-1" : "storefront-main flex-1"}>
       {children}
     </PageContent>
     {!focused && footer}
     {!focused && pathname !== '/chat' && chat}
-    {showDock && <StorefrontDock />}
+    {showDock && <StorefrontDock showContact={showContact} />}
   </div>;
 }

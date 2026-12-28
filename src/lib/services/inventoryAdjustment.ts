@@ -6,6 +6,7 @@ import { db } from '@/lib/db';
 import { inventoryLogs, products, productVariants } from '@/lib/db/schema';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { requireCsrf } from '@/lib/csrf';
+import { visibleProducts } from '@/lib/db/product-visibility';
 import { receiptDetails, replenishedUnitCost } from '@/lib/commerce/replenishment';
 import { logger } from '@/lib/logger';
 
@@ -69,7 +70,7 @@ export async function handleStockAdjustment(
         }
       }
       const [product] = await tx.select({ cost: products.costPrice }).from(products)
-        .where(and(eq(products.id, productId), eq(products.archived, false))).for('update');
+        .where(and(eq(products.id, productId), visibleProducts)).for('update');
       if (!product) throw new Error('Məhsul tapılmadı və ya arxivdədir');
       const [variant] = await tx
         .select({ stock: productVariants.stock, productId: productVariants.productId, unit: productVariants.unit, cost: productVariants.costPrice, price: productVariants.basePrice, isDefault: productVariants.isDefault })

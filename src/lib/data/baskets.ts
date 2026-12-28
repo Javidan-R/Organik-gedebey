@@ -1,10 +1,15 @@
-import { and, asc, count, desc, eq, getTableColumns, inArray } from 'drizzle-orm';
+import { and, asc, count, desc, eq, getTableColumns, inArray, isNull, or } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { unstable_cache } from 'next/cache';
 import { baskets, basketMedia, basketVariants, basketContents, basketExtras, basketProducts, products } from '@/lib/db/schema';
+import { basketOffer } from '@/lib/commerce/basket-offer';
 import { groupBy } from '@/lib/utils/groupBy';
 
-export const visibleBaskets = and(eq(baskets.archived, false), eq(baskets.isActive, true));
+// archived/isActive sütunları nullable-dır — NULL dəyərlər "aktiv, arxivdə yox" sayılır
+export const visibleBaskets = and(
+  or(eq(baskets.archived, false), isNull(baskets.archived)),
+  or(eq(baskets.isActive, true), isNull(baskets.isActive)),
+);
 
 export async function loadBasketRelations<T extends { id: string }>(rows: readonly T[]) {
   if (!rows.length) return [];
@@ -58,12 +63,17 @@ export async function getPublicBasketCatalog({ limit = 50, offset = 0, type }: {
     db.select({ total: count() }).from(baskets).where(condition),
   ]);
   const total = totalRow?.total ?? 0;
-  return { baskets: await loadBasketRelations(rows), pagination: { total, limit, offset, totalPages: Math.ceil(total / limit) } };
+  const catalog = (await loadBasketRelations(rows)).map(basket => {
+    const offer = basketOffer(basket);
+    return { ...basket, stock: basket.variants.reduce((sum, variant) => sum + basketOffer(basket, variant.id).stock, 0),
+      availability: { available: offer.available, variantId: offer.variant?.id ?? null, price: offer.price, stock: offer.stock } };
+  });
+  return { baskets: catalog, pagination: { total, limit, offset, totalPages: Math.ceil(total / limit) } };
 }
 
 
 export const getInitialPublicBasketCatalog = unstable_cache(
   () => getPublicBasketCatalog(),
-  ['baskets-page-catalog-v1'],
+  ['baskets-page-catalog-v2'],
   { revalidate: 15, tags: ['baskets'] },
 );

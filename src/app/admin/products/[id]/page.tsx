@@ -32,8 +32,10 @@ import {
 import { Button } from '@/components/atoms/button';
 import ProductEditModal from '@/components/admin/products/ProductEditModal';
 
+type ProductStats = { soldCount: number; orderCount: number; basketCount: number; cartCount: number; wishlistCount: number };
 type Product = CatalogProduct & {
-  categoryName?: string; isActive?: boolean; sku?: string; viewCount?: number;
+  categoryName?: string | null; categorySlug?: string | null; isActive?: boolean; sku?: string; viewCount?: number;
+  stats?: ProductStats;
   _count?: { variants: number; orders: number };
 };
 
@@ -152,17 +154,17 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
         </div>
         <div className="bg-ui-surface rounded-ui-sm p-4 border border-ui-line shadow-ui">
           <div className="flex items-center gap-2 mb-2">
-            <ShoppingCart className="w-5 h-5 text-purple-500" />
-            <p className="text-xs text-slate-600">Sifarişlər</p>
+            <TrendingUp className="w-5 h-5 text-emerald-600" />
+            <p className="text-xs text-slate-600">Satılıb</p>
           </div>
-          <p className="text-2xl font-bold text-slate-900">{product._count?.orders || 0}</p>
+          <p className="text-2xl font-bold text-slate-900">{product.stats?.soldCount ?? product.soldCount ?? 0}</p>
         </div>
         <div className="bg-ui-surface rounded-ui-sm p-4 border border-ui-line shadow-ui">
           <div className="flex items-center gap-2 mb-2">
-            <Users className="w-5 h-5 text-orange-500" />
-            <p className="text-xs text-slate-600">Baxışlar</p>
+            <ShoppingCart className="w-5 h-5 text-purple-500" />
+            <p className="text-xs text-slate-600">Sifariş</p>
           </div>
-          <p className="text-2xl font-bold text-slate-900">{product.viewCount || 0}</p>
+          <p className="text-2xl font-bold text-slate-900">{product.stats?.orderCount ?? product._count?.orders ?? 0}</p>
         </div>
       </div>
 
@@ -274,6 +276,50 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
             </div>
           </div>
 
+          {/* Commerce linkage — orders / baskets / cart / wishlist */}
+          <div className="bg-ui-surface rounded-ui-sm p-6 border border-ui-line shadow-ui">
+            <h2 className="text-lg font-semibold text-slate-900 mb-4 flex items-center gap-2">
+              <ShoppingCart className="w-5 h-5" />
+              Satış inteqrasiyası
+            </h2>
+            {product.stats ? (
+              <div className="space-y-2.5 text-sm">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-600">Satılan ədəd</span>
+                  <span className="font-semibold text-slate-900 tabular-nums">{product.stats.soldCount}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-600">Sifariş sayı</span>
+                  <span className="font-semibold text-slate-900 tabular-nums">{product.stats.orderCount}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-600">Səbət tərkibi</span>
+                  <span className="font-semibold text-slate-900 tabular-nums">{product.stats.basketCount}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-600">Aktiv səbətlərdə</span>
+                  <span className="font-semibold text-slate-900 tabular-nums">{product.stats.cartCount}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-600">Favorilər</span>
+                  <span className="font-semibold text-slate-900 tabular-nums">{product.stats.wishlistCount}</span>
+                </div>
+                <div className="flex flex-wrap gap-2 pt-2">
+                  <Button variant="secondary" size="sm" onClick={() => router.push('/admin/orders')}>
+                    Sifarişlərdə bax
+                  </Button>
+                  {product.slug && (
+                    <Button variant="ghost" size="sm" onClick={() => window.open(`/products/${product.slug}`, '_blank', 'noopener')}>
+                      Vitrində aç
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <p className="text-sm text-slate-500">Statistika yüklənir…</p>
+            )}
+          </div>
+
           {/* Categories & Tags */}
           <div className="bg-ui-surface rounded-ui-sm p-6 border border-ui-line shadow-ui">
             <h2 className="text-lg font-semibold text-slate-900 mb-4 flex items-center gap-2">
@@ -283,7 +329,22 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
             <div className="space-y-3">
               <div>
                 <span className="text-sm text-slate-600 block mb-1">Kateqoriya</span>
-                <span className="text-sm font-medium text-slate-900">{product.categoryName || '-'}</span>
+                {product.categoryName ? (
+                  product.categorySlug ? (
+                    <a
+                      href={`/categories/${product.categorySlug}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-sm font-medium text-emerald-700 underline-offset-2 hover:underline"
+                    >
+                      {product.categoryName}
+                    </a>
+                  ) : (
+                    <span className="text-sm font-medium text-slate-900">{product.categoryName}</span>
+                  )
+                ) : (
+                  <span className="text-sm font-medium text-slate-900">-</span>
+                )}
               </div>
               {(product.tags ?? []).length > 0 && (
                 <div>

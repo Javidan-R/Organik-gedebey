@@ -4,7 +4,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { categories } from '@/lib/db/schema';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, ne } from 'drizzle-orm';
+import { visibleCategories } from '@/lib/db/product-visibility';
 import { logger } from '@/lib/logger';
 import { z } from 'zod';
 
@@ -31,7 +32,7 @@ export async function GET(
         },
         parent: true,
         children: {
-          where: and(eq(categories.isActive, true), eq(categories.archived, false)),
+          where: visibleCategories,
           columns: { id: true, name: true, slug: true },
         },
       },
@@ -106,7 +107,7 @@ export async function PUT(
     const slug = validated.slug;
     if (slug && slug !== existing.slug) {
       const duplicate = await db.query.categories.findFirst({
-        where: and(eq(categories.slug, slug), eq(categories.id, id)),
+        where: and(eq(categories.slug, slug), ne(categories.id, id)),
       });
       if (duplicate) {
         return NextResponse.json(

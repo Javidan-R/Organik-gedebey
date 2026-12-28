@@ -1660,11 +1660,17 @@ export default function UltimateBasketBuilderPage() {
         return;
       }
 
-      setBasketItems(previous => [...previous, ...additions
+      const accepted = additions.filter(item => !basketItems.some(current => current.productId === item.productId))
+        .slice(0, Math.max(0, maxProducts - basketItems.length));
+      if (!accepted.length) {
+        toast.error('Bu büdcəyə uyğun məhsul tapılmadı — filtrleri dəyişin', { icon: '🔍' });
+        return;
+      }
+      setBasketItems(previous => [...previous, ...accepted
         .filter(item => !previous.some(current => current.productId === item.productId))
         .slice(0, Math.max(0, maxProducts - previous.length))]);
       fireConfetti();
-      toast.success(`Avtomatik dolduruldu: ${additions.length} məhsul (~${spent.toFixed(2)}₼)`, {
+      toast.success(`Avtomatik dolduruldu: ${accepted.length} məhsul (~${spent.toFixed(2)}₼)`, {
         icon: '✨',
         duration: 2500,
       });

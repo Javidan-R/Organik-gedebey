@@ -16,6 +16,7 @@ export interface FetchPublicBasketsParams {
   source?: 'catalog' | 'custom' | 'all';
   limit?: number;
   offset?: number;
+  allPages?: boolean;
 }
 
 async function fetchPublicBaskets(params: FetchPublicBasketsParams | undefined, signal: AbortSignal): Promise<Basket[]> {
@@ -28,10 +29,18 @@ async function fetchPublicBaskets(params: FetchPublicBasketsParams | undefined, 
   const query = searchParams.toString();
   const url = `/api/baskets${query ? `?${query}` : ''}`;
 
-  const data = await requestJson<{ baskets: Basket[] } | Basket[]>(url, { cache: 'no-store', signal });
+  const data = await requestJson<{ baskets: Basket[]; pagination?: { total: number; limit: number; offset: number } } | Basket[]>(url, { cache: 'no-store', signal });
   const rows = Array.isArray(data) ? data : data?.baskets;
   if (!Array.isArray(rows)) throw new Error('Səbət kataloqunun cavabı düzgün deyil');
-  return rows;
+  if (!params?.allPages || Array.isArray(data) || !data.pagination) return rows;
+  const byId = new Map(rows.map(row => [row.id, row]));
+  const { limit, offset, total } = data.pagination;
+  for (let next = offset + limit; next < total && limit > 0; next += limit) {
+    const page = await fetchPublicBaskets({ ...params, allPages: false, limit, offset: next }, signal);
+    for (const row of page) byId.set(row.id, row);
+    if (page.length < limit) break;
+  }
+  return [...byId.values()];
 }
 
 export function useBaskets(params?: FetchPublicBasketsParams, initialData?: Basket[]) {
@@ -39,7 +48,9 @@ export function useBaskets(params?: FetchPublicBasketsParams, initialData?: Bask
     queryKey: [...BASKETS_QUERY_KEY, 'public', params],
     queryFn: ({ signal }) => fetchPublicBaskets(params, signal),
     initialData,
-    staleTime: 1000 * 60 * 3, // 3 dəqiqə
+    initialDataUpdatedAt: params?.allPages ? 0 : undefined,
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
     retry: retryPublicBasketRead,
   });
 }
@@ -55,7 +66,7 @@ export function useBasketBySlug(slug: string) {
       `/api/baskets/by-slug?slug=${encodeURIComponent(slug)}`, { cache: 'no-store', signal },
     ),
     enabled: Boolean(slug && slug !== 'build'),
-    staleTime: 1000 * 60 * 5,
+    staleTime: 30_000,
     retry: retryPublicBasketRead,
   });
 }
@@ -67,7 +78,7 @@ export function useBasketById(id: string) {
       `/api/baskets/${encodeURIComponent(id)}`, { cache: 'no-store', signal },
     ),
     enabled: Boolean(id),
-    staleTime: 1000 * 60 * 5,
+    staleTime: 30_000,
     retry: retryPublicBasketRead,
   });
 }
@@ -84,11 +95,18 @@ export interface AdminBasketFilters {
   status?: string;
 }
 
-async function fetchAdminBaskets(filters: AdminBasketFilters, signal?: AbortSignal): Promise<{ baskets: Basket[]; pagination: { page: number; limit: number; total: number; totalPages: number } }> {
+interface AdminBasketsPage {
+  baskets: Basket[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
+}
+
+async function fetchAdminBasketsPage(filters: AdminBasketFilters, page: number, signal?: AbortSignal): Promise<AdminBasketsPage> {
   const params = new URLSearchParams({
     search: filters.searchTerm,
     type: filters.type,
     showArchived: String(filters.showArchived),
+    limit: '100',
+    page: String(page),
   });
   if (filters.source) params.set('source', filters.source);
   if (filters.status) params.set('status', filters.status);
@@ -101,6 +119,19 @@ async function fetchAdminBaskets(filters: AdminBasketFilters, signal?: AbortSign
     throw new Error(err.error || 'Səbətlər yüklənərkən xəta baş verdi');
   }
   return res.json();
+}
+
+async function fetchAdminBaskets(filters: AdminBasketFilters, signal?: AbortSignal): Promise<AdminBasketsPage> {
+  const first = await fetchAdminBasketsPage(filters, 1, signal);
+  const { totalPages } = first.pagination;
+  if (totalPages <= 1) return first;
+  const rest = await Promise.all(
+    Array.from({ length: totalPages - 1 }, (_, index) => fetchAdminBasketsPage(filters, index + 2, signal)),
+  );
+  return {
+    baskets: [first, ...rest].flatMap(page => page.baskets),
+    pagination: { ...first.pagination, page: 1, totalPages: 1 },
+  };
 }
 
 export function useAdminBaskets(filters: AdminBasketFilters) {

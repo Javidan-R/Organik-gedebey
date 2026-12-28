@@ -44,6 +44,7 @@ export function useReducedMotion(): boolean {
 export function useInView<T extends Element = Element>(
   ref: React.RefObject<T | null>,
   options: ViewportOptions = {},
+  enabled = true,
 ): boolean {
   const { once = false, amount = 0, margin } = options;
   const [inView, setInView] = useState(false);
@@ -51,7 +52,7 @@ export function useInView<T extends Element = Element>(
 
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!enabled || !el) return;
     if (typeof IntersectionObserver === 'undefined') {
       const frame = requestAnimationFrame(() => setInView(true));
       return () => cancelAnimationFrame(frame);
@@ -66,7 +67,7 @@ export function useInView<T extends Element = Element>(
       entries => {
         const entry = entries[0];
         if (!entry) return;
-        const visible = entry.isIntersecting && entry.intersectionRatio >= (threshold || 0.01);
+        const visible = entry.isIntersecting && entry.intersectionRatio >= threshold;
         if (visible) {
           firedRef.current = true;
           setInView(true);
@@ -79,7 +80,7 @@ export function useInView<T extends Element = Element>(
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [ref, once, amount, margin]);
+  }, [ref, once, amount, margin, enabled]);
 
   return inView;
 }

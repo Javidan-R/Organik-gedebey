@@ -1,7 +1,8 @@
 import { PICKUP_ADDRESS_MARKERS } from '@/lib/commerce/order-view';
 import { pickupMatchesSchedule } from '@/lib/commerce/pickup-schedule';
 import { basketOffer } from '@/lib/commerce/basket-offer';
-import { orderDateBoundary } from '@/lib/commerce/admin-orders';
+import { orderAttentionConditions } from '@/lib/db/order-attention';
+import { orderDateBoundary, validOrderDateInterval } from '@/lib/commerce/admin-orders';
 import { customerOrder } from '@/lib/commerce/customer-order';
 import { matchesCheckoutIntent } from '@/lib/commerce/checkout-intent';
 import { calendarDay, isScheduledPickup, pickupDayRange, pickupTimeForSlot } from '@/lib/commerce/pickup';
@@ -12,6 +13,7 @@ import { db, type DB } from '@/lib/db';
 import {
   orders,
   orderItems,
+  notifications,
   users,
   pickupSlots,
   baskets,
@@ -21,16 +23,17 @@ import {
 } from '@/lib/db/schema';
 import { count, eq, and, desc, isNull, isNotNull, notLike, notInArray, gte, lt, lte, sql, like, inArray, or, ilike, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
-import { MAX_CART_LINES, configuredFreeDeliveryThreshold, configuredMinimumOrder, moneyCents, assertStock, lineTotal, CUSTOM_SIZES, customExtrasPrice, ORDER_TRANSITIONS } from '@/lib/commerce/rules';
+import { MAX_CART_LINES, MAX_LINE_QUANTITY, configuredFreeDeliveryThreshold, configuredMinimumOrder, moneyCents, assertStock, lineTotal, CUSTOM_SIZES, customExtrasPrice, ORDER_TRANSITIONS } from '@/lib/commerce/rules';
 import { checkoutPrice, checkoutPriceSchema, defaultDeliveryPolicy, defaultIntroOffer, deliveryAddressSchema, deliveryPolicySchema, formatDeliveryAddress, introductoryOffer, introOfferSchema, type CheckoutPrice, type DeliveryAddress } from '@/lib/commerce/delivery';
 import { groupBy } from '@/lib/utils/groupBy';
 import { loadVariantResolver } from '@/lib/utils/variant-utils';
 import { fromDisplayStatus } from '@/lib/utils/order-utils';
 
-import { NotificationEvents } from '@/lib/services/notificationEvents';
+import { sendRealtimeNotification } from '@/lib/pusher/server';
 import { AuthError, optionalAuth, requireCustomerAuth } from '@/lib/auth';
 import { logger } from '@/lib/logger';
 import { parsePaginationParams } from '@/lib/validation';
+import { visibleBaskets } from '@/lib/data/baskets';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // 🔧 YARDIMÇI FUNKSİYALAR
@@ -101,9 +104,8 @@ export async function GET(request: NextRequest) {
     if (dbStatus && !Object.hasOwn(ORDER_TRANSITIONS, dbStatus)) {
       return NextResponse.json({ error: 'Status düzgün deyil' }, { status: 400 });
     }
-    for (const value of [dateFrom, dateTo, pickupDateFrom, pickupDateTo]) {
-      try { if (value) orderDateBoundary(value); }
-      catch { return NextResponse.json({ error: 'Tarix düzgün deyil' }, { status: 400 }); }
+    if (!validOrderDateInterval(dateFrom, dateTo) || !validOrderDateInterval(pickupDateFrom, pickupDateTo)) {
+      return NextResponse.json({ error: 'Tarix aralığı düzgün deyil' }, { status: 400 });
     }
     const customerId = searchParams.get('userId');
     if (customerId && auth.user?.role && ['ADMIN', 'SUPERADMIN', 'MANAGER'].includes(auth.user.role)) {
@@ -129,7 +131,13 @@ export async function GET(request: NextRequest) {
       conditions.push(eq(orders.paymentStatus, payment as typeof orders.$inferSelect.paymentStatus));
     }
 
-    if (dbStatus) conditions.push(eq(orders.status, dbStatus));
+    const attention = searchParams.get('attention');
+    if (attention && attention !== 'all') {
+      if (!isAdmin || !['stale', 'unassigned', 'unpaid'].includes(attention)) {
+        return NextResponse.json({ error: 'İş növbəsi filtri düzgün deyil' }, { status: 400 });
+      }
+      conditions.push(orderAttentionConditions()[attention as 'stale' | 'unassigned' | 'unpaid']);
+    }
 
     if (dateFrom) conditions.push(gte(orders.createdAt, orderDateBoundary(dateFrom)));
     if (dateTo) conditions.push(lt(orders.createdAt, orderDateBoundary(dateTo, true)));
@@ -144,13 +152,15 @@ export async function GET(request: NextRequest) {
 
     if (!isAdmin) conditions.push(isCourier ? eq(orders.courierId, userId) : eq(orders.userId, userId));
 
-    const whereClause = and(...conditions);
+    const stageScope = and(...conditions);
+    const whereClause = and(stageScope, dbStatus ? eq(orders.status, dbStatus) : undefined);
     const offset = searchParams.has('offset') ? requestedOffset : (page - 1) * limit;
 
+    const compact = isAdmin && summaryOnly;
     const [ordersData, countResult, grouped] = await Promise.all([
       db.query.orders.findMany({
         where: whereClause,
-        with: {
+        with: compact ? undefined : {
           user: { columns: { id: true, firstName: true, lastName: true, email: true } },
           items: summaryOnly ? { columns: { id: true } } : { with: { product: true, variant: true } },
           pickupSlot: true,
@@ -162,15 +172,16 @@ export async function GET(request: NextRequest) {
       isAdmin ? [] : db.select({ count: sql<number>`count(*)` }).from(orders).where(whereClause),
       isAdmin ? db.select({ status: orders.status, count: sql<number>`count(*)`,
         revenue: sql<string>`coalesce(sum(case when ${orders.paymentStatus} = 'PAID' then ${orders.total}::numeric else 0 end), 0)` })
-        .from(orders).where(whereClause).groupBy(orders.status) : [],
+        .from(orders).where(stageScope).groupBy(orders.status) : [],
     ]);
-    const count = isAdmin ? grouped.reduce((total, row) => total + Number(row.count), 0)
+    const selectedGroups = grouped.filter(row => !dbStatus || row.status === dbStatus);
+    const count = isAdmin ? selectedGroups.reduce((total, row) => total + Number(row.count), 0)
       : Number(countResult[0]?.count ?? 0);
-    const statistics: Record<string, number | string> = { total: count, pending: 0, confirmed: 0, processing: 0, shipped: 0, delivered: 0, cancelled: 0, totalRevenue: '0.00' };
+    const statistics: Record<string, number | string> = { total: count, pending: 0, confirmed: 0, processing: 0, ready: 0, shipped: 0, delivered: 0, cancelled: 0, refunded: 0, totalRevenue: '0.00' };
     if (isAdmin) {
       let revenue = 0;
-      const keys: Record<string, string> = { PENDING: 'pending', CONFIRMED: 'confirmed', PREPARING: 'processing', READY_FOR_DELIVERY: 'processing', OUT_FOR_DELIVERY: 'shipped', DELIVERED: 'delivered', CANCELLED: 'cancelled' };
-      for (const row of grouped) {
+      const keys: Record<string, string> = { PENDING: 'pending', CONFIRMED: 'confirmed', PREPARING: 'processing', READY_FOR_DELIVERY: 'ready', OUT_FOR_DELIVERY: 'shipped', DELIVERED: 'delivered', CANCELLED: 'cancelled', REFUNDED: 'refunded' };
+      for (const row of selectedGroups) {
         const key = keys[row.status];
         if (key) statistics[key] = Number(statistics[key]) + Number(row.count);
         revenue += Number(row.revenue);
@@ -178,9 +189,12 @@ export async function GET(request: NextRequest) {
       statistics.totalRevenue = revenue.toFixed(2);
     }
 
+    const summaryCounts = compact && ordersData.length ? await db.select({ id: orderItems.orderId, total: sql<number>`count(*)` }).from(orderItems)
+      .where(inArray(orderItems.orderId, ordersData.map(order => order.id))).groupBy(orderItems.orderId) : [];
+    const itemCounts = new Map(summaryCounts.map(row => [row.id, Number(row.total)]));
     return NextResponse.json({
-      orders: isAdmin ? ordersData : ordersData.map(customerOrder),
-      ...(isAdmin ? { statistics } : {}),
+      orders: isAdmin ? compact ? ordersData.map(order => ({ ...order, _count: { items: itemCounts.get(order.id) ?? 0 } })) : ordersData : ordersData.map(customerOrder),
+      ...(isAdmin ? { statistics, stageCounts: grouped.map(row => ({ status: row.status, count: Number(row.count) })) } : {}),
       pagination: {
         page,
         limit,
@@ -557,7 +571,7 @@ async function resolveCheckoutItems(items: z.infer<typeof checkoutItems>, databa
   const [resolveVariant, basketRows, variants, templates] = await Promise.all([
     loadVariantResolver(productIds, database),
     basketIds.length ? database.query.baskets.findMany({
-      where: and(inArray(baskets.id, basketIds), eq(baskets.archived, false), eq(baskets.isActive, true)),
+      where: and(inArray(baskets.id, basketIds), visibleBaskets),
     }) : [],
     basketIds.length ? database.query.basketVariants.findMany({
       where: inArray(basketVariants.basketId, basketIds),
@@ -596,6 +610,7 @@ async function resolveCheckoutItems(items: z.infer<typeof checkoutItems>, databa
       const extrasPrice = isTable ? 0 : customExtrasPrice(config.basketSize, config.gifts, config.deliverySpeed);
       for (const selected of config.products) {
         const qty = selected.quantity * item.qty;
+        if (qty > MAX_LINE_QUANTITY) throw new RangeError('Fərdi səbətdə məhsulun ümumi miqdarı 100 ədədi keçə bilməz');
         lineTotal(0, qty);
         resolvedItems.push(resolveProductItem({ type: 'product', productId: selected.productId,
           variantId: selected.variantId, productName: '', qty }, resolveVariant));
@@ -704,7 +719,7 @@ export async function POST(request: NextRequest) {
     const address = deliveryAddress ? deliveryAddressText : 'Özü götürmə';
 
     // A valid retry must succeed even after its stock is sold, promotion expires or slot fills.
-    if (!quoteOnly && validatedData.id) {
+    if (validatedData.id) {
       const existing = await db.query.orders.findFirst({ where: eq(orders.id, validatedData.id), with: { items: true } });
       if (existing) {
         if (!matchesCheckoutIntent(existing, validatedData, authenticatedUserId, deliveryAddressText)) {
@@ -749,7 +764,7 @@ export async function POST(request: NextRequest) {
     // ═══════════════════════════════════════════════════════════════════
     // TRANSACTION
     // ═══════════════════════════════════════════════════════════════════
-    let reused = false;
+    let newNotices: (typeof notifications.$inferSelect)[] = [];
     let checkoutItemsSnapshot: ResolvedOrderItem[] = [];
     let updatedPrice: CheckoutPrice | undefined;
     const result = await db.transaction(async (tx) => {
@@ -760,7 +775,6 @@ export async function POST(request: NextRequest) {
           if (!matchesCheckoutIntent(existing, validatedData, authenticatedUserId, deliveryAddressText)) {
             throw new Error('Sifariş sorğusu artıq dəyişdirilib');
           }
-          reused = true;
           return existing;
         }
       }
@@ -899,7 +913,7 @@ export async function POST(request: NextRequest) {
             priceAtOrder: item.price.toFixed(2),
             costAtOrder:
               (item.costPrice != null ? item.costPrice.toFixed(2) : null),
-            subtotal: (item.price * item.qty).toFixed(2),
+            subtotal: (lineTotal(item.price, item.qty) / 100).toFixed(2),
             createdAt: new Date(),
           };
         } else {
@@ -917,7 +931,7 @@ export async function POST(request: NextRequest) {
             unit: item.unit,
             priceAtOrder: item.price.toFixed(2),
             costAtOrder: null,
-            subtotal: (item.price * item.qty).toFixed(2),
+            subtotal: (lineTotal(item.price, item.qty) / 100).toFixed(2),
             createdAt: new Date(),
           };
         }
@@ -926,6 +940,25 @@ export async function POST(request: NextRequest) {
       if (itemsToInsert.length > 0) {
         await tx.insert(orderItems).values(itemsToInsert);
       }
+
+      const adminUsers = await tx.select({ id: users.id }).from(users)
+        .where(inArray(users.role, ['ADMIN', 'SUPERADMIN', 'MANAGER']));
+      newNotices = await tx.insert(notifications).values([
+        {
+          userId: authenticatedUserId,
+          type: 'ORDER_CREATED',
+          title: `Sifariş #${newOrder.orderNumber} qəbul edildi`,
+          message: `Sifariş məbləği: ${newOrder.total} AZN. Mağazanın təsdiqi gözlənilir.`,
+          refType: 'ORDER', refId: newOrder.id, channel: 'APP',
+        },
+        ...adminUsers.map(admin => ({
+          userId: admin.id,
+          type: 'ORDER_CREATED' as const,
+          title: `Yeni sifariş #${newOrder.orderNumber}`,
+          message: `${newOrder.total} AZN · ${resolvedItems.length} məhsul sətri · Təsdiq gözlənilir`,
+          refType: 'ORDER', refId: newOrder.id, channel: 'APP' as const,
+        })),
+      ]).returning();
 
       return newOrder;
     });
@@ -937,21 +970,10 @@ export async function POST(request: NextRequest) {
     // ═══════════════════════════════════════════════════════════════════
     // NOTIFICATIONS
     // ═══════════════════════════════════════════════════════════════════
-    try {
-      const adminUsers = await db
-        .select({ id: users.id })
-        .from(users)
-        .where(inArray(users.role, ['ADMIN', 'SUPERADMIN', 'MANAGER']));
-
-      if (!reused && adminUsers.length > 0) {
-        await NotificationEvents.orderCreatedBatch(
-          adminUsers.map((a) => a.id),
-          result.id
-        );
-      }
-    } catch (notifyError) {
-      logger.warn('[order] Notification failed:', { error: notifyError });
-    }
+    await Promise.allSettled(newNotices.map(notice => sendRealtimeNotification(notice.userId, {
+      type: notice.type, title: notice.title, message: notice.message,
+      refId: notice.refId ?? undefined, refType: notice.refType ?? undefined,
+    })));
 
     // ─── Complete order (with relations) ─────────────────────────────
     const completeOrder = await db.query.orders.findFirst({

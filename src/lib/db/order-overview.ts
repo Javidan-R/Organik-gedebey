@@ -5,6 +5,7 @@ export const orderOverviewColumns = {
   orderNumber: orders.orderNumber,
   status: orders.status,
   paymentStatus: orders.paymentStatus,
+  paymentMethod: orders.paymentMethod,
   createdAt: orders.createdAt,
   confirmedAt: orders.confirmedAt,
   preparingAt: orders.preparingAt,

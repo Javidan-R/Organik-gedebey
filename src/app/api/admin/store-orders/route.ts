@@ -15,6 +15,7 @@ import {
   productVariants,
   storeOrderPlans,
 } from '@/lib/db/schema';
+import { visibleCategories, visibleProducts } from '@/lib/db/product-visibility';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
@@ -93,7 +94,7 @@ export async function GET(request: NextRequest) {
     // ── Kataloq görünüşü: plan compositoru üçün məhsullar ──
     if (params.get('view') === 'catalog') {
       const rows = await db.query.products.findMany({
-        where: eq(products.archived, false),
+        where: visibleProducts,
         columns: {
           id: true,
           name: true,
@@ -148,7 +149,7 @@ export async function GET(request: NextRequest) {
       const rows = await db
         .select({ id: categories.id, name: categories.name })
         .from(categories)
-        .where(and(eq(categories.archived, false), eq(categories.isActive, true)))
+        .where(visibleCategories)
         .orderBy(asc(categories.name));
       return NextResponse.json(rows, { headers: privateHeaders });
     }

@@ -50,7 +50,7 @@ export function basketComposition(
       unit: offer?.variant?.unit || comp.unit || product?.unit || undefined,
       variantName: offer?.variant?.name,
       unitPrice,
-      lineTotal: unitPrice === null ? null : unitPrice * qty,
+      lineTotal: unitPrice === null ? null : Math.round(unitPrice * 100) * qty / 100,
       image: resolveImageUrl(
         typeof rawImage === 'string' ? rawImage : (rawImage as { url?: string } | undefined)?.url,
         '',

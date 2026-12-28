@@ -5,6 +5,7 @@ import { productDisplayPrice, avgRating, isDiscountActive, productTotalStock, mi
 
 export interface FilterState {
   searchTerm: string;
+  tag?: string;
   categoryId: string | '';
   showArchived: boolean;
   stockFilter: 'all' | 'in_stock' | 'low_stock' | 'out_of_stock';

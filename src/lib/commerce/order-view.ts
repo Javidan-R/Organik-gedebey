@@ -32,6 +32,7 @@ export type OrderOverview = OrderMoney & OrderFulfillment & OrderStageDates & {
   orderNumber: string;
   status: string;
   paymentStatus: string;
+  paymentMethod?: string;
 };
 
 const pickupLabels: Record<string, string> = {
@@ -41,6 +42,12 @@ const pickupLabels: Record<string, string> = {
   COLLECTED: 'Mağazadan götürülüb',
   CANCELLED: 'Ləğv edildi',
   EXPIRED: 'Təhvil müddəti bitib',
+};
+
+export const paymentMethodLabels: Record<string, string> = {
+  CASH_ON_DELIVERY: 'Nağd ödəniş',
+  CARD: 'Kartla ödəniş',
+  BANK_TRANSFER: 'Bank köçürməsi',
 };
 
 export const paymentLabels: Record<string, string> = {
@@ -117,4 +124,10 @@ export function pickupWindowEnded(order: { pickupDate?: string | Date | null; pi
   const end = order.pickupTimeSlot?.match(/^\d{2}:\d{2}-(\d{2}:\d{2})$/)?.[1];
   if (!end || !Number.isFinite(date.getTime())) return false;
   return new Date(`${calendarDay(date)}T${end}:00+04:00`).getTime() <= now.getTime();
+}
+
+/** Actions available to an operator given the order's current fulfillment and payment. */
+export function availableOrderActions(order: OrderOverview) {
+  return allowedOrderTransitions(order.status, isPickupOrder(order))
+    .filter(status => status !== 'REFUNDED' || orderHasPayment(order));
 }

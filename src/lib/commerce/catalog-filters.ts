@@ -1,7 +1,8 @@
+import { matchesTableOccasion } from './table-occasions';
 import { productOffer, type OfferProduct } from './product-offer';
 import type { FilterState } from '@/utils/useProductFilter';
 
-type CatalogProduct = OfferProduct & { id: string; name: string; categoryId?: string | null; tags?: string[];
+type CatalogProduct = OfferProduct & { id: string; name: string; categoryId?: string | null; tags?: string[]; statusTags?: string[]; isFeatured?: boolean;
   minStock?: number; createdAt: string; soldCount?: number; reviews?: Array<{ rating: number; approved?: boolean }> };
 
 export function catalogCategoryHref(categoryId: string) {
@@ -11,7 +12,7 @@ export function catalogCategoryHref(categoryId: string) {
 export function catalogFiltersFromUrl(params: Pick<URLSearchParams, 'get'>): FilterState {
   const stock = params.get('stock');
   const sort = params.get('sort');
-  return { searchTerm: params.get('q') ?? '', categoryId: params.get('cat') ?? '', showArchived: false,
+  return { searchTerm: params.get('q') ?? '', ...(params.get('tag') && { tag: params.get('tag')! }), categoryId: params.get('cat') ?? '', showArchived: false,
     stockFilter: stock === 'in_stock' || stock === 'low_stock' || stock === 'out_of_stock' ? stock : 'all',
     discountOnly: params.get('sale') === '1', minPrice: params.get('min') ?? '', maxPrice: params.get('max') ?? '',
     minRating: params.get('rating') ?? '', sortKey: sort === 'price_asc' || sort === 'price_desc' || sort === 'rating' || sort === 'popular' ? sort : 'newest' };
@@ -19,6 +20,7 @@ export function catalogFiltersFromUrl(params: Pick<URLSearchParams, 'get'>): Fil
 export function applyCatalogFilters(params: URLSearchParams, filters: FilterState) {
   const values = {
     q: filters.searchTerm,
+    tag: filters.tag ?? '',
     cat: filters.categoryId,
     stock: filters.stockFilter === 'all' ? '' : filters.stockFilter,
     sale: filters.discountOnly ? '1' : '',
@@ -40,12 +42,18 @@ export function approvedRating(product: Pick<CatalogProduct, 'reviews'>): number
 }
 export function filterCatalog<T extends CatalogProduct>(products: T[], filters: FilterState, at = new Date()): T[] {
   const search = filters.searchTerm.trim().toLocaleLowerCase('az');
+  const tag = filters.tag?.toLocaleLowerCase('az');
   const minimum = filters.minPrice.trim() === '' ? undefined : Number(filters.minPrice);
   const maximum = filters.maxPrice.trim() === '' ? undefined : Number(filters.maxPrice);
   const rating = Number(filters.minRating) || 0;
 
   const matching = products.flatMap(product => {
     if (product.archived || (filters.categoryId && product.categoryId !== filters.categoryId)) return [];
+    if (tag) {
+      const tagged = [...(product.tags ?? []), ...(product.statusTags ?? [])].some(value => value.toLocaleLowerCase('az') === tag);
+      const breakfast = tag === 'səhər yeməyi' && (matchesTableOccasion(product.name, 'breakfast') || (product.tags ?? []).some(value => ['breakfast', 'çay süfrəsi'].includes(value.toLocaleLowerCase('az'))));
+      if (!tagged && !breakfast && !(tag === 'musttry' && product.isFeatured)) return [];
+    }
     if (search && ![product.name, ...(product.tags ?? [])].some(value => value.toLocaleLowerCase('az').includes(search))) return [];
     const offer = productOffer(product, undefined, at);
     if (minimum !== undefined && Number.isFinite(minimum) && offer.price < minimum) return [];

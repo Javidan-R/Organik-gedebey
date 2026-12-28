@@ -1,0 +1,356 @@
+/* ═══ Səbətə əlavə toast-u — premium kart dizaynı ═══ */
+
+.sf-cart-toast {
+  --ct-ease: cubic-bezier(.2,.75,.25,1);
+  --ct-spring: cubic-bezier(.32,1.18,.56,1);
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  width: min(24rem, calc(100vw - 1.5rem));
+  padding: .8rem .95rem .95rem;
+  border: 1px solid rgba(231, 217, 164, .35);
+  border-radius: 1.1rem;
+  background: linear-gradient(135deg, rgba(20, 44, 34, .96), rgba(13, 39, 25, .97));
+  color: #f6ecd2;
+  box-shadow:
+    0 20px 50px rgba(10, 26, 18, .45),
+    0 4px 14px rgba(10, 26, 18, .3),
+    inset 0 1px 0 rgba(255, 255, 255, .12);
+  -webkit-backdrop-filter: blur(18px) saturate(1.3);
+  backdrop-filter: blur(18px) saturate(1.3);
+  overflow: hidden;
+  animation: ct-card-in .5s var(--ct-spring) both;
+}
+
+.sf-cart-toast::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 8%;
+  right: 8%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(231, 217, 164, .7), transparent);
+  pointer-events: none;
+}
+
+/* Badge — səbət ikonu + yaşıl check */
+.sf-cart-toast-badge {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  color: #f3e7c8;
+  background: linear-gradient(140deg, #2c5a3f, #173e2a);
+  border: 1px solid rgba(231, 217, 164, .4);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .15), 0 4px 10px rgba(0, 0, 0, .25);
+  animation: ct-badge-pop .55s var(--ct-spring) .08s both;
+}
+
+.sf-cart-toast-badge-check {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  color: #14301f;
+  background: #7dffb0;
+  border: 2px solid #142c22;
+  animation: ct-check-pop .45s var(--ct-spring) .3s both;
+}
+
+.sf-cart-toast-badge--error {
+  background: linear-gradient(140deg, #7a2f3a, #4d1f28);
+  border-color: rgba(255, 200, 160, .4);
+  color: #ffd9c4;
+}
+
+.sf-cart-toast-badge--error .sf-cart-toast-badge-check { display: none; }
+
+/* Mətn bloku */
+.sf-cart-toast-body {
+  display: grid;
+  gap: .1rem;
+  min-width: 0;
+  flex: 1 1 auto;
+  animation: ct-text-in .5s var(--ct-ease) .12s both;
+}
+
+.sf-cart-toast-body strong {
+  font-size: .88rem;
+  font-weight: 800;
+  letter-spacing: -.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-cart-toast-body small {
+  font-size: .74rem;
+  font-weight: 600;
+  color: #d8c9a3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* CTA — "Səbət" düyməsi */
+.sf-cart-toast-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  flex: none;
+  min-height: 38px;
+  padding: .45rem .85rem;
+  border-radius: 999px;
+  background: linear-gradient(120deg, #e7d9a4, #d9c48c);
+  color: #22392a;
+  font-size: .76rem;
+  font-weight: 800;
+  text-decoration: none;
+  box-shadow: 0 4px 12px rgba(231, 217, 164, .25);
+  transition: transform .22s var(--ct-spring), box-shadow .25s ease, background .2s ease;
+  animation: ct-cta-in .5s var(--ct-spring) .18s both;
+}
+
+.sf-cart-toast-cta svg {
+  transition: transform .25s var(--ct-ease);
+}
+
+.sf-cart-toast-cta:hover {
+  transform: translateY(-2px);
+  background: linear-gradient(120deg, #f0e2b8, #e2cf9e);
+  box-shadow: 0 8px 18px rgba(231, 217, 164, .35);
+}
+
+.sf-cart-toast-cta:hover svg {
+  transform: translateX(3px);
+}
+
+.sf-cart-toast-cta:active {
+  transform: translateY(0) scale(.94);
+}
+
+/* Avto-bağlanma progress xətti */
+.sf-cart-toast-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #7dffb0, #e7d9a4);
+  transform-origin: left;
+  animation: ct-progress 3.4s linear forwards;
+}
+
+.sf-cart-toast--error .sf-cart-toast-progress {
+  background: linear-gradient(90deg, #ff9d7a, #e7a06a);
+  animation-duration: 3.2s;
+}
+
+/* Error kart — sağ borderline */
+.sf-cart-toast--error {
+  border-color: rgba(255, 180, 140, .35);
+}
+
+.sf-cart-toast--error.is-leaving {
+  animation: ct-error-out .4s var(--ct-ease) both;
+}
+
+/* react-hot-toast exit — kart tam çıxır */
+.sf-cart-toast {
+  transition: transform .35s var(--ct-ease), opacity .3s ease;
+}
+
+/* ═══ Keyframes ═══ */
+
+@keyframes ct-card-in {
+  0% { transform: translateY(-26px) scale(.9); opacity: 0; }
+  60% { transform: translateY(5px) scale(1.015); opacity: 1; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+@keyframes ct-badge-pop {
+  0% { transform: scale(.4) rotate(-14deg); opacity: 0; }
+  70% { transform: scale(1.12) rotate(4deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0); opacity: 1; }
+}
+
+@keyframes ct-check-pop {
+  0% { transform: scale(0); }
+  70% { transform: scale(1.3); }
+  100% { transform: scale(1); }
+}
+
+@keyframes ct-text-in {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes ct-cta-in {
+  from { opacity: 0; transform: translateY(8px) scale(.9); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes ct-progress {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+@keyframes ct-error-out {
+  to { transform: translateY(-14px) scale(.94); opacity: 0; }
+}
+
+/* CTA parıltı sweep — açılışdan sonra envə canlılıq */
+@media (prefers-reduced-motion: no-preference) {
+  .sf-cart-toast-cta::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(105deg, transparent 36%, rgba(255, 255, 255, .4) 50%, transparent 64%);
+    transform: translateX(-130%);
+    transition: transform .7s var(--ct-ease);
+    pointer-events: none;
+  }
+
+  .sf-cart-toast-cta:hover::after {
+    transform: translateX(130%);
+  }
+
+  .sf-cart-toast-cta { position: relative; overflow: hidden; }
+}
+
+/* Mobil — tam genişlik kart */
+@media (max-width: 480px) {
+  .sf-cart-toast {
+    width: calc(100vw - 1rem);
+    padding: .75rem .85rem .9rem;
+    border-radius: 1rem;
+  }
+
+  .sf-cart-toast-body strong {
+    font-size: .82rem;
+  }
+
+  .sf-cart-toast-cta {
+    min-height: 36px;
+    padding: .4rem .7rem;
+    font-size: .72rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sf-cart-toast,
+  .sf-cart-toast * {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .sf-cart-toast-progress {
+    animation: none;
+    transform: scaleX(0);
+    opacity: .35;
+  }
+}
+
+/* ═══ Əlavə dərinlik — partial stok, sheen, hover detalları ═══ */
+
+.sf-cart-toast--partial {
+  border-color: rgba(255, 205, 140, .4);
+}
+
+.sf-cart-toast--partial .sf-cart-toast-progress {
+  background: linear-gradient(90deg, #ffd28a, #e7d9a4);
+}
+
+.sf-cart-toast--partial .sf-cart-toast-badge {
+  background: linear-gradient(140deg, #6b5a2e, #3d3319);
+  border-color: rgba(255, 220, 160, .45);
+}
+
+.sf-cart-toast--partial .sf-cart-toast-badge-check {
+  background: #ffd28a;
+  color: #3d3319;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Kartın üzərindən vaxtaşırı parıltı */
+  .sf-cart-toast::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(105deg, transparent 42%, rgba(255, 244, 214, .07) 50%, transparent 58%);
+    transform: translateX(-120%);
+    animation: ct-card-sheen 6s ease-in-out 1.2s infinite;
+    pointer-events: none;
+  }
+
+  /* Badge — yaşıl halqa pulse */
+  .sf-cart-toast-badge::before {
+    content: "";
+    position: absolute;
+    inset: -4px;
+    border-radius: 16px;
+    border: 1.5px solid rgba(125, 255, 176, .5);
+    animation: ct-badge-ring 2.8s ease-out infinite;
+    pointer-events: none;
+  }
+
+  .sf-cart-toast--partial .sf-cart-toast-badge::before {
+    border-color: rgba(255, 210, 138, .5);
+  }
+
+  .sf-cart-toast-badge-check {
+    box-shadow: 0 0 0 0 rgba(125, 255, 176, .5);
+    animation: ct-check-pop .45s var(--ct-spring) .3s both, ct-check-glow 2.4s ease-out .8s infinite;
+  }
+
+  /* Hover — bütöv kart lift */
+  .sf-cart-toast:hover {
+    transform: translateY(-2px);
+    box-shadow:
+      0 26px 60px rgba(10, 26, 18, .55),
+      0 6px 18px rgba(10, 26, 18, .35),
+      inset 0 1px 0 rgba(255, 255, 255, .14);
+    transition: transform .3s var(--ct-ease), box-shadow .3s ease;
+  }
+}
+
+@keyframes ct-card-sheen {
+  0%, 55% { transform: translateX(-120%); }
+  85%, 100% { transform: translateX(120%); }
+}
+
+@keyframes ct-badge-ring {
+  0% { transform: scale(.9); opacity: .9; }
+  70% { transform: scale(1.3); opacity: 0; }
+  100% { transform: scale(1.3); opacity: 0; }
+}
+
+@keyframes ct-check-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(125, 255, 176, .45); }
+  50% { box-shadow: 0 0 0 5px rgba(125, 255, 176, 0); }
+}
+
+/* Desktop-də bir az daha geniş kart */
+@media (min-width: 640px) {
+  .sf-cart-toast {
+    border-radius: 1.2rem;
+    padding: 1rem 1.1rem 1.1rem;
+  }
+
+  .sf-cart-toast-body strong {
+    font-size: .95rem;
+  }
+
+  .sf-cart-toast-body small {
+    font-size: .78rem;
+  }
+}
