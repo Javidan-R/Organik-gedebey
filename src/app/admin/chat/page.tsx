@@ -12,12 +12,11 @@ import {
   Mail,
   Check,
   CheckCheck,
-  MoreVertical,
   Archive,
+  Sparkles,
   Users,
   Search,
-  Filter,
-  Sparkles,
+  RotateCcw,
   ChevronLeft,
 } from 'lucide-react'
 
@@ -50,6 +49,8 @@ export default function AdminChatPage() {
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState<'active' | 'closed' | 'all'>('active')
+  const [toggling, setToggling] = useState(false)
   const selectedId = useRef<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
@@ -60,7 +61,7 @@ export default function AdminChatPage() {
       if (selectedId.current) void fetchMessages(selectedId.current);
     }, 12_000);
     return () => clearInterval(timer);
-  }, []);
+  }, [statusFilter]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -68,7 +69,7 @@ export default function AdminChatPage() {
 
   async function fetchSessions() {
     try {
-      const data = await adminFetch<{ sessions: ChatSession[] }>('/api/admin/chat?status=active&limit=50');
+      const data = await adminFetch<{ sessions: ChatSession[] }>(`/api/admin/chat?status=${statusFilter}&limit=100`);
       setSessions(data.sessions);
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Söhbətlər yüklənmədi');
@@ -114,6 +115,22 @@ export default function AdminChatPage() {
     }
   }
 
+  async function handleToggleStatus() {
+    if (!selectedSession || toggling) return;
+    const next = selectedSession.status === 'closed' ? 'active' : 'closed';
+    setToggling(true);
+    setError('');
+    try {
+      await adminFetch(`/api/admin/chat/${selectedSession.sessionId}`, { method: 'PATCH', body: { status: next } });
+      setSelectedSession(current => current ? { ...current, status: next } : current);
+      void fetchSessions();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Söhbət statusu dəyişmədi');
+    } finally {
+      setToggling(false);
+    }
+  }
+
   const formatTime = (dateString: string) => {
     const date = new Date(dateString)
     const now = new Date()
@@ -153,7 +170,7 @@ export default function AdminChatPage() {
                 <p className="text-slate-500">Müştəri mesajlarını idarə edin</p>
               </div>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
@@ -161,13 +178,9 @@ export default function AdminChatPage() {
                   placeholder="Axtar..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-10 pr-4 py-2 border border-ui-line rounded-xl text-sm focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/10 w-full sm:w-64"
+                  className="pl-10 pr-4 py-2 border border-ui-line rounded-xl text-sm focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/10 w-full sm:w-56"
                 />
               </div>
-              <button className="flex items-center gap-2 bg-ui-surface border border-ui-line px-4 py-2 rounded-ui-sm text-sm text-ui-muted hover:bg-slate-50 transition-colors">
-                <Filter className="w-4 h-4" />
-                Filtrlə
-              </button>
             </div>
           </div>
         </motion.div>
@@ -181,14 +194,20 @@ export default function AdminChatPage() {
             className="chat-session-pane bg-ui-surface rounded-ui-lg shadow-xl border border-ui-line overflow-hidden"
           >
             <div className="p-4 border-b border-slate-100 bg-gradient-to-r from-slate-50 to-white">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <h2 className="font-semibold text-slate-800 flex items-center gap-2">
                   <Users className="w-4 h-4 text-emerald-600" />
                   Sessiyalar
                 </h2>
-                <span className="text-xs bg-emerald-100 text-emerald-700 px-2 py-1 rounded-full font-medium">
-                  {filteredSessions.length} aktiv
-                </span>
+                <div className="flex rounded-xl bg-slate-100 p-1 text-xs font-semibold" role="tablist" aria-label="Söhbət statusu">
+                  {([['active', 'Aktiv'], ['closed', 'Bağlı'], ['all', 'Hamısı']] as const).map(([value, label]) => (
+                    <button key={value} type="button" role="tab" aria-selected={statusFilter === value}
+                      onClick={() => setStatusFilter(value)}
+                      className={`rounded-lg px-2.5 py-1 transition-colors ${statusFilter === value ? 'bg-ui-surface text-emerald-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -201,7 +220,9 @@ export default function AdminChatPage() {
               ) : filteredSessions.length === 0 ? (
                 <div className="p-8 text-center text-slate-400">
                   <MessageSquare className="w-12 h-12 mx-auto mb-3 opacity-50" />
-                  <p className="text-sm">Aktiv sessiya yoxdur</p>
+                  <p className="text-sm">
+                  {statusFilter === 'closed' ? 'Bağlı sessiya yoxdur' : 'Bu statusda sessiya yoxdur'}
+                </p>
                 </div>
               ) : (
                 filteredSessions.map((session) => (
@@ -305,11 +326,18 @@ export default function AdminChatPage() {
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
-                      <button className="p-2 hover:bg-slate-100 rounded-lg transition-colors">
-                        <Archive className="w-4 h-4 text-slate-500" />
-                      </button>
-                      <button className="p-2 hover:bg-slate-100 rounded-lg transition-colors">
-                        <MoreVertical className="w-4 h-4 text-slate-500" />
+                      {selectedSession.customerPhone && (
+                        <a href={`tel:${selectedSession.customerPhone}`} aria-label="Müştəriyə zəng et"
+                          className="p-2 hover:bg-slate-100 rounded-lg transition-colors text-slate-500 hover:text-emerald-600">
+                          <Phone className="w-4 h-4" />
+                        </a>
+                      )}
+                      <button type="button" disabled={toggling}
+                        onClick={handleToggleStatus}
+                        title={selectedSession.status === 'closed' ? 'Söhbəti yenidən aç' : 'Söhbəti bağla'}
+                        aria-label={selectedSession.status === 'closed' ? 'Söhbəti yenidən aç' : 'Söhbəti bağla'}
+                        className="p-2 hover:bg-slate-100 rounded-lg transition-colors text-slate-500 hover:text-emerald-600 disabled:opacity-50">
+                        {selectedSession.status === 'closed' ? <RotateCcw className="w-4 h-4" /> : <Archive className="w-4 h-4" />}
                       </button>
                     </div>
                   </div>

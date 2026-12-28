@@ -5,6 +5,7 @@ import { db } from '@/lib/db';
 import { aboutUsSections, aboutUsRegions, aboutUsStats } from '@/lib/db/schema';
 import { eq, asc } from 'drizzle-orm';
 import { cache } from 'react';
+import { unstable_cache } from 'next/cache';
 import { AboutUsClient } from './AboutUsClient';
 
 export interface Section {
@@ -133,26 +134,33 @@ const FALLBACK_REGIONS: Region[] = [
   },
 ];
 
+// Admin About Us mutasiyaları 'about-us' tag-ını invalidate edir —
+// storefront sorğuları 5 dəq ərzində DB-yə getmir.
+const fetchAboutUsRows = unstable_cache(async () => {
+  const [rawSections, rawRegions, rawStats] = await Promise.all([
+    db
+      .select()
+      .from(aboutUsSections)
+      .where(eq(aboutUsSections.isActive, true))
+      .orderBy(asc(aboutUsSections.displayOrder)),
+    db
+      .select()
+      .from(aboutUsRegions)
+      .where(eq(aboutUsRegions.isActive, true))
+      .orderBy(asc(aboutUsRegions.displayOrder)),
+    db
+      .select()
+      .from(aboutUsStats)
+      .where(eq(aboutUsStats.isActive, true))
+      .orderBy(asc(aboutUsStats.displayOrder)),
+  ]);
+  return { rawSections, rawRegions, rawStats };
+}, ['about-us-content-v1'], { revalidate: 300, tags: ['about-us'] });
+
 const getAboutUsData = cache(async () => {
   await connection();
   try {
-    const [rawSections, rawRegions, rawStats] = await Promise.all([
-      db
-        .select()
-        .from(aboutUsSections)
-        .where(eq(aboutUsSections.isActive, true))
-        .orderBy(asc(aboutUsSections.displayOrder)),
-      db
-        .select()
-        .from(aboutUsRegions)
-        .where(eq(aboutUsRegions.isActive, true))
-        .orderBy(asc(aboutUsRegions.displayOrder)),
-      db
-        .select()
-        .from(aboutUsStats)
-        .where(eq(aboutUsStats.isActive, true))
-        .orderBy(asc(aboutUsStats.displayOrder)),
-    ]);
+    const { rawSections, rawRegions, rawStats } = await fetchAboutUsRows();
 
     // Baza məlumatları varsa, təkrarları təmizləyirik
     const sourceSections = rawSections.length ? rawSections : FALLBACK_SECTIONS;

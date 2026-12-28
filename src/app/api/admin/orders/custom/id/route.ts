@@ -7,7 +7,8 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { carts, cartItems } from '@/lib/db/schema/carts';
 import { logger } from '@/lib/logger';
- 
+import { requireCsrf } from '@/lib/csrf';
+
 const quoteItemSchema = z.object({
   id: z.string().uuid(),
   adminPrice: z.number().min(0).optional(),
@@ -71,6 +72,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     await requireAuth(request, ['ADMIN', 'SUPERADMIN']);
+    await requireCsrf(request);
     const { id } = await params;
     const body = await request.json();
     const parsed = patchSchema.safeParse(body);

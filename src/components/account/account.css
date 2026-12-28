@@ -187,3 +187,49 @@
   .account-order-card footer { flex-wrap: wrap; gap: .3rem .7rem; }
   .account-order-card li > span { min-width: 0; overflow-wrap: anywhere; }
 }
+
+/* ── Sifariş kartı premium tamamlayıcı ─────────────────────────────── */
+.account-order-card {
+  box-shadow: 0 1px 2px rgba(38, 58, 38, .05), 0 10px 28px -18px rgba(38, 58, 38, .28);
+  transition: box-shadow .25s ease, transform .25s ease;
+}
+.account-order-card:hover {
+  box-shadow: 0 2px 4px rgba(38, 58, 38, .06), 0 18px 38px -20px rgba(38, 58, 38, .38);
+  transform: translateY(-2px);
+}
+.account-order-card > header {
+  padding-bottom: 14px;
+  border-bottom: 1px solid #edf2e4;
+}
+.account-order-icon {
+  background: linear-gradient(140deg, #eaf2dc 0%, #d9e8c4 100%);
+  box-shadow: inset 0 0 0 1px rgba(110, 139, 86, .14);
+}
+.account-order-card li > span:first-child {
+  border: 1px solid #e2ebd3;
+  box-shadow: 0 2px 6px -3px rgba(38, 58, 38, .35);
+  transition: transform .2s ease;
+}
+.account-order-card li:hover > span:first-child {
+  transform: scale(1.06);
+}
+.account-order-status {
+  letter-spacing: .02em;
+}
+.account-order-status[data-status=CONFIRMED],
+.account-order-status[data-status=PREPARING],
+.account-order-status[data-status=READY_FOR_DELIVERY],
+.account-order-status[data-status=OUT_FOR_DELIVERY] {
+  background: #e8eef9;
+  color: #4a6a9c;
+}
+.account-order-summary > strong {
+  background: linear-gradient(120deg, #3c6a34, #274d26);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+@media (prefers-reduced-motion: reduce) {
+  .account-order-card, .account-order-card li > span:first-child { transition: none; }
+  .account-order-card:hover { transform: none; }
+}

@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { usePathname } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Volume2, VolumeX } from 'lucide-react';
+import { Bell, Volume2, VolumeX, X } from 'lucide-react';
 import Link from 'next/link';
 import { useAdminAuth } from '@/hooks/useAdminAuth';
 import { useAuthStore } from '@/lib/auth-store';
@@ -24,6 +24,31 @@ function AdminNotificationListener() {
 function CustomerNotificationListener() {
   const user = useAuthStore(state => state.user);
   return <NotificationMonitor admin={false} userId={user?.role === 'CUSTOMER' ? user.id : undefined} />;
+}
+
+/* ------------------------------------------------------------------ */
+/* Yüzən bildiriş vidceti — sessiya ərzində bağlana bilir.             */
+/* 이전: heç bir close düyməsi yox idi, istifadəçi "ekrandan          */
+/* silinmir" deyirdi. İndi X basılanda sessionStorage-da işarələnir    */
+/* və növbəti tab sessiyasında yenə görünür.                           */
+/* ------------------------------------------------------------------ */
+const NOTIF_WIDGET_HIDDEN_KEY = 'yaylaq-admin-notif-widget-hidden';
+const NOTIF_WIDGET_EVENT = 'yaylaq-notif-widget-change';
+
+function subscribeNotifWidget(onChange: () => void) {
+  window.addEventListener(NOTIF_WIDGET_EVENT, onChange);
+  window.addEventListener('storage', onChange);
+  return () => {
+    window.removeEventListener(NOTIF_WIDGET_EVENT, onChange);
+    window.removeEventListener('storage', onChange);
+  };
+}
+const getNotifWidgetHidden = () => sessionStorage.getItem(NOTIF_WIDGET_HIDDEN_KEY) === '1';
+const getNotifWidgetHiddenServer = () => false;
+
+function hideNotifWidget() {
+  sessionStorage.setItem(NOTIF_WIDGET_HIDDEN_KEY, '1');
+  window.dispatchEvent(new Event(NOTIF_WIDGET_EVENT));
 }
 
 function NotificationMonitor({ admin, userId }: { admin: boolean; userId?: string }) {
@@ -124,7 +149,8 @@ function NotificationMonitor({ admin, userId }: { admin: boolean; userId?: strin
     if (sound) playAlert();
   }, [query.data, canListen, key, userId, admin, client, sound]);
 
-  if (!canListen || !admin) return null;
+  const widgetHidden = useSyncExternalStore(subscribeNotifWidget, getNotifWidgetHidden, getNotifWidgetHiddenServer);
+  if (!canListen || !admin || widgetHidden) return null;
   const unread = countQuery.data ?? 0;
   return <div className="fixed bottom-20 right-4 lg:bottom-5 z-[70] flex items-center gap-1 rounded-xl border border-emerald-200 bg-white p-1 shadow-lg">
     <Link href="/admin/notifications" className="flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-bold text-emerald-900" aria-label="Bildirişlər">
@@ -132,6 +158,9 @@ function NotificationMonitor({ admin, userId }: { admin: boolean; userId?: strin
     </Link>
     <button type="button" aria-pressed={sound} aria-label={sound ? 'Bildiriş səsini söndür' : 'Bildiriş səsini aktivləşdir'} onClick={() => void toggleSound()} className="grid min-h-11 min-w-11 place-items-center rounded-lg bg-emerald-50 text-emerald-900">
       {sound ? <Volume2 size={19} /> : <VolumeX size={19} />}
+    </button>
+    <button type="button" aria-label="Bildiriş panelini gizlət" title="Gizlət" onClick={hideNotifWidget} className="grid min-h-11 min-w-11 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600">
+      <X size={16} />
     </button>
   </div>;
 }

@@ -1,9 +1,11 @@
 // src/app/api/admin/about-us/sections/route.ts (full refactored)
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidateTag } from 'next/cache';
 import { db } from '@/lib/db';
 import { aboutUsSections } from '@/lib/db/schema';
 import { asc } from 'drizzle-orm';
 import { z } from 'zod';
+import { optionalMediaUrl } from '@/lib/validations/media-url';
 import { requireAdminAuth, AuthError } from '@/lib/auth';
 import { logger } from '@/lib/logger';
 
@@ -11,8 +13,8 @@ const sectionSchema = z.object({
   title: z.string().min(1),
   subtitle: z.string().nullable().optional(),
   description: z.string().min(1),
-  imageUrl: z.string().url().nullable().optional().or(z.literal('')),
-  videoUrl: z.string().url().nullable().optional().or(z.literal('')),
+  imageUrl: optionalMediaUrl,
+  videoUrl: optionalMediaUrl,
   displayOrder: z.number().int().optional(),
   isActive: z.boolean().optional(),
   sectionType: z.enum(['hero', 'story', 'values', 'regions', 'team', 'cta']),
@@ -54,6 +56,7 @@ export async function POST(request: NextRequest) {
       })
       .returning();
 
+    revalidateTag('about-us', { expire: 0 });
     return NextResponse.json(newSection, { status: 201 });
   } catch (error) {
     if (error instanceof AuthError) {

@@ -82,8 +82,11 @@ export function buildCategoryTree<T extends { id: string; parentId?: string | nu
  */
 export function getCategoryPath(category: Category, allCategories: Category[]): Category[] {
   const path: Category[] = [];
+  const seen = new Set<string>();
   let current: Category | undefined = category;
-  while (current) {
+  // Dövrə (cycle) qoruması — korlanmış parentId zənciri sonsuz dövrə salmamalıdır
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id);
     path.unshift(current);
     current = allCategories.find((c) => c.id === current?.parentId);
   }

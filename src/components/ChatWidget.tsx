@@ -43,7 +43,8 @@ export function SupportPanel({ inline = false }: { inline?: boolean }) {
   const loaded = useHydrated();
   const [deliveryError, setDeliveryError] = useState(false);
   const session = useRef('');
-  const busyRef = useRef(false);
+  const pendingDeliveries = useRef(0);
+  const deliveryQueue = useRef<Promise<void>>(Promise.resolve());
   const controller = useRef<AbortController | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
@@ -113,9 +114,7 @@ export function SupportPanel({ inline = false }: { inline?: boolean }) {
     return () => { abort.abort(); clearInterval(timer); };
   }, [open, loaded, sessionRevision]);
 
-  const deliver = useCallback(async (message: Message) => {
-    if (busyRef.current) return;
-    busyRef.current = true; setBusy(true); setDeliveryError(false);
+  const deliverOne = useCallback(async (message: Message) => {
     const current = epoch.current;
     const abort = new AbortController(); controller.current = abort;
     setMessages(previous => previous.map(m => m.id === message.id ? { ...m, status: 'sending' } : m));
@@ -127,12 +126,23 @@ export function SupportPanel({ inline = false }: { inline?: boolean }) {
       if (epoch.current === current) { setDeliveryError(true); setMessages(previous => previous.map(m => m.id === message.id ? { ...m, status: 'failed' } : m)); }
     } finally {
       clearTimeout(timeout);
-      if (epoch.current === current) { busyRef.current = false; setBusy(false); }
+      if (controller.current === abort) controller.current = null;
     }
   }, [setMessages]);
+  const deliver = useCallback((message: Message) => {
+    pendingDeliveries.current += 1;
+    setBusy(true);
+    deliveryQueue.current = deliveryQueue.current
+      .then(() => deliverOne(message))
+      .catch(() => {})
+      .finally(() => {
+        pendingDeliveries.current -= 1;
+        if (pendingDeliveries.current === 0) setBusy(false);
+      });
+  }, [deliverOne]);
   const send = (value = text) => {
     const trimmed = value.trim();
-    if (!loaded || !trimmed || busyRef.current || trimmed.length > 2000) return;
+    if (!loaded || !trimmed || trimmed.length > 2000) return;
     const answer = guideAnswer(trimmed);
     const message: Message = { id: browserUuid(), text: trimmed, from: 'user', createdAt: new Date().toISOString(), status: 'sending' };
     setMessages(previous => [...previous, message, { id: browserUuid(), text: answer.text, link: answer.link, from: 'guide' as const, createdAt: new Date().toISOString() }].slice(-50));
@@ -140,7 +150,8 @@ export function SupportPanel({ inline = false }: { inline?: boolean }) {
   };
   const clear = () => {
     cancelSessionRequests();
-    busyRef.current = false;
+    pendingDeliveries.current = 0;
+    deliveryQueue.current = Promise.resolve();
     setBusy(false);
     setDeliveryError(false);
     setMessages([]);
@@ -158,7 +169,7 @@ export function SupportPanel({ inline = false }: { inline?: boolean }) {
     </div>
     <div className="yaylaq-chat-shortcuts">{SHORTCUTS.map(({ text: shortcut, icon: Icon }) => <button key={shortcut} type="button" disabled={busy} onClick={() => send(shortcut)}><Icon size={13} />{shortcut}</button>)}</div>
     {deliveryError && <p className="yaylaq-chat-error" role="status">Avtomatik cavab hazırdır, amma mesajınız komandaya çatmadı. Yenidən göndərin və ya WhatsApp ilə yazın.</p>}
-    <form className="yaylaq-chat-compose" onSubmit={event => { event.preventDefault(); send(); }}><label className="sr-only" htmlFor="yaylaq-chat-text">Mesajınız</label><textarea id="yaylaq-chat-text" ref={input} value={text} maxLength={2000} rows={1} placeholder="Bir sualınız, bir istəyiniz…" onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(); } }} /><button type="submit" disabled={!loaded || !text.trim() || busy} aria-label="Mesajı göndər">{busy ? <Loader2 size={19} className="animate-spin" /> : <Send size={19} />}</button></form>
+    <form className="yaylaq-chat-compose" onSubmit={event => { event.preventDefault(); send(); }}><label className="sr-only" htmlFor="yaylaq-chat-text">Mesajınız</label><textarea id="yaylaq-chat-text" ref={input} value={text} maxLength={2000} rows={1} placeholder="Bir sualınız, bir istəyiniz…" onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(); } }} /><button type="submit" disabled={!loaded || !text.trim()} aria-label="Mesajı göndər">{busy ? <Loader2 size={19} className="animate-spin" /> : <Send size={19} />}</button></form>
     <footer className="yaylaq-chat-footer"><a href={whatsapp} target="_blank" rel="noopener noreferrer"><Phone size={13} /> Əməkdaşımıza yazın <ArrowUpRight size={13} /></a><button type="button" onClick={clear} aria-label="Bu cihazdakı söhbəti təmizlə">Tarixçəni təmizlə</button></footer>
   </aside>;
 }

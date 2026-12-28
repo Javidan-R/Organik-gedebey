@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { aboutUsRegions } from '@/lib/db/schema';
 import { asc } from 'drizzle-orm';
 import { z } from 'zod';
+import { optionalMediaUrl } from '@/lib/validations/media-url';
 import { requireAdminAuth, AuthError } from '@/lib/auth';
 import { logger } from '@/lib/logger';
 import { revalidateTag } from 'next/cache';
@@ -11,7 +12,7 @@ import { revalidateTag } from 'next/cache';
 const regionSchema = z.object({
   name: z.string().min(1),
   description: z.string().nullable().optional(),
-  imageUrl: z.string().url().nullable().optional().or(z.literal('')),
+  imageUrl: optionalMediaUrl,
   featuredProducts: z.array(z.string()).nullable().optional(),
   displayOrder: z.number().int().optional(),
   isActive: z.boolean().optional(),
@@ -53,6 +54,7 @@ export async function POST(request: NextRequest) {
       .returning();
 
     revalidateTag('regions', { expire: 0 });
+    revalidateTag('about-us', { expire: 0 });
     return NextResponse.json(newRegion, { status: 201 });
   } catch (error) {
     if (error instanceof AuthError) {

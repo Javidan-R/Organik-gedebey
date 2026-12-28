@@ -7,6 +7,9 @@ import { useFinance } from '@/lib/finance';
 import { calendarDay } from '@/lib/commerce/pickup';
 import { isBusinessDate } from '@/lib/commerce/reporting';
 import { WhatsAppShareButton } from '@/components/admin/WhatsAppShareButton';
+import { ConfirmDialog } from '@/components/common/ConfirmDialog';
+import { adminFetch } from '@/lib/fetch-admin';
+import { Trash2 } from 'lucide-react';
 import { expensesWhatsappText } from '@/lib/whatsapp-share';
 
 const categories: Record<string, string> = {
@@ -34,6 +37,8 @@ export function ExpenseWorkspace({ canWrite, summary }: { canWrite: boolean; sum
   const [amountInput, setAmountInput] = useState('');
   const [descriptionInput, setDescriptionInput] = useState('');
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState<{ id: string; description: string } | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ message: string; error?: boolean }>();
   const submitting = useRef(false);
 
@@ -77,6 +82,21 @@ export function ExpenseWorkspace({ canWrite, summary }: { canWrite: boolean; sum
     } finally {
       submitting.current = false;
       setSaving(false);
+    }
+  }
+
+  async function removeExpense() {
+    if (!deleting || deleteBusy) return;
+    setDeleteBusy(true);
+    try {
+      await adminFetch(`/api/admin/finance/expenses/${deleting.id}`, { method: 'DELETE' });
+      setDeleting(null);
+      setFeedback({ message: 'Xərc silindi.' });
+      await queryClient.invalidateQueries({ queryKey: financeExpensesKey });
+    } catch (error) {
+      setFeedback({ message: error instanceof Error ? error.message : 'Xərc silinmədi.', error: true });
+    } finally {
+      setDeleteBusy(false);
     }
   }
 
@@ -147,7 +167,7 @@ export function ExpenseWorkspace({ canWrite, summary }: { canWrite: boolean; sum
         <div className="max-h-80 overflow-auto rounded-lg border border-ui-line" tabIndex={0} aria-label="Xərclərin siyahısı">
           <table className="w-full min-w-[32rem] text-left text-sm">
             <thead className="sticky top-0 bg-slate-50 text-slate-700">
-              <tr><th scope="col" className="p-3">Tarix</th><th scope="col" className="p-3">Kateqoriya</th><th scope="col" className="p-3">Açıqlama</th><th scope="col" className="p-3 text-right">Məbləğ</th></tr>
+              <tr><th scope="col" className="p-3">Tarix</th><th scope="col" className="p-3">Kateqoriya</th><th scope="col" className="p-3">Açıqlama</th><th scope="col" className="p-3 text-right">Məbləğ</th>{canWrite && <th scope="col" className="p-3"><span className="sr-only">Əməliyyatlar</span></th>}</tr>
             </thead>
             <tbody>
               {rows.map(row => (
@@ -156,6 +176,15 @@ export function ExpenseWorkspace({ canWrite, summary }: { canWrite: boolean; sum
                   <td className="p-3">{categories[row.category] ?? row.category}</td>
                   <td className="break-words p-3 text-slate-600">{row.description || '—'}</td>
                   <td className="whitespace-nowrap p-3 text-right font-semibold tabular-nums">{currency.format(row.amount)}</td>
+                  {canWrite && (
+                    <td className="whitespace-nowrap p-3 text-right">
+                      <button type="button" aria-label={`Xərci sil: ${row.description || row.id}`}
+                        onClick={() => setDeleting({ id: row.id, description: row.description || 'xərc qeydi' })}
+                        className="rounded-lg p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600">
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -174,6 +203,16 @@ export function ExpenseWorkspace({ canWrite, summary }: { canWrite: boolean; sum
             onClick={() => setPage(page + 1)}>Növbəti</button>
         </nav>
       )}
+      <ConfirmDialog
+        open={deleting !== null}
+        mode="danger"
+        title="Xərci sil"
+        description={deleting ? `"${deleting.description}" xərci həmişəlik silinəcək. Bu əməliyyat geri qaytarıla bilməz.` : ''}
+        confirmLabel="Sil"
+        pending={deleteBusy}
+        onClose={() => { if (!deleteBusy) setDeleting(null); }}
+        onConfirm={() => void removeExpense()}
+      />
     </section>
   );
 }

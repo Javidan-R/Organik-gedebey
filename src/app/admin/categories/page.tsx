@@ -70,6 +70,12 @@ export default function CategoriesPage() {
   }, [allCategories]);
 
   const parentIds = useMemo(() => collectParentIds(allCategories), [allCategories]);
+  // Axtarış aktivdirsə nəticələrin görünməsi üçün ağacın bütün
+  // valideynləri avtomatik açılır — əks halda dərin node-lar gizli qalır.
+  const effectiveExpandedIds = useMemo(
+    () => (search.trim() ? collectParentIds(visibleTree) : expandedIds),
+    [search, visibleTree, expandedIds]
+  );
 
   async function refresh() {
     await Promise.all(['admin-category-tree', 'admin-categories', 'categories'].map((key) =>
@@ -151,7 +157,7 @@ export default function CategoriesPage() {
       <CategoryTree
         categories={visibleTree}
         isLoading={tree.isPending}
-        expandedIds={expandedIds}
+        expandedIds={effectiveExpandedIds}
         onExpandedIdsChange={setExpandedIds}
         onEdit={(category) => setEditor({ category })}
         onArchive={(category) => setAction({ category, remove: false })}

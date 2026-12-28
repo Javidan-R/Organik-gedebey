@@ -1,5 +1,6 @@
 // src/app/api/admin/about-us/stats/[id]/route.ts (refactored)
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidateTag } from 'next/cache';
 import { db } from '@/lib/db';
 import { aboutUsStats } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
@@ -22,6 +23,10 @@ export async function PUT(
 ) {
   try {
     await requireAdminAuth(req, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
+    const { id } = await params;
+    if (!z.uuid().safeParse(id).success) {
+      return NextResponse.json({ error: 'Statistika ID-si yanlışdır' }, { status: 400 });
+    }
     const body = await req.json();
     const parsed = statUpdateSchema.parse(body);
 
@@ -31,13 +36,14 @@ export async function PUT(
         ...parsed,
         updatedAt: new Date(),
       })
-      .where(eq(aboutUsStats.id, (await params).id))
+      .where(eq(aboutUsStats.id, id))
       .returning();
 
     if (!updated) {
       return NextResponse.json({ error: 'Statistika tapılmadı' }, { status: 404 });
     }
 
+    revalidateTag('about-us', { expire: 0 });
     return NextResponse.json(updated);
   } catch (error) {
     if (error instanceof AuthError) {
@@ -57,7 +63,12 @@ export async function DELETE(
 ) {
   try {
     await requireAdminAuth(req, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
-    await db.delete(aboutUsStats).where(eq(aboutUsStats.id, (await params).id));
+    const { id } = await params;
+    if (!z.uuid().safeParse(id).success) {
+      return NextResponse.json({ error: 'Statistika ID-si yanlışdır' }, { status: 400 });
+    }
+    await db.delete(aboutUsStats).where(eq(aboutUsStats.id, id));
+    revalidateTag('about-us', { expire: 0 });
     return NextResponse.json({ success: true });
   } catch (error) {
     if (error instanceof AuthError) {

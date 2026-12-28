@@ -7,7 +7,7 @@ import { revalidateTag } from 'next/cache';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { categories } from '@/lib/db/schema';
-import { eq, ne, asc, like, or, and, isNull, count } from 'drizzle-orm';
+import { eq, ne, asc, ilike, or, and, isNull, count } from 'drizzle-orm';
 import { generateCategorySlug } from '@/lib/category-helpers';
 import { logger } from '@/lib/logger';
 
@@ -33,12 +33,13 @@ export async function GET(request: NextRequest) {
     const conditions = [];
 
     if (search) {
-      const searchTerm = `%${search}%`;
+      // ilike — case-insensitive; \% \_ wildcard-ları escape olunur
+      const searchTerm = `%${search.replace(/[\\%_]/g, '\\$&')}%`;
       conditions.push(
         or(
-          like(categories.name, searchTerm),
-          like(categories.slug, searchTerm),
-          like(categories.description, searchTerm)
+          ilike(categories.name, searchTerm),
+          ilike(categories.slug, searchTerm),
+          ilike(categories.description, searchTerm)
         )
       );
     }
@@ -47,6 +48,9 @@ export async function GET(request: NextRequest) {
     if (parentId === 'null') {
       conditions.push(isNull(categories.parentId));
     } else if (parentId) {
+      if (!z.uuid().safeParse(parentId).success) {
+        return NextResponse.json({ error: 'parentId UUID formatında olmalıdır' }, { status: 400 });
+      }
       conditions.push(eq(categories.parentId, parentId));
     }
 
@@ -59,7 +63,12 @@ export async function GET(request: NextRequest) {
     }
 
     if (archived !== null && archived !== undefined) {
-      conditions.push(eq(categories.archived, archived === 'true'));
+      // archived=NULL "arxivlənməyib" sayılır — false filtrinə NULL-ları da daxil et
+      conditions.push(
+        archived === 'true'
+          ? eq(categories.archived, true)
+          : or(eq(categories.archived, false), isNull(categories.archived))
+      );
     }
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
@@ -185,6 +194,11 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+    // Unikal slug toqquşması (manuel slug və ya eyni anda iki sorğu) — dostcası 409
+    const dbError = error as { code?: string; cause?: { code?: string } };
+    if ((dbError?.code || dbError?.cause?.code) === '23505') {
+      return NextResponse.json({ error: 'Bu slug artıq istifadə olunur' }, { status: 409 });
+    }
     logger.error('Admin categories POST error:', { error });
     return NextResponse.json({ error: 'Kateqoriya yaradıla bilmədi' }, { status: 500 });
   }
@@ -309,6 +323,10 @@ export async function PUT(request: NextRequest) {
         { error: 'Validasiya xətası', details: error.issues },
         { status: 400 }
       );
+    }
+        const dbError = error as { code?: string; cause?: { code?: string } };
+    if ((dbError?.code || dbError?.cause?.code) === '23505') {
+      return NextResponse.json({ error: 'Bu slug artıq istifadə olunur' }, { status: 409 });
     }
     logger.error('Admin categories PUT error:', { error });
     return NextResponse.json({ error: 'Kateqoriya yenilənə bilmədi' }, { status: 500 });

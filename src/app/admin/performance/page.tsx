@@ -1,9 +1,9 @@
 'use client';
 
-import { Activity, AlertCircle, Gauge, RefreshCw } from 'lucide-react';
+import { Activity, AlertCircle, CheckCircle2, Gauge, RefreshCw, TrendingDown, TrendingUp } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { adminFetch } from '@/lib/fetch-admin';
-import { formatVitalValue, type VitalSummary } from '@/lib/performance/vitals';
+import { formatVitalValue, vitalMeta, vitalRatingFor, vitalRatingLabels, type VitalName, type VitalSummary } from '@/lib/performance/vitals';
 
 const number = new Intl.NumberFormat('az-AZ');
 const time = new Intl.DateTimeFormat('az-AZ', {
@@ -11,6 +11,12 @@ const time = new Intl.DateTimeFormat('az-AZ', {
   dateStyle: 'short',
   timeStyle: 'short',
 });
+
+const ratingStyles: Record<string, { badge: string; bar: string; icon: typeof CheckCircle2 }> = {
+  good: { badge: 'bg-emerald-100 text-emerald-700', bar: 'bg-emerald-500', icon: CheckCircle2 },
+  'needs-improvement': { badge: 'bg-amber-100 text-amber-700', bar: 'bg-amber-500', icon: TrendingUp },
+  poor: { badge: 'bg-red-100 text-red-700', bar: 'bg-red-500', icon: TrendingDown },
+};
 
 export default function PerformanceDashboard() {
   const summary = useQuery({
@@ -64,15 +70,38 @@ export default function PerformanceDashboard() {
 
           {data.metrics.length > 0 ? (
             <section className="rounded-ui border border-ui-line bg-ui-surface p-5 shadow-ui">
-              <h2 className="mb-4 text-lg font-semibold">Göstəricilər üzrə orta dəyər</h2>
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-semibold">Göstəricilər üzrə orta dəyər</h2>
+                <div className="flex items-center gap-3 text-xs text-ui-muted">
+                  {(Object.keys(vitalRatingLabels) as Array<keyof typeof vitalRatingLabels>).map(rating => (
+                    <span key={rating} className="inline-flex items-center gap-1.5">
+                      <i className={`inline-block size-2 rounded-full ${ratingStyles[rating].bar}`} aria-hidden="true" />
+                      {vitalRatingLabels[rating]}
+                    </span>
+                  ))}
+                </div>
+              </div>
               <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {data.metrics.map(metric => (
-                  <div key={metric.name} className="rounded-ui border border-ui-line p-4">
-                    <dt className="text-sm font-semibold">{metric.name}</dt>
-                    <dd className="mt-1 text-2xl font-semibold tabular-nums">{formatVitalValue(metric.name, metric.average)}</dd>
-                    <dd className="mt-1 text-sm text-ui-muted">{number.format(metric.samples)} ölçüm · {number.format(metric.poor)} zəif</dd>
-                  </div>
-                ))}
+                {data.metrics.map(metric => {
+                  const meta = vitalMeta[metric.name as VitalName];
+                  const rating = vitalRatingFor(metric.name as VitalName, metric.average);
+                  const style = ratingStyles[rating];
+                  const RatingIcon = style.icon;
+                  return (
+                    <div key={metric.name} className="rounded-ui border border-ui-line p-4">
+                      <div className="flex items-start justify-between gap-2">
+                        <dt className="text-sm font-semibold">{meta?.label ?? metric.name}</dt>
+                        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${style.badge}`}>
+                          <RatingIcon className="size-3" aria-hidden="true" />
+                          {vitalRatingLabels[rating]}
+                        </span>
+                      </div>
+                      <dd className="mt-1 text-2xl font-semibold tabular-nums">{formatVitalValue(metric.name, metric.average)}</dd>
+                      <dd className="mt-1 text-sm text-ui-muted">{number.format(metric.samples)} ölçüm · {number.format(metric.poor)} zəif</dd>
+                      {meta && <dd className="mt-2 text-[11px] text-ui-muted">{meta.hint}</dd>}
+                    </div>
+                  );
+                })}
               </dl>
             </section>
           ) : (
@@ -86,7 +115,7 @@ export default function PerformanceDashboard() {
                 {data.alerts.map(alert => (
                   <li key={alert.id} className="grid gap-1 py-3 sm:grid-cols-[1fr_auto] sm:gap-4">
                     <div className="min-w-0">
-                      <p className="font-semibold">{alert.name} · {formatVitalValue(alert.name, alert.value)}</p>
+                      <p className="font-semibold">{vitalMeta[alert.name as VitalName]?.label ?? alert.name} · {formatVitalValue(alert.name, alert.value)}</p>
                       <p className="break-all text-sm text-ui-muted">{alert.path}</p>
                     </div>
                     <time className="text-sm text-ui-muted" dateTime={alert.timestamp}>{time.format(new Date(alert.timestamp))}</time>

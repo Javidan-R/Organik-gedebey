@@ -18,6 +18,7 @@ import {
   pickupSlots,
   baskets,
   basketVariants,
+  basketProducts,
   basketTemplates,
   settings,
 } from '@/lib/db/schema';
@@ -463,10 +464,17 @@ function resolveProductItem(
   };
 }
 
+type BasketCompositionRow = {
+  basketVariantId: string | null;
+  quantity: string;
+  productVariant: { costPrice: string | null } | { costPrice: string | null }[] | null;
+};
+
 function resolveBasketItem(
   item: z.infer<typeof basketItemSchema>,
   basket: typeof baskets.$inferSelect | undefined,
   variants: (typeof basketVariants.$inferSelect)[],
+  compositionRows: BasketCompositionRow[],
 ): ResolvedBasketItem {
   if (!isUuid(item.basketId)) {
     throw new Error('Fərdi səbətin qiyməti serverdə müəyyən edilə bilmədi; səbət sorğusu göndərin');
@@ -481,6 +489,26 @@ function resolveBasketItem(
   const validBasketId = basket.id;
   const validBasketVariantId = variant.id;
 
+  // Maya dəyəri: variant-səviyyəli tərkib sətirləri üstünlük tutur;
+  // yoxdursa səbət-ümumi (basketVariantId=null) sətirlər istifadə olunur.
+  const scoped = compositionRows.filter(row => row.basketVariantId === validBasketVariantId);
+  const generic = compositionRows.filter(row => row.basketVariantId === null);
+  const applicable = scoped.length ? scoped : generic;
+  let compositionCost: number | null = null;
+  if (applicable.length) {
+    let cents = 0;
+    let hasCost = false;
+    for (const row of applicable) {
+      const variant = Array.isArray(row.productVariant) ? row.productVariant[0] : row.productVariant;
+      const cost = variant?.costPrice;
+      if (cost != null) {
+        hasCost = true;
+        cents += Math.round(Number(row.quantity) * Number(cost) * 100);
+      }
+    }
+    if (hasCost) compositionCost = cents / 100;
+  }
+
   return {
     type: 'basket',
     id: item.id,
@@ -494,7 +522,7 @@ function resolveBasketItem(
     stock: variant.stock ?? 0,
     contents: item.contents || [],
     extras: item.extras || [],
-    costAtOrder: item.costAtOrder,
+    costAtOrder: compositionCost != null ? compositionCost.toFixed(2) : null,
     createdAt: item.createdAt,
   };
 }
@@ -568,7 +596,7 @@ async function resolveCheckoutItems(items: z.infer<typeof checkoutItems>, databa
     item.type === 'basket' && item.customConfig?.kind === 'table' && item.customConfig.templateId
       ? [item.customConfig.templateId] : [],
   ))];
-  const [resolveVariant, basketRows, variants, templates] = await Promise.all([
+  const [resolveVariant, basketRows, variants, templates, compositions] = await Promise.all([
     loadVariantResolver(productIds, database),
     basketIds.length ? database.query.baskets.findMany({
       where: and(inArray(baskets.id, basketIds), visibleBaskets),
@@ -580,10 +608,15 @@ async function resolveCheckoutItems(items: z.infer<typeof checkoutItems>, databa
     templateIds.length ? database.query.basketTemplates.findMany({
       where: and(inArray(basketTemplates.id, templateIds), eq(basketTemplates.isActive, true), eq(basketTemplates.isPublic, true)),
     }) : [],
+    basketIds.length ? database.query.basketProducts.findMany({
+      where: inArray(basketProducts.basketId, basketIds),
+      with: { productVariant: { columns: { costPrice: true } } },
+    }) : [],
   ]);
   const basketById = new Map(basketRows.map(basket => [basket.id, basket]));
   const variantsByBasket = groupBy(variants, variant => variant.basketId);
   const templateById = new Map(templates.map(template => [template.id, template]));
+  const compositionByBasket = groupBy(compositions, row => row.basketId);
   const resolvedItems: ResolvedOrderItem[] = [];
 
   for (const item of items) {
@@ -622,7 +655,12 @@ async function resolveCheckoutItems(items: z.infer<typeof checkoutItems>, databa
         qty: item.qty, unit: 'səbət', price: extrasPrice, contents: [], extras: config.gifts });
     } else if (item.type === 'basket') {
       const basketId = item.basketId ?? '';
-      resolvedItems.push(resolveBasketItem(item, basketById.get(basketId), variantsByBasket.get(basketId) ?? []));
+      resolvedItems.push(resolveBasketItem(
+        item,
+        basketById.get(basketId),
+        variantsByBasket.get(basketId) ?? [],
+        compositionByBasket.get(basketId) ?? [],
+      ));
     }
   }
 
@@ -930,7 +968,7 @@ export async function POST(request: NextRequest) {
             qty: item.qty,
             unit: item.unit,
             priceAtOrder: item.price.toFixed(2),
-            costAtOrder: null,
+            costAtOrder: item.costAtOrder ?? null,
             subtotal: (lineTotal(item.price, item.qty) / 100).toFixed(2),
             createdAt: new Date(),
           };

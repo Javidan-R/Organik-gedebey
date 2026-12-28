@@ -382,10 +382,11 @@
   padding: 0;
   background: rgba(249, 247, 242, 0.25);
   cursor: pointer;
-  transition: background-color 0.22s ease, width 0.25s var(--atlas-ease);
+  transform: scaleX(1);
+  transition: background-color 0.22s ease, transform 0.25s var(--atlas-ease, ease-out);
 }
 .region-showcase-dot[aria-selected='true'] {
-  width: 34px;
+  transform: scaleX(1.55);
   background: var(--atlas-gold);
 }
 .region-showcase-next {

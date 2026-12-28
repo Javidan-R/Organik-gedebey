@@ -6,6 +6,7 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
 import Link from 'next/link';
 import { captureException } from '@sentry/nextjs';
+import { reportClientError } from '@/lib/client-errors';
 
 interface Props {
   children: ReactNode;
@@ -45,6 +46,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
     // Log error
     console.error('ErrorBoundary caught an error:', error, errorInfo);
+    reportClientError(error, { componentStack: errorInfo.componentStack });
 
     // Call custom error handler if provided
     if (this.props.onError) {
@@ -158,6 +160,7 @@ export function useErrorHandler() {
   const handleError = React.useCallback((error: Error) => {
     setError(error);
     console.error('Error caught by error handler:', error);
+    reportClientError(error);
   }, []);
 
   return { error, resetError, handleError };
@@ -197,6 +200,7 @@ export class AsyncErrorBoundary extends Component<
 
   override componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('AsyncErrorBoundary caught an error:', error, errorInfo);
+    reportClientError(error, { componentStack: errorInfo.componentStack });
   }
 
   override render() {

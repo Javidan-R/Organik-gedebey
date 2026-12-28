@@ -68,9 +68,9 @@
 .yaylaq-mobile-header-actions>a>div{background:none;box-shadow:none}
 .yaylaq-mobile-header-actions>button:last-child{background:rgba(231,217,164,.16);border-color:rgba(231,217,164,.4)}
 .yaylaq-menu-glyph{display:grid;gap:5px;width:19px}
-.yaylaq-menu-glyph i{height:2px;border-radius:2px;background:currentColor;transition:width .23s;width:100%}
-.yaylaq-menu-glyph i+ i{width:68%;margin-left:auto}
-.yaylaq-mobile-header-actions button:hover .yaylaq-menu-glyph i+i{width:100%}
+.yaylaq-menu-glyph i{height:2px;border-radius:2px;background:currentColor;transition:transform .23s var(--easing-standard,ease-out);width:100%}
+.yaylaq-menu-glyph i+i{transform:scaleX(.68);transform-origin:right center;margin-left:auto}
+.yaylaq-mobile-header-actions button:hover .yaylaq-menu-glyph i+i{transform:scaleX(1)}
 .yaylaq-mobile-menu{position:fixed;inset:0 0 0 auto;margin:0;width:min(100%,500px);max-width:none;height:100dvh;max-height:none;padding:0;border:0;border-left:1px solid #aa9564;background:var(--sf-canvas);color:var(--sf-ink);overscroll-behavior:contain}
 .yaylaq-mobile-menu::backdrop{background:#081a13b8}
 .yaylaq-mobile-menu[open]{animation:yaylaq-menu-in .37s cubic-bezier(.2,.75,.25,1) both}
@@ -671,4 +671,79 @@
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* ═══ Desktop nav linkləri — premium hover/aktiv polish ═══
+   Kateqoriya relsi silindikdən sonra naviqasiya əsas fokusdur:
+   - hover-də qızıl gradient underline draw (scaleX — layout-suz)
+   - hover-də yüngül lift + parıltı backdrop
+   - aktiv link: yaylı spring pill + qızıl iç parıltı
+   - yalnız transform/opacity — 60fps 안전 */
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .yaylaq-header-nav > a {
+    position: relative;
+  }
+
+  /* Alt xətt — ortadan iki istiqamətdə qızıl gradient draw */
+  .yaylaq-header-nav > a::after {
+    content: "";
+    position: absolute;
+    left: 18%;
+    right: 18%;
+    bottom: 5px;
+    height: 2px;
+    border-radius: 2px;
+    background: linear-gradient(90deg,
+      transparent,
+      rgba(231, 217, 164, .55) 25%,
+      #f6e7bd 50%,
+      rgba(231, 217, 164, .55) 75%,
+      transparent);
+    transform: scaleX(0);
+    transform-origin: center;
+    transition: transform .34s var(--easing-standard, cubic-bezier(.2, 0, 0, 1));
+    pointer-events: none;
+  }
+
+  .yaylaq-header-nav > a:not([aria-current="page"]):hover::after,
+  .yaylaq-header-nav > a:not([aria-current="page"]):focus-visible::after {
+    transform: scaleX(1);
+  }
+
+  /* Hover lift — artıq translate keçidi var, yalnız yumşaldırıq */
+  .yaylaq-header-nav > a:not([aria-current="page"]):hover {
+    translate: 0 -1px;
+  }
+
+  /* İkon ətrafında yumşaq parıltı */
+  .yaylaq-header-nav > a > span:first-child > span:first-child {
+    transition: filter .25s ease;
+  }
+  .yaylaq-header-nav > a:not([aria-current="page"]):hover > span:first-child > span:first-child {
+    filter: drop-shadow(0 0 6px rgba(231, 217, 164, .45));
+  }
+}
+
+/* Aktiv pill — mövcud spring layoutId animasiyasını saxlamaqla
+   dərinlik və qızıl aksent əlavə edir */
+.yaylaq-header .yaylaq-header-active {
+  background: linear-gradient(180deg, rgba(231, 217, 164, .17), rgba(231, 217, 164, .07));
+  box-shadow:
+    inset 0 0 0 1px rgba(231, 217, 164, .42),
+    inset 0 1px 0 rgba(255, 255, 255, .14),
+    0 4px 14px rgba(0, 0, 0, .18);
+}
+
+/* Press feedback — toxunuş cihazlarında */
+@media (hover: none) and (prefers-reduced-motion: no-preference) {
+  .yaylaq-header-nav > a:active {
+    scale: .96;
+    transition: scale .12s ease-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yaylaq-header-nav > a::after { display: none; }
+  .yaylaq-header-nav > a { translate: none !important; }
 }

@@ -3,6 +3,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth, AuthError } from '@/lib/auth'
+import { requireCsrf } from '@/lib/csrf'
 import { db } from '@/lib/db'
 import { deliveries, deliveryTracking } from '@/lib/db/schema'
 import { eq, desc, and, gte, lte, sql, type SQL } from 'drizzle-orm'
@@ -111,21 +112,29 @@ export async function GET(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   try {
     await requireAuth(request, ['ADMIN', 'MANAGER', 'SUPERADMIN'])
-    
+    await requireCsrf(request)
+
     const body = await request.json()
     const { deliveryId, ...updateData } = body
 
-    if (!deliveryId) {
-      return NextResponse.json({ error: 'Delivery ID tələb olunur' }, { status: 400 })
+    if (!deliveryId || !z.string().uuid().safeParse(deliveryId).success) {
+      return NextResponse.json({ error: 'Delivery ID düzgün deyil' }, { status: 400 })
     }
 
     const validatedData = updateDeliverySchema.parse(updateData)
+    let scheduledDate: Date | undefined;
+    if (validatedData.scheduledDate !== undefined) {
+      scheduledDate = new Date(validatedData.scheduledDate);
+      if (!Number.isFinite(scheduledDate.getTime())) {
+        return NextResponse.json({ error: 'Tarix düzgün deyil' }, { status: 400 })
+      }
+    }
 
     const [updatedDelivery] = await db
       .update(deliveries)
       .set({
         ...validatedData,
-        scheduledDate: validatedData.scheduledDate ? new Date(validatedData.scheduledDate) : undefined,
+        scheduledDate,
         updatedAt: new Date(),
       })
       .where(eq(deliveries.id, deliveryId))

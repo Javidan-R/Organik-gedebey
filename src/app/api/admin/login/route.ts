@@ -62,6 +62,16 @@ export async function POST(req: NextRequest) {
   const { email, password } = parsed.data;
   const normalizedEmail = email.toLowerCase().trim();
 
+  // Hesab-əsaslı limit: IP-ni dəyişən brute-force cəhdlərini saxlayır.
+  const accountLimit = checkRateLimit('auth:admin-login:account', normalizedEmail, 10, 15 * 60 * 1000);
+  if (!accountLimit.allowed) {
+    const { body, status, headers } = rateLimitResponse(
+      'Bu hesab üçün çox sayda cəhd edildi. 15 dəqiqə sonra yenidən cəhd edin.',
+      accountLimit.retryAfterSec
+    );
+    return NextResponse.json(body, { status, headers });
+  }
+
   // ── 2. Real Verilənlər Bazasından Giriş ──────────────────────────────
   try {
     const [user] = await db

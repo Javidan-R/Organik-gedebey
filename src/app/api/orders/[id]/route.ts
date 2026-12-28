@@ -134,7 +134,8 @@ export async function DELETE(
         await tx
           .update(pickupSlots)
           .set({
-            booked: sql`GREATEST(booked - 1, 0)`, // ✅ sql artıq import edilib
+            booked: sql`GREATEST(${pickupSlots.booked} - 1, 0)`,
+            status: sql`CASE WHEN ${pickupSlots.status} = 'CLOSED' THEN 'CLOSED'::pickup_slot_status ELSE 'AVAILABLE'::pickup_slot_status END`,
             updatedAt: new Date(),
           })
           .where(eq(pickupSlots.id, order.pickupSlotId));

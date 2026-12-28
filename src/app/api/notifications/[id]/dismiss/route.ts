@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, requireCustomerAuth, AuthError } from '@/lib/auth';
 import { NotificationService } from '@/lib/services/notificationService';
 import { logger } from '@/lib/logger';
+import { z } from 'zod';
 
 export async function DELETE(
   request: NextRequest,
@@ -11,12 +12,14 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
+    if (!z.uuid().safeParse(id).success) {
+      return NextResponse.json({ error: 'Bildiriş ID-si yanlışdır' }, { status: 400 });
+    }
     const { user } = request.nextUrl.searchParams.get("scope") === "customer"
       ? await requireCustomerAuth(request)
       : await requireAuth(request, [
       'ADMIN', 'SUPERADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'SELLER',
     ]);
-
     const deleted = await NotificationService.dismiss(user.id, id);
 
     if (deleted.length === 0) {

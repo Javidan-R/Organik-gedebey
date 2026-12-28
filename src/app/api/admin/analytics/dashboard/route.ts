@@ -3,6 +3,7 @@ import { AuthError, requireAuth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { orders, products, users, orderItems, productVariants } from '@/lib/db/schema';
 import { and, asc, desc, eq, gte, lte, sql } from 'drizzle-orm';
+import { visibleProducts } from '@/lib/db/product-visibility';
 import { ANALYTICS_PERIODS, analyticsWindow, analyticsNumber } from '@/lib/analytics/contracts';
 import { logger } from '@/lib/logger';
 const headers = { 'Cache-Control': 'private, no-store' };
@@ -26,7 +27,7 @@ export async function GET(request: NextRequest) {
         totalRevenue: sql<string>`coalesce(sum(${orders.total}::numeric) filter (where ${orders.status} = 'DELIVERED'), 0)`,
       }).from(orders).where(range),
       db.select({ count: sql<number>`count(*)` }).from(users).where(and(eq(users.role, 'CUSTOMER'), gte(users.createdAt, start!), lte(users.createdAt, end))),
-      db.select({ count: sql<number>`count(*)` }).from(products).where(eq(products.archived, false)),
+      db.select({ count: sql<number>`count(*)` }).from(products).where(visibleProducts),
       db.select({ id: orders.id, orderNumber: orders.orderNumber, customerName: orders.customerName, total: orders.total, status: orders.status, createdAt: orders.createdAt }).from(orders).where(range).orderBy(desc(orders.createdAt)).limit(10),
       db.select({
         productId: orderItems.productId,
@@ -37,7 +38,7 @@ export async function GET(request: NextRequest) {
         .where(and(delivered, sql`${orderItems.productId} is not null`))
         .groupBy(orderItems.productId)
         .orderBy(desc(sql`sum(${orderItems.qty})`), asc(orderItems.productId)).limit(10),
-      db.select({ id: products.id, name: products.name, variantName: productVariants.name, stock: productVariants.stock, minStock: sql<number>`coalesce(${productVariants.minStock}, ${products.minStock}, 0)` }).from(productVariants).innerJoin(products, eq(productVariants.productId, products.id)).where(and(eq(products.archived, false), sql`${productVariants.stock} <= coalesce(${productVariants.minStock}, ${products.minStock}, 0)`)).orderBy(asc(productVariants.stock), asc(products.name)).limit(10),
+      db.select({ id: products.id, name: products.name, variantName: productVariants.name, stock: productVariants.stock, minStock: sql<number>`coalesce(${productVariants.minStock}, ${products.minStock}, 0)` }).from(productVariants).innerJoin(products, eq(productVariants.productId, products.id)).where(and(visibleProducts, sql`${productVariants.stock} <= coalesce(${productVariants.minStock}, ${products.minStock}, 0)`)).orderBy(asc(productVariants.stock), asc(products.name)).limit(10),
       db.select({ status: orders.status, count: sql<number>`count(*)`, total: sql<string>`coalesce(sum(${orders.total}::numeric), 0)` }).from(orders).where(range).groupBy(orders.status),
       db.select({ date: sql<string>`${day}`, revenue: sql<string>`coalesce(sum(${orders.total}::numeric), 0)`, orders: sql<number>`count(*)` }).from(orders).where(delivered).groupBy(day).orderBy(day),
     ]);

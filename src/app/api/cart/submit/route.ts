@@ -10,6 +10,7 @@ import { lineTotal, MAX_LINE_QUANTITY, MAX_CART_LINES } from '@/lib/commerce/rul
 import { CommerceError } from '@/lib/commerce/errors';
 import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
+import { sendRealtimeNotification } from '@/lib/pusher/server';
 
 const itemSchema = z.object({
   productId: z.string().uuid().optional(),
@@ -152,7 +153,7 @@ export async function POST(request: NextRequest) {
         .where(inArray(users.role, ['ADMIN', 'SUPERADMIN', 'MANAGER']));
 
       if (admins.length > 0) {
-        await db.insert(notifications).values(
+        const notices = await db.insert(notifications).values(
           admins.map((a): typeof notifications.$inferInsert => ({
             userId: a.id,
             type: 'SYSTEM',
@@ -164,7 +165,11 @@ export async function POST(request: NextRequest) {
             isRead: false,
             createdAt: new Date(),
           }))
-        );
+        ).returning({ userId: notifications.userId, type: notifications.type, title: notifications.title, message: notifications.message, refId: notifications.refId, refType: notifications.refType });
+        await Promise.allSettled(notices.map(notice => sendRealtimeNotification(notice.userId, {
+          type: notice.type, title: notice.title, message: notice.message,
+          refId: notice.refId ?? undefined, refType: notice.refType ?? undefined,
+        })));
       }
     } catch (notifyError) {
       // Bildiriş sxemi fərqli ola bilər — əsas axını bloklamırıq, sadəcə loglayırıq.

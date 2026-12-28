@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidateTag } from 'next/cache';
 import { sql, getTableName } from 'drizzle-orm';
 import { z } from 'zod';
 import { AuthError, requireAdminAuth } from '@/lib/auth';
@@ -39,6 +40,7 @@ export async function PATCH(request: NextRequest) {
       return true;
     });
 
+    if (saved) revalidateTag('about-us', { expire: 0 });
     return saved
       ? NextResponse.json({ success: true })
       : NextResponse.json({ error: 'Sıralama dəyişib. Siyahını yeniləyib yenidən cəhd edin.' }, { status: 409 });

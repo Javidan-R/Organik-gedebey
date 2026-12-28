@@ -6,6 +6,7 @@ import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { nanoid } from 'nanoid';
 
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import {
   TrendingUp,
   Wallet,
@@ -190,6 +191,29 @@ type WarningPanelProps = {
 const EMPTY_PRODUCTS: Product[] = [];
 const EMPTY_EXPENSE_SUMMARY: ExpenseSummaryRow[] = [];
 
+// Gündəlik mühasibat qeydləri və büdcə brauzerdə saxlanılır —
+// səhifə yenilənəndə itmir.
+const DAILY_LOGS_KEY = 'yaylaq.finance.dailyLogs.v1';
+const BUDGET_KEY = 'yaylaq.finance.budget.v1';
+
+function loadJson<T>(key: string, fallback: T): T {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function persistJson(key: string, value: unknown) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Anbara yazıla bilmirsə (kvota/private mode) sessiya daxili state kifayətdir.
+  }
+}
+
 // formatCurrency — '@/utils/formatting'::currency (yuxarıda import)
 
 // ============================================================
@@ -300,8 +324,11 @@ export default function FinancePage() {
   const safeProducts = productsQuery.data ?? EMPTY_PRODUCTS;
   const safeCategories = categoriesQuery.data;
   // Ləğv və geri qaytarılmış sifarişlər gəlirə daxil edilmir.
+  // Qismən geri qaytarılmış sifarişlər isə əksər hissəsi ödənildiyi üçün gəlirə sayılır.
   const orders = useMemo(
-    () => (ordersQuery.data ?? []).filter(o => o.paymentStatus === 'PAID' && o.status !== 'CANCELLED' && o.status !== 'REFUNDED'),
+    () => (ordersQuery.data ?? []).filter(o =>
+      (o.paymentStatus === 'PAID' || o.paymentStatus === 'PARTIALLY_REFUNDED') &&
+      o.status !== 'CANCELLED' && o.status !== 'REFUNDED'),
     [ordersQuery.data],
   );
 
@@ -310,8 +337,9 @@ export default function FinancePage() {
     void fetchFinance();
   }, [fetchFinance]);
 
-  // State
-  const [logs, setLogs] = useState<DailyLog[]>([]);
+  // State — localStorage-dan bərpa olunur
+  const [logs, setLogs] = useState<DailyLog[]>(() => loadJson<DailyLog[]>(DAILY_LOGS_KEY, []));
+  useEffect(() => { persistJson(DAILY_LOGS_KEY, logs); }, [logs]);
   const [dailyForm, setDailyForm] = useState({
     date: toDateKey(new Date()),
     cashIn: 0,
@@ -321,9 +349,13 @@ export default function FinancePage() {
     debtCollected: 0,
     note: '',
   });
-  const [budget, setBudget] = useState<Budget[]>([
-    { month: toMonthKey(new Date()), incomeTarget: 15000, expenseTarget: 8000, profitTarget: 7000 },
-  ]);
+  const [budget, setBudget] = useState<Budget[]>(() => {
+    const saved = loadJson<Budget[]>(BUDGET_KEY, []);
+    const current = saved.find(b => b.month === toMonthKey(new Date()));
+    return current ? saved : [{ month: toMonthKey(new Date()), incomeTarget: 15000, expenseTarget: 8000, profitTarget: 7000 }, ...saved];
+  });
+  useEffect(() => { persistJson(BUDGET_KEY, budget); }, [budget]);
+  const [budgetEditor, setBudgetEditor] = useState<{ incomeTarget: string; expenseTarget: string; profitTarget: string } | null>(null);
   const [roiDiscount, setRoiDiscount] = useState(10);
   const [roiSalesIncrease, setRoiSalesIncrease] = useState(20);
   const [initialTimestamp] = useState(() => Date.now());
@@ -375,7 +407,7 @@ export default function FinancePage() {
   // ========== ƏSAS HESABLAMALAR ==========
   const revenue = useMemo(() => orders.reduce((sum, o) => sum + Number(o.total || 0), 0), [orders]);
   const totalExpenses = useMemo(() => expenseSummary.reduce((sum, row) => sum + row.amount, 0), [expenseSummary]);
-  const totalCogs = orders.reduce((sum, order) => sum + order.items.reduce((cost, item) => cost + Number(item.costAtOrder || 0) * item.qty, 0), 0);
+  const totalCogs = useMemo(() => orders.reduce((sum, order) => sum + order.items.reduce((cost, item) => cost + Number(item.costAtOrder || 0) * item.qty, 0), 0), [orders]);
   const grossProfit = revenue - totalCogs;
   const netProfit = grossProfit - totalExpenses;
   const netMargin = revenue > 0 ? (netProfit / revenue) * 100 : 0;
@@ -428,6 +460,13 @@ export default function FinancePage() {
     const avgMargin = potentialRevenue > 0 ? (potentialProfit / potentialRevenue) * 100 : 0;
     return { totalUnits, totalCost, potentialRevenue, potentialProfit, avgMargin };
   }, [safeProducts]);
+
+  // AP snapshot-i sətir-sətir yox, bir dəfə hesablayıb xəritəyə çeviririk.
+  const apBySupplier = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const row of finance.apSnapshot()) map.set(row.supplierId, row.amount);
+    return map;
+  }, [finance.suppliers, finance.purchases, finance.payments]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Budget vs actual
   const budgetVsActual = useMemo(() => {
@@ -652,6 +691,23 @@ export default function FinancePage() {
     });
   };
 
+  const saveBudget = () => {
+    if (!budgetEditor) return;
+    const incomeTarget = Number(budgetEditor.incomeTarget);
+    const expenseTarget = Number(budgetEditor.expenseTarget);
+    const profitTarget = Number(budgetEditor.profitTarget);
+    if (![incomeTarget, expenseTarget, profitTarget].every(v => Number.isFinite(v) && v >= 0)) {
+      setFinanceActionError('Büdcə rəqəmləri düzgün deyil.');
+      return;
+    }
+    setBudget(prev => {
+      const rest = prev.filter(b => b.month !== monthKey);
+      return [...rest, { month: monthKey, incomeTarget, expenseTarget, profitTarget }];
+    });
+    setBudgetEditor(null);
+    setFinanceActionError('');
+  };
+
   const addDailyLog = () => {
     const totalIncome = dailyForm.cashIn + dailyForm.cardIn + dailyForm.bankIn + dailyForm.debtCollected;
     const totalExpensesForDay = expenseSummary.filter(e => toDateKey(e.date) === dailyForm.date).reduce((s, e) => s + e.amount, 0);
@@ -796,7 +852,14 @@ export default function FinancePage() {
 
       {/* BUDGET & HEALTH & WARNINGS */}
       <section className="grid lg:grid-cols-2 gap-6">
-        <BudgetVsActual budgetData={budgetVsActual ?? undefined} onEditBudget={() => setBudget([...budget])} />
+        <BudgetVsActual budgetData={budgetVsActual ?? undefined} onEditBudget={() => {
+          const current = budget.find(b => b.month === monthKey);
+          setBudgetEditor({
+            incomeTarget: String(current?.incomeTarget ?? ''),
+            expenseTarget: String(current?.expenseTarget ?? ''),
+            profitTarget: String(current?.profitTarget ?? ''),
+          });
+        }} />
         <FinancialHealthScore score={healthScore} metrics={{ netMargin, inventoryTurnover: inventoryStats.potentialRevenue / (inventoryStats.totalCost || 1), liquidity: (revenue - totalExpenses) / (totalExpenses || 1) }} />
       </section>
       {warnings.length > 0 && <WarningPanel warnings={warnings} />}
@@ -893,7 +956,7 @@ export default function FinancePage() {
               <tbody>
                 {topProducts.map(row => (
                   <tr key={row.productId} className="border-b hover:bg-emerald-50/50">
-                    <td className="p-2 font-semibold">{row.name}</td>
+                    <td className="p-2 font-semibold"><Link href={`/admin/products/${row.productId}`} className="text-emerald-800 hover:underline">{row.name}</Link></td>
                     <td className="p-2">{row.categoryName}</td>
                     <td className="p-2">{row.soldQty}</td>
                     <td className="p-2 text-emerald-700">{formatCurrency(row.revenue)}</td>
@@ -921,13 +984,13 @@ export default function FinancePage() {
               <thead className="bg-slate-50 sticky top-0"><tr><th className="p-2">Ad</th><th>Telefon</th><th>Ödəniş müddəti</th><th>Borc</th>{canManageFinance && <th>İdarəetmə</th>}</tr></thead>
               <tbody>
                 {finance.suppliers.map(s => {
-                  const ap = finance.apSnapshot().find(x => x.supplierId === s.id);
+                  const apAmount = apBySupplier.get(s.id) ?? 0;
                   return (
                     <tr key={s.id} className="border-b hover:bg-emerald-50/40">
                       <td className="p-2 font-semibold">{s.name}{s.isActive === false && <span className="ml-2 text-xs text-slate-500">Arxivdə</span>}</td>
                       <td className="p-2">{s.phone || '—'}</td>
                       <td className="p-2">{s.paymentTermDays ?? 7} gün</td>
-                      <td className={`p-2 font-semibold ${ap?.amount ? 'text-rose-600' : 'text-emerald-600'}`}>{formatCurrency(ap?.amount || 0)}</td>
+                      <td className={`p-2 font-semibold ${apAmount ? 'text-rose-600' : 'text-emerald-600'}`}>{formatCurrency(apAmount)}</td>
                       {canManageFinance && <td className="p-2"><div className="flex flex-wrap gap-2">
                         <button type="button" className="underline" disabled={Boolean(financeAction)} onClick={() => {
                           setEditingSupplier(s.id);
@@ -1028,6 +1091,26 @@ export default function FinancePage() {
       </section>
 
       {!showSupplierModal && !showAccountModal && !showPurchaseModal && !showPaymentModal && financeActionError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-900">{financeActionError}</p>}
+      {/* BUDGET EDITOR MODAL */}
+      {budgetEditor && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-ui border border-ui-line bg-ui-surface p-6 shadow-2xl m-4">
+            <h2 className="text-xl font-bold text-slate-900 mb-1">Aylıq büdcə</h2>
+            <p className="text-xs text-slate-500 mb-4">{currentMonthLabel} · hədəf dəyərlər ₼ ilə</p>
+            <div className="space-y-3">
+              <Input label="Gəlir hədəfi (₼)" type="number" value={budgetEditor.incomeTarget} onChange={(val: string) => setBudgetEditor({ ...budgetEditor, incomeTarget: val })} />
+              <Input label="Xərc hədəfi (₼)" type="number" value={budgetEditor.expenseTarget} onChange={(val: string) => setBudgetEditor({ ...budgetEditor, expenseTarget: val })} />
+              <Input label="Mənfəət hədəfi (₼)" type="number" value={budgetEditor.profitTarget} onChange={(val: string) => setBudgetEditor({ ...budgetEditor, profitTarget: val })} />
+            </div>
+            <div className="flex justify-end gap-3 mt-4">
+              {financeActionError && <p role="alert" className="text-sm text-rose-700">{financeActionError}</p>}
+              <button type="button" onClick={() => { setBudgetEditor(null); setFinanceActionError(''); }} className="px-4 py-2 rounded-xl border border-ui-line text-slate-700 hover:bg-slate-50">Ləğv et</button>
+              <button type="button" onClick={saveBudget} className="px-4 py-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700">Yadda saxla</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* MODALS */}
       {showSupplierModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">

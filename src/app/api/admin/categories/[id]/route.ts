@@ -1,6 +1,7 @@
 // src/app/api/admin/categories/[id]/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidateTag } from 'next/cache';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { categories } from '@/lib/db/schema';
@@ -23,6 +24,9 @@ export async function GET(
   try {
     await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
     const { id } = await params;
+    if (!z.uuid().safeParse(id).success) {
+      return NextResponse.json({ error: 'Kateqoriya ID-si yanlışdır' }, { status: 400 });
+    }
 
     const category = await db.query.categories.findFirst({
       where: eq(categories.id, id),
@@ -90,6 +94,9 @@ export async function PUT(
     
     const { user } = session;
     const { id } = await params;
+    if (!z.uuid().safeParse(id).success) {
+      return NextResponse.json({ error: 'Kateqoriya ID-si yanlışdır' }, { status: 400 });
+    }
 
     const body = await request.json();
     const validated = updateCategorySchema.parse(body);
@@ -114,6 +121,32 @@ export async function PUT(
           { error: 'Bu slug artıq istifadə olunur' },
           { status: 400 }
         );
+      }
+    }
+
+    // parentId: özünə/əcdada dövrə və mövcudluq yoxlaması (kütləvi route ilə eyni qayda)
+    if (validated.parentId) {
+      if (validated.parentId === id) {
+        return NextResponse.json({ error: 'Kateqoriya özünə ana kateqoriya ola bilməz' }, { status: 400 });
+      }
+      let cursor: string | null = validated.parentId;
+      for (let depth = 0; cursor && depth < 50; depth++) {
+        if (cursor === id) {
+          return NextResponse.json({ error: 'Bu ana kateqoriya seçimi dövrə yaradır — qadağandır' }, { status: 400 });
+        }
+        const parent: { parentId: string | null } | null | undefined =
+          await db.query.categories.findFirst({
+            where: eq(categories.id, cursor),
+            columns: { parentId: true },
+          });
+        cursor = parent?.parentId ?? null;
+      }
+      const parentExists = await db.query.categories.findFirst({
+        where: eq(categories.id, validated.parentId),
+        columns: { id: true },
+      });
+      if (!parentExists) {
+        return NextResponse.json({ error: 'Seçilmiş ana kateqoriya tapılmadı' }, { status: 400 });
       }
     }
 
@@ -145,6 +178,10 @@ export async function PUT(
       .where(eq(categories.id, id))
       .returning();
 
+    revalidateTag('categories', { expire: 0 });
+    revalidateTag('category-tree', { expire: 0 });
+    revalidateTag('catalog', { expire: 0 });
+
     // Log audit event
     await logAudit({
       user: session.user,
@@ -170,6 +207,10 @@ export async function PUT(
         { error: 'Validasiya xətası', details: error.issues },
         { status: 400 }
       );
+    }
+        const dbError = error as { code?: string; cause?: { code?: string } };
+    if ((dbError?.code || dbError?.cause?.code) === '23505') {
+      return NextResponse.json({ error: 'Bu slug artıq istifadə olunur' }, { status: 409 });
     }
     logger.error('Admin category PUT error:', { error });
     return NextResponse.json({ error: 'Kateqoriya yenilənə bilmədi' }, { status: 500 });
@@ -208,6 +249,9 @@ export async function DELETE(
     
     const { user } = session;
     const { id } = await params;
+    if (!z.uuid().safeParse(id).success) {
+      return NextResponse.json({ error: 'Kateqoriya ID-si yanlışdır' }, { status: 400 });
+    }
 
     const searchParams = request.nextUrl.searchParams;
     const permanent = searchParams.get('permanent') === 'true';
@@ -252,6 +296,9 @@ export async function DELETE(
         success: true,
       });
       
+      revalidateTag('categories', { expire: 0 });
+      revalidateTag('category-tree', { expire: 0 });
+      revalidateTag('catalog', { expire: 0 });
       return NextResponse.json({ success: true, permanent: true });
     } else {
       // Arxivlə
@@ -281,6 +328,9 @@ export async function DELETE(
         success: true,
       });
 
+      revalidateTag('categories', { expire: 0 });
+      revalidateTag('category-tree', { expire: 0 });
+      revalidateTag('catalog', { expire: 0 });
       return NextResponse.json({ success: true, archived });
     }
   } catch (error) {

@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { ShoppingBag, RefreshCw, Home } from 'lucide-react'
 import { Button } from '@/components/atoms/button'
+import { reportClientError } from '@/lib/client-errors'
 
 export default function StorefrontError({
   error,
@@ -15,6 +16,7 @@ export default function StorefrontError({
   const router = useRouter()
   useEffect(() => {
     console.error('[Storefront Error]', error)
+    reportClientError(error, { digest: error.digest })
   }, [error])
 
   return (

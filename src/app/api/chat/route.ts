@@ -5,6 +5,7 @@ import { AuthError, optionalAuth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { chatMessages, chatSessions, notifications, users } from '@/lib/db/schema';
 import { logger } from '@/lib/logger';
+import { sendRealtimeNotification } from '@/lib/pusher/server';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 
 const headers = { 'Cache-Control': 'private, no-store' };
@@ -70,11 +71,17 @@ export async function POST(request: NextRequest) {
           eq(users.isActive, true), eq(users.isBlocked, false),
           inArray(users.role, ['ADMIN', 'SUPERADMIN', 'MANAGER']),
         ));
-        if (staff.length) await tx.insert(notifications).values(staff.map(member => ({
-          userId: member.id, type: 'SYSTEM', title: 'Yeni dəstək mesajı',
-          message: 'Mağazanın dəstək bölməsində cavab gözləyən mesaj var.',
-          refType: 'MESSAGE', refId: session.id, channel: 'APP',
-        })));
+        if (staff.length) {
+          const staffNotices = await tx.insert(notifications).values(staff.map(member => ({
+            userId: member.id, type: 'SYSTEM', title: 'Yeni dəstək mesajı',
+            message: 'Mağazanın dəstək bölməsində cavab gözləyən mesaj var.',
+            refType: 'MESSAGE', refId: session.id, channel: 'APP',
+          }))).returning({ userId: notifications.userId, type: notifications.type, title: notifications.title, message: notifications.message, refId: notifications.refId, refType: notifications.refType });
+          staffNotices.forEach(notice => void sendRealtimeNotification(notice.userId, {
+            type: notice.type, title: notice.title, message: notice.message,
+            refId: notice.refId ?? undefined, refType: notice.refType ?? undefined,
+          }));
+        }
       }
       return { message, status: 201 };
     });

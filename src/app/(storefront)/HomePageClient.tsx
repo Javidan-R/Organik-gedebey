@@ -44,7 +44,7 @@ import {
 import { HomeTablePlanner } from '@/components/storefront/table/HomeTablePlanner';
 import { HomeShoppingGuide } from './HomeShoppingGuide';
 import { HomePastureCallToAction, HomeTestimonials, HomeValues } from '@/components/ui/organisms/HomePastureSections';
-import { LazySection } from '@/components/ui/molecules/LazySection';
+import { LazySection, RevealItem } from '@/components/ui/molecules/LazySection';
 import { HomePageIntro } from './HomePageIntro';
 import { HomeSectionFrame } from '@/components/storefront/home/HomeSectionFrame';
 import { SocialFollow } from '@/components/storefront/SocialFollow';
@@ -151,9 +151,9 @@ const HomeProductList = memo(function HomeProductList({
   return (
     <div className="home-product-grid grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4 lg:gap-5">
       {items.map((product, index) => (
-        <div key={product.id} className="home-product-reveal min-w-0">
+        <RevealItem key={product.id} as="div" className="home-product-reveal min-w-0" index={index}>
           <RusticProductCard product={product} currency="AZN" addToCart={addToCart} index={index} />
-        </div>
+        </RevealItem>
       ))}
     </div>
   );
@@ -592,7 +592,7 @@ export function HomePageClient({
           Məhsullar yenilənmədi. Yenidən yoxlamaq üçün <button onClick={handleRefetch}>cəhd edin</button>.
         </div>
       )}
-      {layout.map(placement => <HomeSectionFrame key={placement.id} placement={placement}>{sections[placement.id]}</HomeSectionFrame>)}
+      {layout.map((placement, index) => <HomeSectionFrame key={placement.id} placement={placement} index={index}>{sections[placement.id]}</HomeSectionFrame>)}
       {ui.storySession && (
         <FreshTodayStoryModal
           open

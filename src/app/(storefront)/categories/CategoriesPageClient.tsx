@@ -328,11 +328,7 @@ export function CategoriesPageClient({ initialCategories, siteTitle }: { initial
               </button>
 
               <button
-                onClick={() => {
-                  setShowFeatured(false);
-                  setShowOnlyPopulated(true);
-                  setSearch("");
-                }}
+                onClick={clearAllFilters}
                 className="text-xs text-emerald-600 hover:text-emerald-700 font-medium hidden sm:block"
               >
                 Sıfırla

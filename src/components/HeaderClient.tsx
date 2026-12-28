@@ -17,7 +17,6 @@ import {
 import {
   motion,
   MotionConfig,
-  useReducedMotion,
 } from '@/lib/motion';
 import {
   Search,
@@ -40,7 +39,6 @@ import {
 
 import { useApp } from '@/lib/store';
 import { useBasketStore } from '@/stores/basketStore';
-import { useBelowBreakpoint } from '@/hooks/useIsMobile';
 import { openCommandPalette } from '@/lib/command-palette';
 import { MAIN_NAV_ITEMS } from '@/const/navigation';
 import { storefrontContacts } from '@/lib/storefront-contact';
@@ -141,8 +139,6 @@ interface HeaderClientProps {
 
 export function HeaderClient({ categories, brand, navItems: customNavItems }: HeaderClientProps) {
   const pathname = usePathname();
-  const isMobile = useBelowBreakpoint(1024);
-  const reduceMotion = useReducedMotion();
 
   // Store məlumatları (optimallaşdırılmış)
   const storefrontConfig = useApp(useShallow(({ storefrontConfig }) => ({
@@ -169,14 +165,10 @@ export function HeaderClient({ categories, brand, navItems: customNavItems }: He
   const whatsappUrl = links[0].href;
   const pickupHours = pickupOpeningHours(storefrontConfig?.working_hours);
 
-  // The server sends the ordered list so hydration is independent of browser locale data.
-  const topCategories = useMemo(() => categories.slice(0, 8), [categories]);
-
   // UI state
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
-  const scrollRef = useRef<HTMLElement>(null);
 
   // Scroll effekti
   useEffect(() => {
@@ -186,49 +178,9 @@ export function HeaderClient({ categories, brand, navItems: customNavItems }: He
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  // Mobil kateqoriya lentində aktiv elementi mərkəzə gətir
-  useEffect(() => {
-    if (!scrollRef.current || !isMobile) return;
-    const activeEl = scrollRef.current.querySelector('[data-active="true"]');
-    if (activeEl) {
-      const strip = scrollRef.current;
-      const left = activeEl.getBoundingClientRect().left - strip.getBoundingClientRect().left;
-      strip.scrollTo({ left: strip.scrollLeft + left - (strip.clientWidth - activeEl.clientWidth) / 2, behavior: 'instant' });
-    }
-  }, [pathname, topCategories, isMobile, reduceMotion]);
-
   // Handlerlər
   const closeCategories = useCallback(() => setCategoriesOpen(false), []);
   const closeMobile = useCallback(() => setMobileOpen(false), []);
-
-  const showCategoryRail = pathname === '/' || pathname === '/products' || pathname.startsWith('/categories');
-
-  const renderCategoryRail = (withRef = false) => (
-    <nav className="header-category-rail" ref={withRef ? scrollRef : undefined} aria-label="Məhsul kateqoriyaları">
-      <Link href="/categories" data-active={pathname === '/categories'} aria-current={pathname === '/categories' ? 'page' : undefined}>
-        <Grid2X2 size={16} aria-hidden="true" /> Bütün kateqoriyalar
-      </Link>
-      {topCategories.slice(0, 4).map(category => {
-        const href = `/categories/${category.slug || category.id}`;
-        const active = pathname === href;
-        return <Link key={category.id} href={href} prefetch={false} data-active={active} aria-current={active ? 'page' : undefined}>
-          {category.name}
-        </Link>;
-      })}
-      {categories.length > 4 && (
-        <button
-          type="button"
-          onClick={isMobile ? () => setMobileOpen(true) : () => setCategoriesOpen(true)}
-          aria-label="Daha çox kateqoriya"
-          aria-expanded={isMobile ? mobileOpen : categoriesOpen}
-          aria-controls={isMobile ? 'yaylaq-mobile-menu' : 'header-category-panel'}
-          className="category-rail-more"
-        >
-          Daha çox kateqoriya <ChevronDown size={14} aria-hidden="true" />
-        </button>
-      )}
-    </nav>
-  );
 
   // ─── Desktop Layout ──────────────────────────────────────────
   const desktop = (
@@ -345,12 +297,6 @@ export function HeaderClient({ categories, brand, navItems: customNavItems }: He
                             animate={{ opacity: 1 }}
                           />
                         )}
-                        {!isActive && (
-                          <motion.div
-                            className="absolute bottom-0 left-1/2 -translate-x-1/2 w-0 h-0.5 bg-[#e7d9a4] rounded-full group-hover:w-8 transition-all duration-300"
-                            transition={{ type: 'spring', stiffness: 300 }}
-                          />
-                        )}
                       </Link>
                     );
                   })}
@@ -398,14 +344,6 @@ export function HeaderClient({ categories, brand, navItems: customNavItems }: He
               </div>
             </motion.div>
 
-            {/* Alt menyu — əlaqə düymələri + kateqoriya zolağı */}
-            {showCategoryRail && (
-              <div className="yaylaq-header-submenu">
-                <div className="container-page yaylaq-header-submenu-inner">
-                  {renderCategoryRail()}
-                </div>
-              </div>
-            )}
           </div>
         </motion.header>
 
@@ -456,11 +394,6 @@ export function HeaderClient({ categories, brand, navItems: customNavItems }: He
         </motion.div>
 
       </motion.header>
-      {showCategoryRail && (
-        <div className="yaylaq-header-submenu yaylaq-header-submenu--mobile">
-          {renderCategoryRail(true)}
-        </div>
-      )}
 
       </div>
       <MobileStoreMenu

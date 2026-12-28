@@ -32,16 +32,20 @@ export function useAllOrders() {
   return useQuery({
     queryKey: ['finance', 'all-orders'],
     queryFn: async ({ signal }) => {
-      const all: FinanceOrder[] = [];
-      let page = 1;
-      let totalPages = 1;
-      do {
-        const data = await adminFetch<OrdersPage>(`/api/orders?limit=100&page=${page}`, { signal });
-        all.push(...(data.orders ?? []));
-        totalPages = Math.min(MAX_PAGES, Math.max(1, Number(data.pagination?.totalPages) || 1));
-        page += 1;
-      } while (page <= totalPages);
-      return all;
+      // Əvvəlcə 1-ci səhifədən ümumi səhifə sayını öyrənirik.
+      const first = await adminFetch<OrdersPage>(`/api/orders?limit=100&page=1`, { signal });
+      const totalPages = Math.min(MAX_PAGES, Math.max(1, Number(first.pagination?.totalPages) || 1));
+      const pages = [first.orders ?? []];
+      // Qalan səhifələri 4-lüqlə paralel yükləyirik — 50 ardıcıl sorğu əvəzinə.
+      for (let start = 2; start <= totalPages; start += 4) {
+        const batch = await Promise.all(
+          Array.from({ length: Math.min(4, totalPages - start + 1) }, (_, i) =>
+            adminFetch<OrdersPage>(`/api/orders?limit=100&page=${start + i}`, { signal })
+              .then(data => data.orders ?? [])),
+        );
+        pages.push(...batch);
+      }
+      return pages.flat();
     },
     staleTime: 60_000,
     refetchOnWindowFocus: false,

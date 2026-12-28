@@ -6,10 +6,12 @@ import { requireAuth, AuthError } from '@/lib/auth'
 import { requireCsrf } from '@/lib/csrf'
 import { db } from '@/lib/db'
 import { expenses } from '@/lib/db/schema'
-import { eq, gte, lte, sql, desc, and, like, type SQL } from 'drizzle-orm'
+import { eq, gte, lt, sql, desc, and, ilike, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
+import { optionalMediaUrl } from '@/lib/validations/media-url'
 import { logger } from '@/lib/logger';
 import { parsePaginationParams } from '@/lib/validation';
+import { businessDayRange, isBusinessDate } from '@/lib/commerce/reporting';
 
 const createExpenseSchema = z.object({
   category: z.enum(['SUPPLIES', 'DELIVERY', 'RENT', 'UTILITIES', 'SALARIES', 'MARKETING', 'OTHER']),
@@ -17,7 +19,7 @@ const createExpenseSchema = z.object({
   amount: z.string().regex(/^\d{1,8}(?:\.\d{1,2})?$/).refine(value => Number(value) > 0),
   date: z.iso.date().optional(),
   paymentMethod: z.string().optional(),
-  receiptUrl: z.string().url().optional().or(z.literal('')),
+  receiptUrl: optionalMediaUrl,
 })
 
 export async function GET(request: NextRequest) {
@@ -48,14 +50,17 @@ export async function GET(request: NextRequest) {
       if (!value) return NextResponse.json({ error: 'Filtr dəyəri düzgün deyil' }, { status: 400 });
       conditions.push(eq(expenses.category, value));
     }
-    if (dateFrom) conditions.push(gte(expenses.date, new Date(dateFrom)))
+    if (dateFrom) {
+      if (!isBusinessDate(dateFrom)) return NextResponse.json({ error: 'Tarix aralığı düzgün deyil' }, { status: 400 });
+      conditions.push(gte(expenses.date, businessDayRange(dateFrom).start))
+    }
     if (dateTo) {
-      const endDate = new Date(dateTo)
-      endDate.setHours(23, 59, 59, 999)
-      conditions.push(lte(expenses.date, endDate))
+      if (!isBusinessDate(dateTo)) return NextResponse.json({ error: 'Tarix aralığı düzgün deyil' }, { status: 400 });
+      conditions.push(lt(expenses.date, businessDayRange(dateTo).end))
     }
     if (search) {
-      conditions.push(like(expenses.description, `%${search}%`))
+      const term = `%${search.replace(/[\\%_]/g, '\\$&')}%`;
+      conditions.push(ilike(expenses.description, term))
     }
 
     const offset = (page - 1) * limit

@@ -86,12 +86,24 @@ export default function CategoryPageClient({ slug, categoryId, initialData }: { 
   const addToCart = useApp((state) => state.addToCart)
   const storefrontConfig = useApp((state) => state.storefrontConfig)
   const currency = storefrontConfig?.currency || 'AZN'
-  
+
+  // Qiymət yuxarı həddi məhsullardan hesablanır — əvvəl slider max=500
+  // sərt kod olduğundan 500₼-dən bahalı məhsullar həmişə gizlənirdi.
+  const priceCeiling = useMemo(() => {
+    if (!products?.length) return 500
+    let top = 0
+    for (const product of products) {
+      top = Math.max(top, productOffer(product).price)
+    }
+    return Math.max(500, Math.ceil(top / 50) * 50)
+  }, [products])
+
   // UI state
   const [searchTerm, setSearchTerm] = useState('')
   const [sortBy, setSortBy] = useState<'recent' | 'price_asc' | 'price_desc' | 'rating' | 'discount'>('recent')
   const [minPrice, setMinPrice] = useState(0)
-  const [maxPrice, setMaxPrice] = useState(500)
+  const [maxPrice, setMaxPrice] = useState<number | null>(null) // null = limitsiz
+  const effectiveMaxPrice = maxPrice ?? priceCeiling
   const [showOnlyInStock, setShowOnlyInStock] = useState(false)
   const [onlyDiscounted, setOnlyDiscounted] = useState(false)
   const [minRating, setMinRating] = useState<0 | 3 | 4>(0)
@@ -99,7 +111,7 @@ export default function CategoryPageClient({ slug, categoryId, initialData }: { 
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
   const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(false)
   const [productWindow, setProductWindow] = useState({ key: '', count: 12 })
-  const windowKey = JSON.stringify([searchTerm, sortBy, minPrice, maxPrice, showOnlyInStock, onlyDiscounted, minRating, onlyNew, viewMode])
+  const windowKey = JSON.stringify([searchTerm, sortBy, minPrice, showOnlyInStock, onlyDiscounted, minRating, onlyNew, viewMode, effectiveMaxPrice])
   const visibleCount = productWindow.key === windowKey ? productWindow.count : 12
   
   const category = catalog.data?.categories.find(item => item.id === categoryId)
@@ -116,7 +128,7 @@ export default function CategoryPageClient({ slug, categoryId, initialData }: { 
       const offer = productOffer(product, undefined, at)
       const rating = approvedRating(product)
       if ((showOnlyInStock && !offer.available) || (onlyDiscounted && offer.price >= offer.basePrice)) return []
-      if (offer.price < minPrice || (maxPrice < 500 && offer.price > maxPrice) || rating < minRating) return []
+      if (offer.price < Math.min(minPrice, effectiveMaxPrice) || offer.price > effectiveMaxPrice || rating < minRating) return []
       return [{ product, offer, rating, createdAt }]
     })
     return matching.sort((a, b) => {
@@ -126,21 +138,21 @@ export default function CategoryPageClient({ slug, categoryId, initialData }: { 
       if (sortBy === 'discount') return b.offer.discountPercent - a.offer.discountPercent
       return b.createdAt - a.createdAt
     }).map(item => item.product)
-  }, [category, products, catalogTime, searchTerm, sortBy, minPrice, maxPrice, showOnlyInStock, onlyDiscounted, minRating, onlyNew])
+  }, [category, products, catalogTime, searchTerm, sortBy, minPrice, effectiveMaxPrice, showOnlyInStock, onlyDiscounted, minRating, onlyNew])
 
   const displayedProducts = filteredProducts.slice(0, visibleCount)
   const hasMore = filteredProducts.length > visibleCount
   
   // Filterlərin sayı (aktiv filter sayı)
   const activeFilterCount = [
-    showOnlyInStock, onlyDiscounted, onlyNew, minRating > 0, searchTerm !== '', minPrice > 0 || maxPrice < 500
+    showOnlyInStock, onlyDiscounted, onlyNew, minRating > 0, searchTerm !== '', minPrice > 0 || maxPrice !== null
   ].filter(Boolean).length
   
   // Filterləri sıfırla
   const clearAllFilters = useCallback(() => {
     setSearchTerm('')
     setMinPrice(0)
-    setMaxPrice(500)
+    setMaxPrice(null)
     setShowOnlyInStock(false)
     setOnlyDiscounted(false)
     setMinRating(0)
@@ -297,8 +309,8 @@ export default function CategoryPageClient({ slug, categoryId, initialData }: { 
               {onlyDiscounted && <ActiveFilterPill label="Endirimlilər" onRemove={() => setOnlyDiscounted(false)} />}
               {onlyNew && <ActiveFilterPill label="Yeni gələnlər" onRemove={() => setOnlyNew(false)} />}
               {minRating > 0 && <ActiveFilterPill label={`${minRating}+ ulduz`} onRemove={() => setMinRating(0)} />}
-              {(minPrice > 0 || maxPrice < 500) && (
-                <ActiveFilterPill label={`Qiymət: ${minPrice}₼ - ${maxPrice}₼`} onRemove={() => { setMinPrice(0); setMaxPrice(500) }} />
+              {(minPrice > 0 || maxPrice !== null) && (
+                <ActiveFilterPill label={`Qiymət: ${minPrice}₼ - ${effectiveMaxPrice}₼`} onRemove={() => { setMinPrice(0); setMaxPrice(null) }} />
               )}
               <button onClick={clearAllFilters} className="text-xs text-emerald-600 font-semibold hover:underline">Hamısını təmizlə</button>
             </motion.div>
@@ -323,7 +335,7 @@ export default function CategoryPageClient({ slug, categoryId, initialData }: { 
                   <input
                     type="range"
                     min={0}
-                    max={500}
+                    max={priceCeiling}
                     value={minPrice}
                     onChange={(e) => setMinPrice(Number(e.target.value))}
                     className="w-full accent-emerald-600"
@@ -331,14 +343,14 @@ export default function CategoryPageClient({ slug, categoryId, initialData }: { 
                   <input
                     type="range"
                     min={0}
-                    max={500}
-                    value={maxPrice}
+                    max={priceCeiling}
+                    value={effectiveMaxPrice}
                     onChange={(e) => setMaxPrice(Number(e.target.value))}
                     className="w-full accent-emerald-600"
                   />
                   <div className="flex justify-between text-sm font-medium text-emerald-700">
                     <span>{minPrice} ₼</span>
-                    <span>{maxPrice} ₼</span>
+                    <span>{effectiveMaxPrice} ₼</span>
                   </div>
                 </div>
               </div>
@@ -507,9 +519,9 @@ export default function CategoryPageClient({ slug, categoryId, initialData }: { 
               <div className="space-y-6">
                 <div>
                   <label className="text-sm font-bold block mb-2">Qiymət aralığı</label>
-                  <input type="range" min={0} max={500} value={minPrice} onChange={(e) => setMinPrice(Number(e.target.value))} className="w-full" />
-                  <input type="range" min={0} max={500} value={maxPrice} onChange={(e) => setMaxPrice(Number(e.target.value))} className="w-full mt-2" />
-                  <div className="flex justify-between text-sm mt-2">{minPrice}₼ - {maxPrice}₼</div>
+                  <input type="range" min={0} max={priceCeiling} value={minPrice} onChange={(e) => setMinPrice(Number(e.target.value))} className="w-full" />
+                  <input type="range" min={0} max={priceCeiling} value={effectiveMaxPrice} onChange={(e) => setMaxPrice(Number(e.target.value))} className="w-full mt-2" />
+                  <div className="flex justify-between text-sm mt-2">{minPrice}₼ - {effectiveMaxPrice}₼</div>
                 </div>
                 <label className="flex items-center gap-2"><input type="checkbox" checked={showOnlyInStock} onChange={() => setShowOnlyInStock(!showOnlyInStock)} /> Yalnız stokda</label>
                 <label className="flex items-center gap-2"><input type="checkbox" checked={onlyDiscounted} onChange={() => setOnlyDiscounted(!onlyDiscounted)} /> Endirimlilər</label>

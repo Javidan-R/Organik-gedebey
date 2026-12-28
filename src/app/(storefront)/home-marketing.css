@@ -1002,7 +1002,7 @@
   .market-gift-float {
     animation:none
   }
-  .market-delivery-bar span,.market-occasion-tabs button,.market-occasion-photo>img,.market-gift-basket,.market-add-selection,.market-gift-primary {
+  .market-delivery-bar span,.market-occasion-tabs button,.market-occasion-photo>img,.market-gift-basket,.market-add-selection,.market-gift-primary,.market-planner-trust-link,.market-planner-trust-link svg {
     transition:none!important
   }
 }
@@ -1082,9 +1082,10 @@
 .market-planner-trust{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;margin-top:18px;padding-top:16px;border-top:1px dashed #dfe6d5;font-size:11px;font-weight:700;color:#6d7a60}
 .market-planner-trust>span{display:inline-flex;align-items:center;gap:6px}
 .market-planner-trust>span svg{color:#4e7a44}
-.market-planner-trust-link{margin-left:auto;display:inline-flex;align-items:center;gap:5px;color:#3e6b37;font-weight:800;text-decoration:none}
-.market-planner-trust-link:hover{gap:9px}
-.market-planner-trust-link{transition:gap .2s}
+.market-planner-trust-link{margin-left:auto;display:inline-flex;align-items:center;gap:5px;color:#3e6b37;font-weight:800;text-decoration:none;transition:color .2s}
+.market-planner-trust-link svg{transition:transform .25s var(--easing-standard,ease-out)}
+.market-planner-trust-link:hover{color:#2c5a2b}
+.market-planner-trust-link:hover svg{transform:translateX(3px)}
 
 @media(prefers-reduced-motion:reduce){
   .market-deco-item,.market-kenburns{animation:none}

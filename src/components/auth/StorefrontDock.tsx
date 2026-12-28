@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '@/lib/store';
 import { storefrontContacts } from '@/lib/storefront-contact';
+import APP_CONFIG from '@/lib/config';
 import './storefront-mobile.css';
 
 const ICONS: Record<string, typeof House> = {
@@ -22,6 +23,15 @@ const ICONS: Record<string, typeof House> = {
 const SOCIAL_ICONS: Record<string, typeof Camera> = {
   Instagram: Camera, Facebook: ThumbsUp, Telegram: Send, YouTube: Tv, X: AtSign, TikTok: Music2,
 };
+
+// Admin/env konfiqurasiyası boş olduqda APP_CONFIG.social default-ları fallback kimi işləyir
+const FALLBACK_SOCIALS = [
+  { label: 'Instagram', href: APP_CONFIG.social.instagram },
+  { label: 'Facebook', href: APP_CONFIG.social.facebook },
+  { label: 'Telegram', href: APP_CONFIG.social.telegram },
+  { label: 'YouTube', href: APP_CONFIG.social.youtube },
+  { label: 'X', href: APP_CONFIG.social.twitter },
+] as const;
 
 const fallbackLinks = [
   { href: '/', label: 'Ana səhifə', icon: House },
@@ -45,7 +55,11 @@ export function StorefrontDock({ showContact = false }: { showContact?: boolean 
   const links = customLinks.length ? [...new Map(customLinks.map(item => [item.href, item])).values()] : fallbackLinks;
 
   const whatsapp = contacts.find(link => link.label === 'WhatsApp');
-  const socials = contacts.filter(link => link.label !== 'WhatsApp');
+  const configuredLabels = new Set(contacts.map(link => link.label));
+  const socials = [
+    ...contacts.filter(link => link.label !== 'WhatsApp'),
+    ...FALLBACK_SOCIALS.filter(link => link.href && !configuredLabels.has(link.label)),
+  ];
   const hasContact = Boolean(whatsapp && config.enableWhatsappButton !== false) || Boolean(phone);
 
   // Panel — xarici klik, Escape və səhifə keçidində bağlanır
@@ -106,6 +120,7 @@ export function StorefrontDock({ showContact = false }: { showContact?: boolean 
           </div>
           {socials.length > 0 && (
             <div className="dock-contact-socials" role="group" aria-label="Sosial şəbəkələr">
+              <span className="dock-contact-socials-label">Bizi izləyin</span>
               {socials.map((link, index) => {
                 const Icon = SOCIAL_ICONS[link.label] ?? MessageCircle;
                 const external = /^https?:/.test(link.href);

@@ -12,7 +12,6 @@ export async function POST(request: NextRequest) {
       : await requireAuth(request, [
       'ADMIN', 'SUPERADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'SELLER',
     ]);
-
     const updated = await NotificationService.markAllAsRead(user.id);
 
     return NextResponse.json(

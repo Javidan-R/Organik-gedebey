@@ -34,6 +34,8 @@ type OrderDetail = OrderOverview & {
   cancellationReason: string | null;
   items: {
     id: string;
+    productId: string | null;
+    basketId: string | null;
     productName: string;
     variantName: string | null;
     qty: number;
@@ -166,7 +168,11 @@ export default function AdminOrderDetailPage() {
                       : <span className="grid h-full w-full place-items-center text-slate-300"><ImageOff size={18} /></span>}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <strong className="block truncate">{item.productName}</strong>
+                    <strong className="block truncate">
+                      {item.productId
+                        ? <Link href={`/admin/products/${item.productId}`} className="text-emerald-800 hover:underline">{item.productName}</Link>
+                        : item.productName}
+                    </strong>
                     {item.variantName && <span className="text-slate-600">{item.variantName}</span>}
                     <p className="text-slate-600">{item.qty} × {analyticsMoney(item.priceAtOrder)}</p>
                   </div>

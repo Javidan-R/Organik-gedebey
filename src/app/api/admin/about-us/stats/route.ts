@@ -1,5 +1,6 @@
 // src/app/api/admin/about-us/stats/route.ts (full refactored)
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidateTag } from 'next/cache';
 import { db } from '@/lib/db';
 import { aboutUsStats } from '@/lib/db/schema';
 import { asc } from 'drizzle-orm';
@@ -51,6 +52,7 @@ export async function POST(request: NextRequest) {
       })
       .returning();
 
+    revalidateTag('about-us', { expire: 0 });
     return NextResponse.json(newStat, { status: 201 });
   } catch (error) {
     if (error instanceof AuthError) {

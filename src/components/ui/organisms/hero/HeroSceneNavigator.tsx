@@ -88,7 +88,7 @@ export function HeroSceneNavigator({ scenes, active, reduced, onSelect }: Props)
 
       <div className={styles.progressWrap} aria-hidden="true">
         <div className={styles.progressTrack}>
-          <div className={styles.progressFill} style={{ width: `${progress}%` }} />
+          <div className={styles.progressFill} style={{ transform: `scaleX(${progress / 100})` }} />
         </div>
         <span className={styles.progressLabel}>{active + 1} / {scenes.length}</span>
       </div>

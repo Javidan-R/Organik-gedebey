@@ -1,7 +1,7 @@
 'use client';
 
 import { useIntersectionObserver } from '@/hooks/useIntersectionObserver';
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 
 /**
  * LazySection — aşağıda qalan ağır bölmələri viewport-a yaxınlaşana qədər mount etmir.
@@ -86,24 +86,40 @@ export function LazySection({ children, minHeight = 340, className, id, rootMarg
 type RevealItemProps = {
   children: ReactNode;
   className?: string;
-  /** Stagger delay (ms) — siyahılarda kaskad effekti üçün. */
+  /** Stagger delay (ms) — siyahılarda kaskad effekti üçün. `index` veriləndə üstündür. */
   delay?: number;
+  /** Siyahı indeksi — `delay` verilməyibsə `index * stagger` hesablanır (40–60ms aralığı). */
+  index?: number;
+  /** Index-based stagger addımı (ms) — default 48ms. */
+  stagger?: number;
   as?: 'div' | 'li' | 'article';
 };
 
 /**
  * RevealItem — IntersectionObserver əsaslı scroll-reveal.
- * `animation-timeline: view()` dəstəkləməyən brauzerlərdə (iOS Safari!)
- * kartların "heç hərəkət etməməsi" problemini həll edir. Dəstəkləyən
- * brauzerlərdə CSS tərəfdə fallback deaktiv olunur — iki animasiya toqquşmur.
+ * Spec: opacity 0→1 + translateY(12px→0), 300ms, bir dəfə trigger,
+ * reduced-motion-da CSS tərəfdə animasiya söndürülür.
+ * IO dəstəklənmirsə element birbaşa görünür (məzmum itmir).
  */
-export function RevealItem({ children, className, delay = 0, as: Tag = 'div' }: RevealItemProps) {
+export function RevealItem({ children, className, delay, index, stagger = 48, as: Tag = 'div' }: RevealItemProps) {
   const { ref, isVisible } = useIntersectionObserver({ rootMargin: '60px 0px', threshold: 0.05 });
+  /* IO dəstəklənmirsə element görünür qalır (məzmum itmir).
+     useSyncExternalStore: server snapshot `true` qaytarır → SSR/ hydration
+     eyni gizli vəziyyəti verir, IO-suz brauzerdə hydration-dan sonra
+     birbaşa `is-visible` əlavə olunur (setState-in-effect lazım deyil). */
+  const ioSupported = useSyncExternalStore(
+    () => () => {},
+    () => typeof IntersectionObserver !== 'undefined',
+    () => true,
+  );
+  /* Index cap 8 — uzun siyahılarda son item-lar çox gecikmir (max ~384ms) */
+  const effectiveDelay = delay ?? (index !== undefined ? Math.min(index, 8) * stagger : 0);
+  const revealed = isVisible || !ioSupported;
   return (
     <Tag
       ref={ref as never}
-      className={[className, 'ui-reveal', isVisible ? 'is-visible' : ''].filter(Boolean).join(' ')}
-      style={delay ? ({ '--reveal-delay': `${delay}ms` } as CSSProperties) : undefined}
+      className={[className, 'ui-reveal', revealed ? 'is-visible' : ''].filter(Boolean).join(' ')}
+      style={effectiveDelay ? ({ '--reveal-delay': `${effectiveDelay}ms` } as CSSProperties) : undefined}
     >
       {children}
     </Tag>

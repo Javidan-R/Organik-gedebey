@@ -73,10 +73,12 @@
   text-decoration: none;
   border-bottom: 1.5px solid color-mix(in srgb, var(--sf-primary) 35%, transparent);
   padding-block-end: .15rem;
-  transition: gap .25s ease, border-color .25s ease;
+  transition: border-color .25s ease;
 }
 
-.allLink:hover { gap: .55rem; border-color: var(--sf-primary); }
+.allLink svg { transition: transform .25s var(--easing-standard, ease-out); }
+.allLink:hover { border-color: var(--sf-primary); }
+.allLink:hover svg { transform: translate(2px, -2px); }
 
 /* ─── Tab rail ───────────────────────────────────────────────── */
 .collection { display: grid; min-width: 0; gap: .8rem; }
@@ -592,7 +594,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tab, .emptyCta, .contents li { transition: none !important; animation: none !important; }
+  .tab, .emptyCta, .contents li, .allLink, .allLink svg { transition: none !important; animation: none !important; }
 }
 
 .section[data-placement='cart'] {

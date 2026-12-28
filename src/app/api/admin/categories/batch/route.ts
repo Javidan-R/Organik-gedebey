@@ -1,12 +1,15 @@
 // src/app/api/admin/categories/batch/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidateTag } from 'next/cache';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { categories } from '@/lib/db/schema';
 import { inArray } from 'drizzle-orm';
 import { logger } from '@/lib/logger';
 import { requireCsrf } from '@/lib/csrf';
+import { logAudit } from '@/lib/audit';
+import { getClientIp } from '@/lib/rate-limit';
 import { z } from 'zod';
 
 const batchSchema = z.object({
@@ -99,6 +102,23 @@ export async function POST(request: NextRequest) {
 
       default:
         return NextResponse.json({ error: 'Dəstəklənməyən əməliyyat' }, { status: 400 });
+    }
+
+    if (['archive', 'unarchive', 'activate', 'deactivate', 'delete'].includes(action)) {
+      revalidateTag('categories', { expire: 0 });
+      revalidateTag('category-tree', { expire: 0 });
+      revalidateTag('catalog', { expire: 0 });
+    }
+    if (action === 'delete') {
+      await logAudit({
+        user,
+        action: 'CATEGORY_DELETE',
+        resource: 'CATEGORY',
+        details: { batch: true, count: result.length },
+        ipAddress: getClientIp(request),
+        userAgent: request.headers.get('user-agent') || undefined,
+        success: true,
+      }).catch(() => {});
     }
 
     return NextResponse.json({

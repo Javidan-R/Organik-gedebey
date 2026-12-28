@@ -34,3 +34,35 @@ export type VitalSummary = {
 export function formatVitalValue(name: string, value: number): string {
   return name === 'CLS' ? value.toFixed(3) : `${Math.round(value)} ms`;
 }
+
+/* Core Web Vitals “good / needs-improvement / poor” həddiyatları (web.dev standartı). */
+const thresholds: Record<VitalName, [number, number]> = {
+  LCP: [2500, 4000],
+  FCP: [1800, 3000],
+  FID: [100, 300],
+  INP: [200, 500],
+  CLS: [0.1, 0.25],
+  TTFB: [800, 1800],
+};
+
+export function vitalRatingFor(name: VitalName, value: number) {
+  const [good, poor] = thresholds[name];
+  if (value <= good) return 'good' as const;
+  if (value <= poor) return 'needs-improvement' as const;
+  return 'poor' as const;
+}
+
+export const vitalMeta: Record<VitalName, { label: string; unit: string; hint: string }> = {
+  LCP: { label: 'Ən böyük məzmun (LCP)', unit: 'ms', hint: 'Yaxşı ≤ 2.5s · Zəif > 4s' },
+  FCP: { label: 'İlk məzmun (FCP)', unit: 'ms', hint: 'Yaxşı ≤ 1.8s · Zəif > 3s' },
+  FID: { label: 'İlk gecikmə (FID)', unit: 'ms', hint: 'Yaxşı ≤ 100ms · Zəif > 300ms' },
+  INP: { label: 'Əsas interaktivlik (INP)', unit: 'ms', hint: 'Yaxşı ≤ 200ms · Zəif > 500ms' },
+  CLS: { label: 'Layout dəyişməsi (CLS)', unit: '', hint: 'Yaxşı ≤ 0.1 · Zəif > 0.25' },
+  TTFB: { label: 'İlk bayt (TTFB)', unit: 'ms', hint: 'Yaxşı ≤ 800ms · Zəif > 1.8s' },
+};
+
+export const vitalRatingLabels: Record<(typeof vitalRatings)[number], string> = {
+  good: 'Yaxşı',
+  'needs-improvement': 'Orta',
+  poor: 'Zəif',
+};

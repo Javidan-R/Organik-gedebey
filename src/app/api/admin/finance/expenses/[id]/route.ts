@@ -8,6 +8,7 @@ import { db } from '@/lib/db'
 import { expenses } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
+import { optionalMediaUrl } from '@/lib/validations/media-url'
 import { logger } from '@/lib/logger';
  
 const updateExpenseSchema = z.object({
@@ -16,7 +17,7 @@ const updateExpenseSchema = z.object({
   amount: z.string().regex(/^\d{1,8}(?:\.\d{1,2})?$/).refine(value => Number(value) > 0).optional(),
   date: z.iso.date().optional(),
   paymentMethod: z.string().optional(),
-  receiptUrl: z.string().url().optional().or(z.literal('')),
+  receiptUrl: optionalMediaUrl,
 })
 
 export async function GET(

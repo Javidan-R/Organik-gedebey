@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { adminFetch } from '@/lib/fetch-admin'
+import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { aboutUsEndpoints, type AboutUsKind } from '@/lib/services/about-us-order'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -102,14 +103,25 @@ export default function AboutUsAdminPage() {
     }
   }
 
-  const handleDelete = async (id: string, type: AboutUsKind) => {
-    if (!confirm('Silmək istədiyinizə əminsiniz?')) return
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; type: AboutUsKind; label: string } | null>(null)
+  const [deleteBusy, setDeleteBusy] = useState(false)
+
+  const requestDelete = (id: string, type: AboutUsKind, label: string) => {
+    setDeleteTarget({ id, type, label })
+  }
+
+  const confirmDelete = async () => {
+    if (!deleteTarget || deleteBusy) return
+    setDeleteBusy(true)
     try {
-      await adminFetch(`${aboutUsEndpoints[type]}/${id}`, { method: 'DELETE' })
+      await adminFetch(`${aboutUsEndpoints[deleteTarget.type]}/${deleteTarget.id}`, { method: 'DELETE' })
       toast.success('Uğurla silindi')
-      await client.invalidateQueries({ queryKey: ['admin', 'about-us', type] })
+      await client.invalidateQueries({ queryKey: ['admin', 'about-us', deleteTarget.type] })
+      setDeleteTarget(null)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Silmə xətası')
+    } finally {
+      setDeleteBusy(false)
     }
   }
 
@@ -279,7 +291,7 @@ export default function AboutUsAdminPage() {
                             <Edit className="w-5 h-5" />
                           </button>
                           <button
-                            onClick={() => handleDelete(section.id, 'sections')}
+                            onClick={() => requestDelete(section.id, 'sections', section.title)}
                             className="p-2 hover:bg-red-100 text-red-600 rounded-lg transition-colors"
                           >
                             <Trash2 className="w-5 h-5" />
@@ -369,7 +381,7 @@ export default function AboutUsAdminPage() {
                               <Edit className="w-4 h-4" />
                             </button>
                             <button
-                              onClick={() => handleDelete(region.id, 'regions')}
+                              onClick={() => requestDelete(region.id, 'regions', region.name)}
                               className="p-1.5 hover:bg-red-100 text-red-600 rounded-lg transition-colors"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -458,7 +470,7 @@ export default function AboutUsAdminPage() {
                           Dəyiş
                         </button>
                         <button
-                          onClick={() => handleDelete(stat.id, 'stats')}
+                          onClick={() => requestDelete(stat.id, 'stats', stat.label)}
                           className="flex-1 p-1.5 hover:bg-red-100 text-red-600 rounded-lg transition-colors text-xs font-semibold"
                         >
                           <Trash2 className="w-3 h-3 inline mr-1" />
@@ -684,6 +696,16 @@ export default function AboutUsAdminPage() {
           </motion.div>
         )}
       </AnimatePresence>
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        mode="danger"
+        title="Məzmunu sil"
+        description={deleteTarget ? `"${deleteTarget.label}" həmişəlik silinəcək. Bu əməliyyat geri qaytarıla bilməz.` : ''}
+        confirmLabel="Sil"
+        pending={deleteBusy}
+        onClose={() => { if (!deleteBusy) setDeleteTarget(null); }}
+        onConfirm={() => void confirmDelete()}
+      />
     </div>
   )
 }

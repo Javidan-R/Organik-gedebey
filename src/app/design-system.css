@@ -1,4 +1,15 @@
 :root {
+  /* Motion token-lər — bütün storefront animasiyaları bunlara bağlanır.
+     Admin appearance(--sf-duration/--sf-easing) relyin üstündə işləyir;
+     bunlar isə token-lərin işləmədiyi konteksrlər üçün static fallback-dir. */
+  --duration-fast: 120ms;
+  --duration-medium: 300ms;
+  --duration-slow: 560ms;
+  --easing-standard: cubic-bezier(.2, 0, 0, 1);
+  --easing-emphasized: cubic-bezier(.3, 0, .2, 1);
+  --reveal-distance: 12px;
+  --reveal-stagger: 48ms;
+
   --ui-touch: 2.75rem;
   --ui-outline: 1px;
   --ui-duration: 200ms;
@@ -143,21 +154,24 @@
   padding-block: var(--ui-access-space);
 }
 
-/* Scroll-reveal fallback — yalnız `animation-timeline: view()` dəstəkləməyən
-   brauzerlərdə (iOS Safari) aktiv olur. RevealItem IO ilə `.is-visible` əlavə
-   edir; dəstəkləyən brauzerlərdə scroll-driven animasiya üstün gəlir. */
-@supports not (animation-timeline: view()) {
-  @media (prefers-reduced-motion: no-preference) {
-    .ui-reveal {
-      opacity: 0;
-      transform: translateY(16px);
-      transition: opacity .55s cubic-bezier(.22,.61,.36,1), transform .55s cubic-bezier(.22,.61,.36,1);
-      transition-delay: var(--reveal-delay, 0ms);
-    }
-    .ui-reveal.is-visible {
-      opacity: 1;
-      transform: translateY(0);
-    }
+/* Scroll-reveal — RevealItem/RevealOnScroll IO ilə `.is-visible` əlavə edir.
+   Spec: opacity 0→1, translateY(12px→0), 300ms, stagger 40–60ms (--reveal-delay),
+   bir dəfə (triggerOnce), reduced-motion-da animasiyasız. Yalnız transform/opacity —
+   layout shift yaratmır. */
+@media (prefers-reduced-motion: no-preference) {
+  .ui-reveal {
+    opacity: 0;
+    transform: translateY(var(--reveal-distance, 12px));
+    transition:
+      opacity var(--duration-medium, 300ms) var(--easing-standard, cubic-bezier(.2, 0, 0, 1)),
+      transform var(--duration-medium, 300ms) var(--easing-standard, cubic-bezier(.2, 0, 0, 1));
+    transition-delay: var(--reveal-delay, 0ms);
+    will-change: opacity, transform;
+  }
+  .ui-reveal.is-visible {
+    opacity: 1;
+    transform: translateY(0);
+    will-change: auto;
   }
 }
 

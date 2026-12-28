@@ -3,6 +3,7 @@
 import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/atoms/button'
+import { reportClientError } from '@/lib/client-errors'
 
 export default function AdminError({
   error,
@@ -14,6 +15,7 @@ export default function AdminError({
   const router = useRouter()
   useEffect(() => {
     console.error('[Admin Error]', error)
+    reportClientError(error, { digest: error.digest })
   }, [error])
 
   return (

@@ -3,8 +3,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth, AuthError } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { orderItems, orders, productVariants } from '@/lib/db/schema'
-import { eq, desc, and, sql, gte, lte } from 'drizzle-orm'
+import { eq, desc, and, sql, gte, lt } from 'drizzle-orm'
 import { logger } from '@/lib/logger';
+import { businessDayRange, isBusinessDate } from '@/lib/commerce/reporting';
 
 
 export async function GET(
@@ -16,11 +17,14 @@ export async function GET(
  
     const { id } = await params
     const { searchParams } = new URL(request.url)
-    const page = parseInt(searchParams.get('page') || '1')
-    const limit = parseInt(searchParams.get('limit') || '50')
+    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1)
+    const limit = Math.min(200, Math.max(1, parseInt(searchParams.get('limit') || '50', 10) || 50))
     const status = searchParams.get('status')
     const dateFrom = searchParams.get('dateFrom')
     const dateTo = searchParams.get('dateTo')
+    if ((dateFrom && !isBusinessDate(dateFrom)) || (dateTo && !isBusinessDate(dateTo))) {
+      return NextResponse.json({ error: 'Tarix aralığı düzgün deyil' }, { status: 400 })
+    }
 
     // ✅ Bütün şərtləri bir massivə yığırıq
     const conditions = [eq(orderItems.productId, id)]
@@ -32,13 +36,11 @@ export async function GET(
     }
 
     if (dateFrom) {
-      conditions.push(gte(orders.createdAt, new Date(dateFrom)))
+      conditions.push(gte(orders.createdAt, businessDayRange(dateFrom).start))
     }
 
     if (dateTo) {
-      const endDate = new Date(dateTo)
-      endDate.setHours(23, 59, 59, 999)
-      conditions.push(lte(orders.createdAt, endDate))
+      conditions.push(lt(orders.createdAt, businessDayRange(dateTo).end))
     }
 
     const whereClause = and(...conditions)

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { AuthError, requireAuth } from '@/lib/auth';
 import { requireCsrf } from '@/lib/csrf';
@@ -30,6 +30,18 @@ export async function GET(request: NextRequest, context: Context) {
     if (!session) return response({ error: 'Söhbət tapılmadı' }, 404);
     const messages = await db.select().from(chatMessages).where(eq(chatMessages.sessionId, sessionId))
       .orderBy(desc(chatMessages.createdAt), desc(chatMessages.id)).limit(100);
+    const unread = messages.filter(message => message.isCustomer && !message.isRead);
+    if (unread.length) {
+      const now = new Date();
+      await db.update(chatMessages)
+        .set({ isRead: true, readAt: now })
+        .where(and(
+          eq(chatMessages.sessionId, sessionId),
+          eq(chatMessages.isCustomer, true),
+          eq(chatMessages.isRead, false),
+        ));
+      for (const message of unread) { message.isRead = true; message.readAt = now; }
+    }
     return response({ session, messages: messages.reverse() });
   } catch (error) { return failure(error); }
 }

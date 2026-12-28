@@ -16,7 +16,7 @@ import {
   Calendar, CalendarClock,
 } from "lucide-react";
 import Link from "next/link";
-import { useState, useEffect, useRef, useCallback, type RefObject } from "react";
+import { useState, useEffect, useRef, useCallback, useSyncExternalStore, type RefObject } from "react";
 import { useAdminAuth } from "@/hooks/useAdminAuth";
 import { motion, AnimatePresence, useScroll, useSpring } from "framer-motion";
 import { useAdminAppearance } from '@/hooks/useAdminAppearance';
@@ -526,6 +526,17 @@ function TopHeader({ onMenuClick, onSearchTrigger }: { onMenuClick: () => void; 
 // ============================================================
 // Sidebar Component
 // ============================================================
+/* Collapse yalnız ≥1024px-də aktivdir — mobil-də drawer həmişə tam açılır,
+   əks halda localStorage-dan qalan "collapsed" vəziyyəti mobil menyunu
+   68px-lik ikon zolağına çevirirdi (istifadəçi "menu itdi" deyirdi). */
+function subscribeDesktopViewport(onChange: () => void) {
+  const mq = window.matchMedia('(min-width: 1024px)');
+  mq.addEventListener('change', onChange);
+  return () => mq.removeEventListener('change', onChange);
+}
+const getDesktopViewport = () => window.matchMedia('(min-width: 1024px)').matches;
+const getServerViewport = () => true;
+
 function Sidebar({
   open,
   onClose,
@@ -538,6 +549,8 @@ function Sidebar({
   toggleCollapse: () => void;
 }) {
   const pathname = usePathname();
+  const isDesktop = useSyncExternalStore(subscribeDesktopViewport, getDesktopViewport, getServerViewport);
+  const railCollapsed = collapsed && isDesktop;
   const { user, logout } = useAdminAuth();
   const [loggingOut, setLoggingOut] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
@@ -577,14 +590,14 @@ function Sidebar({
 
       <motion.aside
         initial={false}
-        animate={{ width: collapsed ? 68 : 264 }}
+        animate={{ width: railCollapsed ? 68 : 264 }}
         transition={{ duration: 0.22, ease: [0.4, 0, 0.2, 1] }}
         className={`admin-sidebar-drawer fixed top-0 left-0 h-screen z-50 flex flex-col bg-white/95 backdrop-blur-xl border-r border-slate-200/60 shadow-2xl lg:relative lg:translate-x-0 ${
           open ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         }`}
       >
         <div className="h-[60px] flex items-center justify-between px-3 border-b border-slate-100 flex-shrink-0">
-          {!collapsed ? (
+          {!railCollapsed ? (
             <Link href="/admin/dashboard" className="flex items-center gap-2.5 min-w-0">
               <div className="relative flex-shrink-0">
                 <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/30">
@@ -609,7 +622,7 @@ function Sidebar({
               onClick={toggleCollapse}
               className="hidden lg:flex w-6 h-6 rounded-md items-center justify-center text-slate-400 hover:text-slate-600 hover:bg-slate-100"
             >
-              <ChevronRight className={`w-3.5 h-3.5 transition-transform duration-300 ${collapsed ? "rotate-180" : ""}`} />
+              <ChevronRight className={`w-3.5 h-3.5 transition-transform duration-300 ${railCollapsed ? "rotate-180" : ""}`} />
             </button>
             <button
               onClick={onClose}
@@ -643,12 +656,12 @@ function Sidebar({
         <nav className="admin-sidebar-nav flex-1 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-1 scrollbar-none">
           {navGroups.map((group, gIdx) => (
             <div key={gIdx}>
-              {!collapsed && (
+              {!railCollapsed && (
                 <p className="admin-sidebar-group-label px-2 py-1.5 mb-0.5">
                   {group.label}
                 </p>
               )}
-              {collapsed && <div className="h-px bg-slate-100 mx-1 my-2" />}
+              {railCollapsed && <div className="h-px bg-slate-100 mx-1 my-2" />}
 
               <ul className="space-y-0.5">
                 {group.items.map((item: GroupedNavItem, idx: number) => {
@@ -659,10 +672,10 @@ function Sidebar({
                       <Link
                         href={item.href ?? "#"}
                         onClick={onClose}
-                        title={collapsed ? item.label : undefined}
+                        title={railCollapsed ? item.label : undefined}
                         className={[
                           "flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium transition-all duration-150 relative group",
-                          collapsed ? "justify-center" : "",
+                          railCollapsed ? "justify-center" : "",
                           active
                             ? "text-emerald-600 bg-emerald-50/80 font-semibold"
                             : "text-slate-600 hover:text-slate-900 hover:bg-slate-50",
@@ -674,7 +687,7 @@ function Sidebar({
                         <span className={`w-4 h-4 flex-shrink-0 ${active ? "text-emerald-600" : "text-slate-400"}`}>
                           {item.icon}
                         </span>
-                        {!collapsed && (
+                        {!railCollapsed && (
                           <>
                             <span className="flex-1 truncate">{item.label}</span>
                             {badgeValue !== undefined && badgeValue > 0 && (
@@ -694,7 +707,7 @@ function Sidebar({
         </nav>
 
         <div className="flex-shrink-0 p-2 border-t border-slate-100 bg-slate-50/60">
-          {!collapsed ? (
+          {!railCollapsed ? (
             <div className="bg-ui-surface border border-slate-200/80 rounded-ui-sm p-2.5 mb-2 shadow-ui">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center text-white text-[11px] font-black">
@@ -723,11 +736,11 @@ function Sidebar({
             onClick={() => setShowLogoutConfirm(true)}
             disabled={loggingOut}
             className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[12px] font-medium transition-all text-slate-500 hover:text-red-500 hover:bg-red-50 ${
-              collapsed ? "justify-center" : ""
+              railCollapsed ? "justify-center" : ""
             }`}
           >
             <LogOut className={`w-3.5 h-3.5 flex-shrink-0 ${loggingOut ? "animate-spin" : ""}`} />
-            {!collapsed && <span>{loggingOut ? "Çıxılır..." : "Sistemdən Çıx"}</span>}
+            {!railCollapsed && <span>{loggingOut ? "Çıxılır..." : "Sistemdən Çıx"}</span>}
           </button>
 
           <AnimatePresence>

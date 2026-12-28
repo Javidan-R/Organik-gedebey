@@ -30,6 +30,18 @@ export async function POST(req: NextRequest) {
     );
   }
   const { email, password } = parsed.data;
+  const accountKey = email.toLowerCase().trim();
+
+  // Hesab-əsaslı limit: IP-ni dəyişən credential-stuffing cəhdlərini saxlayır.
+  // Uğurlu giriş bu sayğacı sıfırlamır — 15 dəq pəncərədə 10 cəhddən çoxu bloklanır.
+  const accountLimit = checkRateLimit('auth:customer-login:account', accountKey, 10, 15 * 60 * 1000);
+  if (!accountLimit.allowed) {
+    const { body, status, headers } = rateLimitResponse(
+      'Bu hesab üçün çox sayda cəhd. 15 dəqiqə sonra yenidən cəhd edin.',
+      accountLimit.retryAfterSec
+    );
+    return NextResponse.json(body, { status, headers });
+  }
 
   try {
     const { db } = await import('@/lib/db');
@@ -53,7 +65,7 @@ export async function POST(req: NextRequest) {
         tokenVersion: users.tokenVersion,
       })
       .from(users)
-      .where(eq(users.email, email))
+      .where(eq(users.email, accountKey))
       .limit(1);
 
     const invalidHash = '$2a$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewFkWFfKqjBmr.f';

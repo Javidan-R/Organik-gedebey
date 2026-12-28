@@ -438,3 +438,114 @@
   .dock-contact-link::after { display: none; }
   .storefront-dock-contact.is-open .dock-contact-sheet { animation: none; }
 }
+
+/* ═══ Sosial ikonlar — brend gradientləri + parıltı halqası ═══ */
+
+@media (width < 1024px) {
+  .dock-contact-socials {
+    flex-wrap: wrap;
+    row-gap: .45rem;
+  }
+
+  .dock-contact-socials-label {
+    flex: 0 0 100%;
+    text-align: center;
+    font-size: .62rem;
+    font-weight: 800;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: #6d8a77;
+  }
+
+  .dock-contact-socials a {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+  }
+
+  /* Hər brend üçün gradient + rəngli parıltı */
+  .dock-contact-socials a[aria-label="Instagram"] { --brand: #d6249f; --brand-2: #7b2ff7; }
+  .dock-contact-socials a[aria-label="Facebook"] { --brand: #1877f2; --brand-2: #0a4d9e; }
+  .dock-contact-socials a[aria-label="Telegram"] { --brand: #229ed9; --brand-2: #0e6ba8; }
+  .dock-contact-socials a[aria-label="YouTube"] { --brand: #ff0033; --brand-2: #a3051f; }
+  .dock-contact-socials a[aria-label="X"],
+  .dock-contact-socials a[aria-label="Twitter"] { --brand: #111111; --brand-2: #3c3c3c; }
+  .dock-contact-socials a[aria-label="TikTok"] { --brand: #111111; --brand-2: #444444; }
+  .dock-contact-socials a[aria-label="WhatsApp"] { --brand: #25d366; --brand-2: #128c7e; }
+
+  .dock-contact-socials a::before {
+    content: "";
+    position: absolute;
+    inset: -1.5px;
+    border-radius: 50%;
+    background: conic-gradient(from 0deg, var(--brand), var(--brand-2), var(--brand), var(--brand-2), var(--brand));
+    opacity: 0;
+    transition: opacity .35s ease;
+    z-index: -2;
+    animation: sf-social-spin 1.1s linear infinite;
+    animation-play-state: paused;
+  }
+
+  .dock-contact-socials a::after {
+    content: "";
+    position: absolute;
+    inset: 2px;
+    border-radius: 50%;
+    background: linear-gradient(160deg, color-mix(in srgb, var(--brand, #2c5340) 16%, #ffffff), #ffffff 75%);
+    z-index: -1;
+    transition: background .3s ease;
+  }
+
+  .dock-contact-socials a:hover::before,
+  .dock-contact-socials a:focus-visible::before {
+    opacity: 1;
+    animation-play-state: running;
+  }
+
+  .dock-contact-socials a:hover::after,
+  .dock-contact-socials a:focus-visible::after {
+    background: linear-gradient(160deg, color-mix(in srgb, var(--brand, #1d3a2b) 30%, #ffffff), #ffffff 85%);
+  }
+
+  .dock-contact-socials a:hover,
+  .dock-contact-socials a:focus-visible {
+    transform: translateY(-4px) scale(1.12);
+    background: transparent;
+    border-color: transparent;
+    color: var(--brand, #1d3a2b);
+    box-shadow:
+      0 8px 20px color-mix(in srgb, var(--brand, #1d3a2b) 38%, transparent),
+      0 2px 6px rgba(13, 39, 25, .18);
+  }
+
+  .dock-contact-socials a:hover svg,
+  .dock-contact-socials a:focus-visible svg {
+    transform: scale(1.18) rotate(-8deg);
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .2));
+  }
+
+  /* Açıq vəziyyətdə ikonlar subtly "nefes" alır (svg üzərində — entrance pop-u pozmadan) */
+  .storefront-dock-contact.is-open .dock-contact-socials a svg {
+    animation: sf-social-breathe 3.4s ease-in-out infinite;
+    animation-delay: calc(.2s + var(--si, 0) * 90ms);
+  }
+
+  .storefront-dock-contact.is-open .dock-contact-socials a:hover svg {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes sf-social-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes sf-social-breathe {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 -2px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock-contact-socials a::before { display: none; }
+  .storefront-dock-contact.is-open .dock-contact-socials a svg { animation: none; }
+  .dock-contact-socials a:hover { transform: none; }
+}
