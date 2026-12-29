@@ -4,7 +4,7 @@ import { useApp } from "@/lib/store";
 import { complexLabels, deliveryAddressSchema, formatDeliveryAddress, type CheckoutPrice, type DeliveryAddress } from '@/lib/commerce/delivery';
 import { calendarDay, PICKUP_BOOKING_DAYS } from '@/lib/commerce/pickup';
 import { usePickupSlots } from '@/hooks/usePickupSlots';
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, type ChangeEvent } from "react";
 import "./checkout-dialog.css";
 import {
   User,
@@ -24,9 +24,11 @@ import {
   Banknote,
   Landmark,
   Flame,
+  Briefcase,
+  MapPin,
 } from "lucide-react";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
-import { useAuth } from "@/lib/auth-store";
+import { useAuth, type Address } from "@/lib/auth-store";
 import { estimateDelivery } from '@/lib/commerce/delivery';
 
 
@@ -45,6 +47,7 @@ export interface PlaceOrderPayload {
   phone?: string;
   deliveryMethod: "pickup" | "delivery";
   deliveryAddress?: DeliveryAddress;
+  deliveryAddressId?: string | null;
   note?: string;
   pickupDate?: string;
   pickupTime?: string;
@@ -121,14 +124,61 @@ export function HowItWorksModal({
   const [paymentMethod, setPaymentMethod] = useState<"CASH_ON_DELIVERY" | "BANK_TRANSFER">("CASH_ON_DELIVERY");
   const [destination, setDestination] = useState<'other' | 'mida' | 'kristal' | 'house'>('other');
   const [address, setAddress] = useState({ location: '', building: '', block: '', apartment: '', houseNumber: '' });
+  const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
+  const savedAddresses = useMemo(() => user?.addresses ?? [], [user?.addresses]);
   const knownComplex = destination === 'mida' || destination === 'kristal';
+  /* «Digər ünvan» üçün bina/blok/mənzil istəyə bağlı sahələrdir —
+     tanınmış komplekslərdə isə hamısı mütləqdir (kuryer üçün). */
+  const addressDetailsOptional = destination === 'other';
   const deliveryAddress: DeliveryAddress = destination === 'house'
-    ? { kind: 'house', location: address.location, houseNumber: address.houseNumber }
-    : { kind: 'apartment', complex: destination, ...(knownComplex ? {} : { location: address.location }),
-        building: address.building, block: address.block, apartment: address.apartment };
+    ? { kind: 'house', location: address.location || undefined, houseNumber: address.houseNumber }
+    : destination === 'other'
+      ? {
+          kind: 'apartment', complex: 'other',
+          location: address.location || undefined,
+          building: address.building || undefined,
+          block: address.block || undefined,
+          apartment: address.apartment || undefined,
+        }
+      : {
+          kind: 'apartment', complex: destination,
+          location: address.location || undefined,
+          building: address.building, block: address.block, apartment: address.apartment,
+        };
+  /* İstifadəçinin saxlanmış ünvanını formanı doldurmaq üçün çevirir.
+     ünvan mətni serverdə yenə DeliveryAddress-dən formatlanır —
+     bağlı ünvan id-si yalnız sifarişin hesab tarixçəsinə yazılır. */
+  const applySavedAddress = (saved: Address) => {
+    setSelectedAddressId(saved.id);
+    setDestination('other');
+    setAddress({
+      location: [saved.city, saved.district, saved.street].filter(Boolean).join(', '),
+      building: saved.building ?? '',
+      block: '',
+      apartment: saved.apartment ?? '',
+      houseNumber: '',
+    });
+    const nameParts = (saved.fullName ?? '').trim().split(/\s+/).filter(Boolean);
+    if (nameParts.length) {
+      setFirstName(nameParts[0]);
+      setLastName(nameParts.slice(1).join(' '));
+    }
+    if (saved.phone) setPhone(saved.phone);
+    setErrors(current => {
+      const next = { ...current };
+      delete next.address; delete next.firstName; delete next.lastName; delete next.phone;
+      return next;
+    });
+  };
+  const editAddressField = (field: keyof typeof address) => (event: ChangeEvent<HTMLInputElement>) => {
+    setSelectedAddressId(null);
+    setAddress(current => ({ ...current, [field]: event.target.value }));
+  };
   const numberFields = destination === 'house'
-    ? [['houseNumber', 'Ev №']] as const
-    : [['building', 'Bina №'], ['block', 'Blok / giriş'], ['apartment', 'Mənzil №']] as const;
+    ? [['houseNumber', 'Ev №', true]] as const
+    : destination === 'other'
+      ? [['building', 'Bina №', false], ['block', 'Blok / giriş', false], ['apartment', 'Mənzil №', false]] as const
+      : [['building', 'Bina №', true], ['block', 'Blok / giriş', true], ['apartment', 'Mənzil №', true]] as const;
   const [quote, setQuote] = useState<{ fingerprint: string; price: CheckoutPrice }>();
   const [submitError, setSubmitError] = useState('');
   const [pickupRange] = useState(() => {
@@ -203,6 +253,12 @@ export function HowItWorksModal({
       setFirstName(account?.firstName || '');
       setLastName(account?.lastName || '');
       setPhone(account?.phone || '');
+      setAddress({ location: '', building: '', block: '', apartment: '', houseNumber: '' });
+      setSelectedAddressId(null);
+      /* Saxlanmış əsas ünvan varsa, formanı birbaşa onunla doldur —
+         müştəri ünvanı yenidən yazmadan sifarişi tamamlayır. */
+      const preferred = savedAddresses.find(item => item.isDefault) ?? savedAddresses[0];
+      if (isCheckout && preferred) applySavedAddress(preferred);
     }
   }
 
@@ -213,6 +269,7 @@ export function HowItWorksModal({
     phone: phone.trim(),
     deliveryMethod,
     deliveryAddress: deliveryMethod === 'delivery' ? deliveryAddress : undefined,
+    deliveryAddressId: deliveryMethod === 'delivery' ? selectedAddressId : null,
     pickupDate: deliveryMethod === 'pickup' ? pickupDate : undefined,
     pickupTimeSlot: selectedSlot && deliveryMethod === 'pickup'
       ? `${selectedSlot.startTime.slice(0, 5)}-${selectedSlot.endTime.slice(0, 5)}` : undefined,
@@ -586,10 +643,44 @@ export function HowItWorksModal({
                   {deliveryMethod === "delivery" ? (
                     <fieldset className="space-y-2">
                       <legend className="text-xs font-bold text-gray-700 mb-2"><Home className="inline w-4 h-4" /> Çatdırılma ünvanı</legend>
+                      {savedAddresses.length > 0 && (
+                        <div className="mb-2 space-y-1.5" role="group" aria-label="Saxlanmış ünvanlar">
+                          <p className="text-[11px] font-bold uppercase tracking-wide text-emerald-800">Saxlanmış ünvanlarım</p>
+                          <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 snap-x">
+                            {savedAddresses.map(saved => {
+                              const Icon = saved.type === 'WORK' ? Briefcase : saved.type === 'OTHER' ? MapPin : Home;
+                              const active = selectedAddressId === saved.id;
+                              return (
+                                <button key={saved.id} type="button" aria-pressed={active}
+                                  onClick={() => applySavedAddress(saved)}
+                                  className={`snap-start min-w-[220px] max-w-[260px] flex-1 text-left rounded-2xl border-2 p-3 transition-all ${
+                                    active
+                                      ? 'border-emerald-600 bg-emerald-50/80 shadow-sm'
+                                      : 'border-slate-200 bg-white hover:border-emerald-300'
+                                  }`}>
+                                  <span className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                                    <Icon className={`w-3.5 h-3.5 ${active ? 'text-emerald-700' : 'text-slate-400'}`} />
+                                    <span className="truncate">{saved.label || (saved.type === 'HOME' ? 'Ev' : saved.type === 'WORK' ? 'İş' : 'Digər')}</span>
+                                    {saved.isDefault && <span className="rounded-full bg-emerald-700 px-1.5 py-0.5 text-[9px] font-black uppercase text-white">Əsas</span>}
+                                  </span>
+                                  <span className="mt-1 block truncate text-[11px] font-medium text-slate-500">
+                                    {[saved.city, saved.district, saved.street].filter(Boolean).join(', ')}
+                                  </span>
+                                  {(saved.building || saved.apartment) && (
+                                    <span className="block truncate text-[10px] text-slate-400">
+                                      {[saved.building && `bina ${saved.building}`, saved.apartment && `mənzil ${saved.apartment}`].filter(Boolean).join(' · ')}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                       <div className="grid grid-cols-2 min-w-0 gap-2 sm:grid-cols-4">
                         {[['other', 'Digər bina'], ['mida', 'MİDA'], ['kristal', 'Kristal'], ['house', 'Fərdi ev']].map(([value, label]) => (
                           <button key={value} type="button" aria-pressed={destination === value}
-                            onClick={() => setDestination(value as typeof destination)}
+                            onClick={() => { setDestination(value as typeof destination); setSelectedAddressId(null); }}
                             className={`rounded-xl border px-2 py-2.5 text-xs font-bold ${destination === value ? 'border-emerald-700 bg-emerald-50 text-emerald-950' : 'border-slate-200 text-slate-700'}`}>
                             {label}
                           </button>
@@ -602,15 +693,15 @@ export function HowItWorksModal({
                           Küçə və ərazi *
                           <input required className="mt-1 w-full rounded-ui-sm border border-ui-line bg-ui-tint p-2.5" value={address.location}
                             maxLength={350} placeholder="Məs. Bakı, Yasamal, M. Xiyabani küçəsi"
-                            onChange={event => setAddress(current => ({ ...current, location: event.target.value }))} />
+                            onChange={editAddressField('location')} />
                         </label>
                       )}
                       <div className={`grid gap-2 ${destination === 'house' ? 'grid-cols-1' : 'grid-cols-2 sm:grid-cols-3'}`}>
-                        {numberFields.map(([key, label]) => (
+                        {numberFields.map(([key, label, required]) => (
                           <label key={key} className="block text-xs font-semibold">
-                            {label} *
-                            <input required className="mt-1 w-full rounded-ui-sm border border-ui-line bg-ui-tint p-2.5" value={address[key]}
-                              maxLength={30} onChange={event => setAddress(current => ({ ...current, [key]: event.target.value }))} />
+                            {label}{required ? ' *' : ''}
+                            <input required={required} className="mt-1 w-full rounded-ui-sm border border-ui-line bg-ui-tint p-2.5" value={address[key]}
+                              maxLength={30} onChange={editAddressField(key)} />
                           </label>
                         ))}
                       </div>

@@ -15,7 +15,7 @@ import { GridCard, FeedCard } from '@/components/fresh-today/FreshProductCards';
 import { QuickViewSheet, SavedDrawer } from '@/components/fresh-today/FreshSheets';
 import { todayLabel } from '@/components/fresh-today/fresh-today-utils';
 import {
-  useMemo, useState, useCallback,
+  useMemo, useState, useCallback, useRef, useEffect,
 } from "react";
 import {
   motion, AnimatePresence
@@ -78,11 +78,19 @@ export default function FreshTodayPage() {
   const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
   const [showSaved, setShowSaved] = useState(false);
 
-  const [, setToast] = useState<{ msg: string; icon?: React.ReactNode } | null>(null);
+  const [toast, setToast] = useState<{ msg: string; icon?: React.ReactNode } | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+  }, []);
 
   const showToast = useCallback((msg: string, icon?: React.ReactNode) => {
     setToast({ msg, icon });
-    setTimeout(() => setToast(null), 2200);
+    // Ard-ardına toast-lar: köhnə timer yeni bildirişi vaxtından əvvəl
+    // söndürməsin deyə hər çağırışda əvvəlki timer sıfırlanır.
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 2200);
   }, []);
 
   /* Fresh products */
@@ -131,13 +139,26 @@ export default function FreshTodayPage() {
   const handleShare = useCallback(async (product: Product) => {
     const basePrice = getProductBasePrice(product);
     const price = finalPrice(basePrice, product.discountType, product.discountValue);
-    const text = `🌿 *${product.name}*\n💰 ${formatCurrency(price)}\n\n📍 Yaylaq — Təzə kənd məhsulları\n\n🛒 Sifariş: ${window.location.origin}/products/${product.slug || product.id}`;
-    const waUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
+    const url = `${window.location.origin}/products/${product.slug || product.id}`;
+    const text = `🌿 *${product.name}*\n💰 ${formatCurrency(price)}\n\n📍 Yaylaq — Təzə kənd məhsulları\n\n🛒 Sifariş: ${url}`;
     try {
-      if (navigator.share) await navigator.share({ title: product.name, text, url: window.location.href });
-      else window.open(waUrl, "_blank");
-    } catch {}
-    showToast("Paylaşma linki kopyalandı!");
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: product.name, text, url });
+          showToast("Paylaşıldı!");
+        } catch (error) {
+          // İstifadəçi paylaşma sheet-ini ləğv edibsə — səssiz keç.
+          if ((error as DOMException)?.name !== 'AbortError') throw error;
+        }
+        return;
+      }
+      // Web Share API yoxdursa: linki həqiqətən clipboard-a yaz.
+      await navigator.clipboard.writeText(`${product.name} — ${formatCurrency(price)}\n${url}`);
+      showToast("Link kopyalandı!");
+    } catch {
+      // Clipboard icazəsi yoxdur → WhatsApp fallback.
+      window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");
+    }
   }, [showToast]);
 
   const markStorySeen = useCallback((id: string) => {
@@ -461,6 +482,28 @@ export default function FreshTodayPage() {
         products={products ?? []}
         onRemove={handleSave}
       />
+
+      {/* ── TOAST — əvvəl state set olunur, amma heç vaxt render olunmurdu ── */}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            key={toast.msg}
+            initial={{ opacity: 0, y: 24, scale: 0.92 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.95 }}
+            transition={{ type: "spring", stiffness: 400, damping: 28 }}
+            className="fixed bottom-24 left-1/2 z-[90] flex -translate-x-1/2 items-center gap-2
+              rounded-full bg-[#051F0A]/95 px-4 py-2.5 text-xs font-bold text-white
+              shadow-2xl shadow-black/30 backdrop-blur-md"
+            role="status"
+          >
+            <span className="grid h-5 w-5 place-items-center rounded-full bg-[#B5E935]/20 text-[#B5E935]">
+              {toast.icon ?? <Leaf className="h-3 w-3" />}
+            </span>
+            {toast.msg}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

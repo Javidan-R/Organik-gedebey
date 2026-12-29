@@ -1,7 +1,7 @@
 // src/app/api/admin/navigation-counts/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { orders, productVariants, users } from '@/lib/db/schema';
+import { orders, productVariants, users, whatsappMessages } from '@/lib/db/schema';
 import { eq, and, sql } from 'drizzle-orm';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { logger } from '@/lib/logger';
@@ -45,12 +45,13 @@ export async function GET(request: NextRequest) {
     const unreadMessages = safeCount(
       (async () => {
         try {
-          // Dynamic import to avoid build errors if the schema doesn't export it
-          const { whatsappMessages } = await import('@/lib/db/schema');
           const result = await db
             .select({ count: sql<number>`count(*)` })
             .from(whatsappMessages)
-            .where(sql`${whatsappMessages.status} = 'unread'`);
+            .where(and(
+              eq(whatsappMessages.direction, 'INBOUND'),
+              eq(whatsappMessages.status, 'DELIVERED'),
+            ));
           return Number(result[0]?.count ?? 0);
         } catch {
           return 0; // table or column doesn't exist

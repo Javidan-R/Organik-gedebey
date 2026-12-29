@@ -50,9 +50,9 @@ export async function GET(request: NextRequest) {
         productName: orderItems.productName,
         variantId: orderItems.variantId,
         variantName: sql<string | null>`MAX(${orderItems.variantName})`,
-        totalQty: sql<number>`SUM(${orderItems.qty})`,
-        totalRevenue: sql<number>`SUM(${orderItems.subtotal})`,
-        totalCost: sql<number>`SUM(COALESCE(${orderItems.costAtOrder}, 0) * ${orderItems.qty})`,
+        totalQty: sql<number>`SUM(${orderItems.qty})`.mapWith(Number),
+        totalRevenue: sql<number>`SUM(${orderItems.subtotal})`.mapWith(Number),
+        totalCost: sql<number>`SUM(COALESCE(${orderItems.costAtOrder}, 0) * ${orderItems.qty})`.mapWith(Number),
       })
       .from(orderItems)
       .innerJoin(orders, eq(orderItems.orderId, orders.id))

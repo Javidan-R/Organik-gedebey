@@ -21,6 +21,7 @@ import {
   basketProducts,
   basketTemplates,
   settings,
+  addresses,
 } from '@/lib/db/schema';
 import { count, eq, and, desc, isNull, isNotNull, notLike, notInArray, gte, lt, lte, sql, like, inArray, or, ilike, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
@@ -753,6 +754,18 @@ export async function POST(request: NextRequest) {
     const isPickup = validatedData.deliveryMethod === 'pickup';
 
     const deliveryAddress = isPickup ? undefined : validatedData.deliveryAddress;
+    /* Saxlanmış ünvan istinadı yalnız müştərinin öz ünvanı ola bilər —
+       ünvan mətni yenə də deliveryAddress-dən yazılır, link yalnız
+       hesab tarixçəsi/idarəetmə üçün saxlanılır. */
+    let deliveryAddressId: string | null = null;
+    if (!isPickup && validatedData.deliveryAddressId) {
+      const saved = await db.query.addresses.findFirst({
+        where: and(eq(addresses.id, validatedData.deliveryAddressId), eq(addresses.userId, authenticatedUserId)),
+        columns: { id: true },
+      });
+      if (!saved) return NextResponse.json({ error: 'Seçilmiş ünvan tapılmadı' }, { status: 400 });
+      deliveryAddressId = saved.id;
+    }
     const deliveryAddressText = deliveryAddress ? formatDeliveryAddress(deliveryAddress) : 'Özü götürmə (Mağaza)';
     const address = deliveryAddress ? deliveryAddressText : 'Özü götürmə';
 
@@ -880,7 +893,7 @@ export async function POST(request: NextRequest) {
           customerName: validatedData.customerName,
           customerEmail: validatedData.customerEmail || authenticatedEmail,
           customerPhone: validatedData.customerPhone,
-          deliveryAddressId: null,
+          deliveryAddressId,
           whatsappHandoffAt: validatedData.whatsappHandoff ? new Date() : null,
           deliveryAddressText,
           address,

@@ -22,13 +22,58 @@ export async function GET(req: NextRequest) {
     
     const status = searchParams.get('status');
     const phone = searchParams.get('phone');
+    const MESSAGE_STATUSES = ['QUEUED', 'SENT', 'DELIVERED', 'READ', 'FAILED'] as const;
+
+    /* view=conversations: telefon üzrə aqreqat — son mesaj, oxunmamış
+       sayı və preview. Səhifələmə söhbətlər üzrə aparılır; əks halda
+       son 100 mesaj bir neçə söhbəti bölür və siyahı natamam olur. */
+    if (searchParams.get('view') === 'conversations') {
+      const page = z.coerce.number().int().min(1).max(1000).safeParse(searchParams.get('page') ?? '1');
+      if (!page.success) return NextResponse.json({ error: 'Səhifə nömrəsi düzgün deyil' }, { status: 400 });
+      const convoPageSize = 30;
+      const convoConditions = [
+        phone ? eq(whatsappMessages.phone, phone) : undefined,
+        status ? (MESSAGE_STATUSES as readonly string[]).includes(status)
+          ? eq(whatsappMessages.status, status as (typeof MESSAGE_STATUSES)[number])
+          : undefined : undefined,
+      ].filter((c): c is NonNullable<typeof c> => Boolean(c));
+      const [summary] = await db.select({
+        count: sql<number>`count(distinct ${whatsappMessages.phone})::int`,
+      }).from(whatsappMessages).where(convoConditions.length ? and(...convoConditions) : undefined);
+      const conversations = await db.execute(sql`
+        SELECT phone,
+          max(created_at) AS "lastMessage",
+          count(*) FILTER (WHERE direction = 'INBOUND' AND status = 'DELIVERED')::int AS "unreadCount",
+          (array_agg(content ORDER BY created_at DESC, id DESC) FILTER (WHERE content IS NOT NULL))[1] AS preview
+        FROM whatsapp_messages
+        ${convoConditions.length ? sql`WHERE ${sql.join(convoConditions.map(c => sql`${c}`), sql` AND `)}` : sql``}
+        GROUP BY phone
+        ORDER BY max(created_at) DESC, phone
+        LIMIT ${convoPageSize} OFFSET ${(page.data - 1) * convoPageSize}
+      `);
+      return NextResponse.json({
+        conversations: conversations.map(row => ({
+          phone: row.phone as string,
+          lastMessage: row.lastMessage,
+          unreadCount: Number(row.unreadCount ?? 0),
+          preview: (row.preview as string | null) ?? null,
+        })),
+        pagination: {
+          page: page.data,
+          total: Number(summary?.count ?? 0),
+          totalPages: Math.ceil(Number(summary?.count ?? 0) / convoPageSize),
+          hasMore: page.data * convoPageSize < Number(summary?.count ?? 0),
+        },
+      }, { headers });
+    }
 
     // Build query conditions
     const conditions = [];
     if (status) {
-      const validStatus = whatsappMessages.status.enumValues.find(value => value === status);
-      if (!validStatus) return NextResponse.json({ error: 'Status düzgün deyil' }, { status: 400 });
-      conditions.push(eq(whatsappMessages.status, validStatus));
+      if (!(MESSAGE_STATUSES as readonly string[]).includes(status)) {
+        return NextResponse.json({ error: 'Status düzgün deyil' }, { status: 400 });
+      }
+      conditions.push(eq(whatsappMessages.status, status));
     }
     if (phone) {
       conditions.push(eq(whatsappMessages.phone, phone));
@@ -151,19 +196,18 @@ export async function PATCH(req: NextRequest) {
   try {
     await requireAuth(req, [...WHATSAPP_STAFF_ROLES]);
     await requireCsrf(req);
-    const { phone } = await req.json();
-
-    if (!phone) {
-      return NextResponse.json(
-        { error: 'Telefon nömrəsi tələb olunur' },
-        { status: 400 }
-      );
+    const parsed = z.object({ phone: phoneSchema }).safeParse(await req.json().catch(() => null));
+    if (!parsed.success) {
+      return NextResponse.json({ error: 'Telefon nömrəsi düzgün deyil' }, { status: 400 });
     }
+    const { phone } = parsed.data;
 
+    /* Yalnız "çatdırılıb" (yəni oxunmamış) inbound mesajlar READ olur —
+       FAILED/QUEUED kimi statuslar pozulmur. */
     await db
       .update(whatsappMessages)
       .set({ status: 'READ' })
-      .where(and(eq(whatsappMessages.phone, phone), eq(whatsappMessages.direction, 'INBOUND')));
+      .where(and(eq(whatsappMessages.phone, phone), eq(whatsappMessages.direction, 'INBOUND'), eq(whatsappMessages.status, 'DELIVERED')));
 
     return NextResponse.json({ success: true });
   } catch (error) {
@@ -181,14 +225,14 @@ export async function DELETE(req: NextRequest) {
   try {
     await requireAuth(req, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
     await requireCsrf(req);
-    const { id, phone } = await req.json();
-
-    if (!id && !phone) {
-      return NextResponse.json(
-        { error: 'ID və ya telefon nömrəsi tələb olunur' },
-        { status: 400 }
-      );
+    const parsed = z.object({
+      id: z.uuid().optional(),
+      phone: phoneSchema.optional(),
+    }).safeParse(await req.json().catch(() => null));
+    if (!parsed.success || (!parsed.data.id && !parsed.data.phone)) {
+      return NextResponse.json({ error: 'Düzgün ID və ya telefon nömrəsi tələb olunur' }, { status: 400 });
     }
+    const { id, phone } = parsed.data;
 
     if (id) {
       // Delete single message

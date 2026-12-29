@@ -4,7 +4,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, AuthError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { inventoryLogs, productVariants } from '@/lib/db/schema';
-import { eq, desc, and, gte, lte, sql, type SQL } from 'drizzle-orm';
+import { eq, desc, and, gte, lt, sql, type SQL } from 'drizzle-orm';
+import { isBusinessDate, businessDayRange } from '@/lib/commerce/reporting';
 import { requireCsrf } from '@/lib/csrf';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
@@ -40,18 +41,20 @@ export async function GET(request: NextRequest) {
     }
 
     if (productId) {
+      if (!z.uuid().safeParse(productId).success) {
+        return NextResponse.json({ error: 'Məhsul ID-si düzgün deyil' }, { status: 400 });
+      }
       conditions.push(eq(inventoryLogs.productId, productId));
     }
 
-    if (dateFrom) {
-      conditions.push(gte(inventoryLogs.createdAt, new Date(dateFrom)));
+    if (dateFrom && !isBusinessDate(dateFrom)) {
+      return NextResponse.json({ error: 'Başlanğıc tarix düzgün deyil (YYYY-MM-DD)' }, { status: 400 });
     }
-
-    if (dateTo) {
-      const endDate = new Date(dateTo);
-      endDate.setHours(23, 59, 59, 999);
-      conditions.push(lte(inventoryLogs.createdAt, endDate));
+    if (dateTo && !isBusinessDate(dateTo)) {
+      return NextResponse.json({ error: 'Son tarix düzgün deyil (YYYY-MM-DD)' }, { status: 400 });
     }
+    if (dateFrom) conditions.push(gte(inventoryLogs.createdAt, businessDayRange(dateFrom).start));
+    if (dateTo) conditions.push(lt(inventoryLogs.createdAt, businessDayRange(dateTo).end));
 
     const logsData = await db.query.inventoryLogs.findMany({
       where: conditions.length > 0 ? and(...conditions) : undefined,

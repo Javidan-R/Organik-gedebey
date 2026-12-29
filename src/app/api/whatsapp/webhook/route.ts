@@ -1,8 +1,8 @@
 // app/api/whatsapp/webhook/route.ts
 import { NextRequest } from "next/server"
 import { db } from "@/lib/db"
-import { whatsappMessages } from "@/lib/db/schema"
-import { eq } from "drizzle-orm"
+import { settings, whatsappMessages } from "@/lib/db/schema"
+import { eq, inArray, sql } from "drizzle-orm"
 import { logger } from "@/lib/logger"
 import { sendWhatsAppMessage } from "@/lib/whatsapp"
 import { validTwilioSignature } from "@/lib/security/twilio-signature"
@@ -46,6 +46,14 @@ export async function POST(request: NextRequest) {
       }
     }
     
+    /* İlk-məşğuliyyət yoxlaması insert-DƏN ƏVVƏL aparılmalıdır —
+       əks halda az öncə yazılan inbound sətri həmişə "əvvəlki mesaj"
+       sayılır və xoş gəldin mesajı HEÇ VAXT getmir. */
+    const [history] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(whatsappMessages)
+      .where(eq(whatsappMessages.phone, from))
+
     // Store incoming message
     await db.insert(whatsappMessages).values({
       phone: from,
@@ -57,18 +65,28 @@ export async function POST(request: NextRequest) {
       status: "DELIVERED",
       messageSid: messageSid || undefined,
     })
-    
+
+    const isFirstContact = (history?.count ?? 0) === 0
+
+    // Mağaza əlaqə məlumatları — settings-dən oxunur, sərt kod deyil.
+    const contactRows = await db
+      .select({ key: settings.key, value: settings.value })
+      .from(settings)
+      .where(inArray(settings.key, ['storeName', 'contactPhone', 'contactEmail', 'contactAddress', 'canonicalUrl']))
+    const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
+    const contact = Object.fromEntries(contactRows.map(row => [row.key, text(row.value)]))
+    const storeName = contact.storeName || 'Yaylaq'
+    const siteUrl = (contact.canonicalUrl || 'https://yaylaq.az').replace(/\/+$/, '')
+    const contactPhone = contact.contactPhone || '+994 50 000 00 00'
+    const contactEmail = contact.contactEmail || ''
+    const contactAddress = contact.contactAddress || 'Gədəbəy rayonu, Azərbaycan'
+    const workingHours = '09:00 - 18:00 (B.e - Şənbə)'
+
     // Auto-respond with welcome message for new users
-    const [previousMessages] = await db
-      .select()
-      .from(whatsappMessages)
-      .where(eq(whatsappMessages.phone, from))
-      .limit(1)
-    
-    if (!previousMessages && messageBody) {
+    if (isFirstContact && messageBody) {
       // First message from this user - send welcome
       try {
-        const welcomeMessage = `🌿 Salam! Yaylaq-a xoş gəldiniz!
+        const welcomeMessage = `🌿 Salam! ${storeName}-a xoş gəldiniz!
 
 Sizinlə təbii Gədəbəy məhsulları haqqında paylaşmaq üçün buradayıq.
 
@@ -81,6 +99,14 @@ Sizinlə təbii Gədəbəy məhsulları haqqında paylaşmaq üçün buradayıq.
 ✏️ Sadəcə sualınızı yazın və biz cavab verəcəyik!`
 
         await sendWhatsAppMessage(from, welcomeMessage)
+        // Admin inbox-da görünməsi üçün cavabı da yazırıq.
+        await db.insert(whatsappMessages).values({
+          phone: from,
+          direction: "OUTBOUND",
+          messageType: "text",
+          content: welcomeMessage,
+          status: "SENT",
+        })
         logger.info('[WhatsApp] Welcome message sent to:', { from })
       } catch (error) {
         logger.error('[WhatsApp] Failed to send welcome message:', { error })
@@ -95,7 +121,7 @@ Sizinlə təbii Gədəbəy məhsulları haqqında paylaşmaq üçün buradayıq.
       // Command-based responses
       if (lowerMessage.includes('məhsul') || lowerMessage.includes('ətraflı')) {
         response = `📦 Ən yeni məhsullarımız üçün saytımızı ziyarət edin:
-🌐 https://yaylaq.az
+🌐 ${siteUrl}
 
 Əsas kateqoriyalar:
 🍎 Meyvələr
@@ -105,21 +131,20 @@ Sizinlə təbii Gədəbəy məhsulları haqqında paylaşmaq üçün buradayıq.
       } else if (lowerMessage.includes('sifariş') || lowerMessage.includes('əlave')) {
         response = `🛒 Sifariş etmək üçün:
 
-1. Saytımızı ziyarət edin: https://yaylaq.az
+1. Saytımızı ziyarət edin: ${siteUrl}
 2. İstədiyiniz məhsulları səbətə əlavə edin
 3. Çatdırılma ünvanını daxil edin
 4. Sifarişi tamamlayın
 
-📞 və ya bizə zəng edə bilərsiniz: +994 XX XXX XX XX`
+📞 və ya bizə zəng edə bilərsiniz: ${contactPhone}`
       } else if (lowerMessage.includes('əlaqə') || lowerMessage.includes('telefon') || lowerMessage.includes('nömrə')) {
         response = `📞 Bizimlə əlaqə:
 
-📱 Telefon: +994 XX XXX XX XX
-📧 Email: info@yaylaq.az
-🌐 Sayt: https://yaylaq.az
-📍 Ünvan: Gədəbəy rayonu, Azərbaycan
+📱 Telefon: ${contactPhone}
+${contactEmail ? `📧 Email: ${contactEmail}\n` : ''}🌐 Sayt: ${siteUrl}
+📍 Ünvan: ${contactAddress}
 
-İş saatları: 09:00 - 18:00 (B.e - Şənbə)`
+İş saatları: ${workingHours}`
       } else if (lowerMessage.includes('salam') || lowerMessage.includes('sag ol')) {
         response = `😊 Salam! Size necə kömək edə bilərim?
 

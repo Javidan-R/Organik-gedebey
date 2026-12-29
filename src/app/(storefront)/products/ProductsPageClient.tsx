@@ -190,15 +190,17 @@ const CategorySwipeBar = memo(function CategorySwipeBar({
         onClick={() => onSelect("")}
         className={`products-category-chip${selectedId === "" ? " is-active" : ""}`}
       >
-        🌿 Bütün Məhsullar
+        <Leaf className="h-3.5 w-3.5" aria-hidden="true" />
+        Bütün Məhsullar
       </button>
-      {categories.map((c) => {
+      {categories.map((c, index) => {
         const isSelected = selectedId === c.id;
         return (
           <button
             key={c.id}
             onClick={() => onSelect(c.id)}
             className={`products-category-chip${isSelected ? " is-active" : ""}`}
+            style={{ "--ci": Math.min(index, 10) } as React.CSSProperties}
           >
             {c.name}
           </button>
@@ -306,22 +308,26 @@ export function ProductsPageClient({
   const regionRegistry = useMemo(() => productRegions(regionSettings), [regionSettings]);
   const region = regionById(searchParams.get('region'), regionRegistry);
   const regionId = region?.id ?? '';
+  // Admin paneldə təyin olunmuş defolt sıralama — URL-də sort parametri
+  // yoxdursa tətbiq olunur və "aktiv filtr" sayılmır.
+  const defaultSortKey = useMemo<FilterState["sortKey"]>(() => {
+    const mapped: Record<string, FilterState["sortKey"]> = {
+      "price-asc": "price_asc",
+      "price-desc": "price_desc",
+      popular: "popular",
+      "name-asc": "newest",
+      newest: "newest",
+    };
+    return mapped[storefrontConfig?.defaultSort ?? ""] ?? "newest";
+  }, [storefrontConfig?.defaultSort]);
+
   const filters = useMemo<FilterState>(() => {
     const fromUrl = catalogFiltersFromUrl(searchParams);
-    // URL-də sort yoxdursa adminin defolt sıralamasını tətbiq et
     if (fromUrl.sortKey === "newest" && !searchParams.get("sort")) {
-      const mapped: Record<string, FilterState["sortKey"]> = {
-        "price-asc": "price_asc",
-        "price-desc": "price_desc",
-        popular: "popular",
-        "name-asc": "newest",
-        newest: "newest",
-      };
-      const key = mapped[storefrontConfig?.defaultSort ?? ""];
-      if (key) return { ...fromUrl, sortKey: key };
+      return { ...fromUrl, sortKey: defaultSortKey };
     }
     return fromUrl;
-  }, [searchParams, storefrontConfig?.defaultSort]);
+  }, [searchParams, defaultSortKey]);
   const [viewOverride, setViewMode] = useState<"grid" | "list">();
   const defaultLayout = storefrontConfig?.productViewMode ?? storefrontConfig?.productCardConfig?.layout;
   const viewMode = viewOverride ?? (defaultLayout === "list" ? "list" : "grid");
@@ -404,9 +410,9 @@ export function ProductsPageClient({
     if (filters.minPrice) count++;
     if (filters.maxPrice) count++;
     if (filters.minRating) count++;
-    if (filters.sortKey !== "newest") count++;
+    if (filters.sortKey !== defaultSortKey) count++;
     return count;
-  }, [filters]);
+  }, [filters, defaultSortKey]);
 
   const itemsPerPage = useMemo(() => {
     const n = parseInt(storefrontConfig?.productsPerPage ?? "", 10);

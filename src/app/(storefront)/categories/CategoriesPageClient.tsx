@@ -6,7 +6,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { requestJson } from '@/lib/api/client';
 import type { getCategoryIndex } from '@/lib/data/category-index';
-import { motion, AnimatePresence, useScroll, useMotionValueEvent } from "@/lib/motion";
+import { motion, AnimatePresence } from "@/lib/motion";
 import {
   Sprout,
   Search,
@@ -16,7 +16,6 @@ import {
   List,
   ChevronDown,
   Star,
-  ArrowUp,
 } from "lucide-react";
 import { RegionCollection } from '@/components/ui/organisms/RegionCollection';
 import Link from "next/link";
@@ -76,11 +75,8 @@ export function CategoriesPageClient({ initialCategories, siteTitle }: { initial
   const [pageWindow, setPageWindow] = useState({ scope: filterScope, count: 12 });
   const visibleCount = pageWindow.scope === filterScope ? pageWindow.count : 12;
 
-  const { scrollY } = useScroll();
-  const [showScrollTop, setShowScrollTop] = useState(false);
-  useMotionValueEvent(scrollY, 'change', value => setShowScrollTop(value > 500));
-
-  // Parallax
+  // QEYD: Scroll-to-top düyməsi burada YOXDUR — qlobal StorefrontWidgets
+  // `.sf-back-to-top` artıq eyni işi görür; iki düymə üst-üstə düşürdü.
 
   // ─── Filtered Categories ──────────────────────────────────────────────────
   const filtered = useMemo(() => {
@@ -462,21 +458,6 @@ export function CategoriesPageClient({ initialCategories, siteTitle }: { initial
           </>
         )}
       </section>
-
-      {/* ─── Sticky Scroll to Top ────────────────────────────────────────── */}
-      <AnimatePresence>
-        {showScrollTop && (
-          <motion.button
-            initial={{ opacity: 0, scale: 0.8 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.8 }}
-            onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-            className="fixed bottom-6 right-6 z-50 w-12 h-12 rounded-full bg-store-brand text-store-on-brand shadow-lg shadow-emerald-500/30 hover:brightness-110 transition-all flex items-center justify-center"
-          >
-            <ArrowUp className="w-5 h-5" />
-          </motion.button>
-        )}
-      </AnimatePresence>
 
       <style jsx global>{`
         .no-scrollbar::-webkit-scrollbar {

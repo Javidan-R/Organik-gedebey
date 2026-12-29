@@ -123,7 +123,7 @@ export async function GET(request: NextRequest) {
       stock: stockExpr,
       unit: products.unit,
       lastSale: sql<string | null>`(select max(${orders.createdAt}) from ${orderItems} oi join ${orders} o on o.id = ${orderItems.orderId}
-        where ${orderItems.productId} = ${products.id} and o.status in ('CONFIRMED','PREPARING','READY_FOR_DELIVERY','OUT_FOR_DELIVERY','DELIVERED'))`,
+        where ${orderItems.productId} = ${products.id} and o.status in (${sql.join(SALES_STATUSES.map(s => sql`${s}`), sql`, `)}))`,
       lastPurchase: sql<string | null>`(select max(${inventoryLogs.createdAt}) from ${inventoryLogs}
         where ${inventoryLogs.productId} = ${products.id} and ${inventoryLogs.type} = 'PURCHASE')`,
     }).from(products).leftJoin(categories, eq(products.categoryId, categories.id))

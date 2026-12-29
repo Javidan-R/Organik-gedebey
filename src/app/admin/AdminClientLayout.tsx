@@ -5,7 +5,7 @@ import { PageContent } from '@/components/ui/templates/PageContent';
 import { ROLE_LABELS, SELLER_HOME, sellerCanOpen } from '@/lib/auth/staff-roles';
 import { usePathname, useRouter } from "next/navigation";
 import {
-  LogOut, LayoutDashboard, Package, Users, Settings,
+  LogOut, LayoutDashboard, Package, Settings,
   ChevronRight, Bell, Search, Menu, X, Leaf, ShoppingCart, Truck, TrendingUp, Warehouse,
   DollarSign, MessageSquare, Percent,
   UserCheck, RefreshCw, CheckCircle2,
@@ -13,7 +13,7 @@ import {
   CreditCard,
   ArrowRight, Info, XCircle, LineChart, UserRoundCheck,
   BookOpen, ClipboardList, PackageSearch, Grid2X2,
-  Calendar, CalendarClock,
+  Calendar, CalendarClock, ReceiptText,
 } from "lucide-react";
 import Link from "next/link";
 import { useState, useEffect, useRef, useCallback, useSyncExternalStore, type RefObject } from "react";
@@ -75,6 +75,7 @@ const navItems: NavItem[] = [
   { id: "spoilage", href: "/admin/inventory/spoilage", label: "Xarab olma", icon: <AlertTriangle className="w-4 h-4" />, type: "group-link", groupId: "inventory" },
   { id: "finance-group-title", href: "#", label: "Maliyyə & Analitika", icon: <LineChart className="w-4 h-4" />, type: "group-title", groupId: "finance" },
   { id: "retail", href: "/admin/retail", label: "Mağaza uçotu", icon: <ClipboardList className="w-4 h-4" />, type: "group-link", groupId: "finance" },
+  { id: "forecast", href: "/admin/forecast", label: "Satış Proqnozu", icon: <TrendingUp className="w-4 h-4" />, type: "group-link", groupId: "finance" },
   { id: "fin-overview", href: "/admin/finance", label: "Ümumi Maliyyə", icon: <CreditCard className="w-4 h-4" />, type: "group-link", groupId: "finance" },
   { id: "expenses", href: "/admin/expenses", label: "Xərclər", icon: <CreditCard className="w-4 h-4" />, type: "group-link", groupId: "finance" },
   { id: "daily-sum", href: "/admin/summary/daily", label: "Günlük Hesabat", icon: <TrendingUp className="w-4 h-4" />, type: "group-link", groupId: "finance" },
@@ -112,6 +113,7 @@ const navGroups = buildNavGroups(navItems);
 // Notifications Panel
 // ============================================================
 function NotificationsPanel({ onClose }: { onClose: () => void }) {
+  const router = useRouter();
   const { notifications, isLoading, isError, unreadCount, markAllAsRead, dismiss, markAsRead, refetch } = useNotifications(true);
   const [isMarkingAll, setIsMarkingAll] = useState(false);
 
@@ -215,12 +217,12 @@ function NotificationsPanel({ onClose }: { onClose: () => void }) {
       const link = getNotificationLink(notification);
       if (link) {
         onClose();
-        window.location.href = link;
+        router.push(link);
       }
     } catch (error) {
       console.error("Failed to handle notification click:", error);
     }
-  }, [markAsRead, getNotificationLink, onClose]);
+  }, [markAsRead, getNotificationLink, onClose, router]);
 
   return (
     <motion.div
@@ -358,22 +360,50 @@ function NotificationsPanel({ onClose }: { onClose: () => void }) {
 // ============================================================
 // Search Overlay
 // ============================================================
+/* Axtarış bütün admin səhifələrini əhatə edir — siyahı naviqasiya
+   qrupları ilə eyni mənbədən generasiya olunur, drift olmur. */
+const searchablePages: { label: string; href: string; icon: React.ReactNode }[] = navGroups.flatMap(group =>
+  group.items.map(item => ({ label: item.label, href: item.href, icon: item.icon }))
+);
+
 function SearchOverlay({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (open) setTimeout(() => inputRef.current?.focus(), 50);
+    if (open) {
+      setQuery("");
+      setActiveIndex(0);
+      setTimeout(() => inputRef.current?.focus(), 50);
+    }
   }, [open]);
 
-  const results = [
-    { label: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard },
-    { label: "Sifarişlər", href: "/admin/orders", icon: ShoppingCart },
-    { label: "Məhsullar", href: "/admin/products", icon: Package },
-    { label: "Kateqoriyalar", href: "/admin/categories", icon: Grid2X2 },
-    { label: "İstifadəçilər", href: "/admin/users", icon: Users },
-    { label: "Tənzimləmələr", href: "/admin/settings", icon: Settings },
-  ];
+  const normalized = query.trim().toLocaleLowerCase('az');
+  const results = normalized
+    ? searchablePages.filter(item => item.label.toLocaleLowerCase('az').includes(normalized) || item.href.toLocaleLowerCase('az').includes(normalized))
+    : searchablePages;
+
+  useEffect(() => setActiveIndex(0), [query]);
+
+  const handleKeyDown = (event: React.KeyboardEvent) => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setActiveIndex(index => Math.min(index + 1, results.length - 1));
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setActiveIndex(index => Math.max(index - 1, 0));
+    } else if (event.key === 'Enter' && results[activeIndex]) {
+      event.preventDefault();
+      onClose();
+      window.location.href = results[activeIndex].href;
+    }
+  };
+
+  useEffect(() => {
+    listRef.current?.querySelector(`[data-index="${activeIndex}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [activeIndex]);
 
   return (
     <AnimatePresence>
@@ -399,23 +429,43 @@ function SearchOverlay({ open, onClose }: { open: boolean; onClose: () => void }
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Səhifə, sifariş, məhsul axtar..."
+                onKeyDown={handleKeyDown}
+                placeholder="Səhifə axtar..."
                 className="flex-1 text-sm outline-none bg-transparent"
+                role="combobox"
+                aria-expanded="true"
+                aria-controls="admin-search-results"
+                aria-activedescendant={results[activeIndex] ? `admin-search-${activeIndex}` : undefined}
               />
               <kbd className="text-[10px] bg-slate-100 px-2 py-1 rounded text-slate-400 border border-ui-line">ESC</kbd>
             </div>
-            <div className="p-2 max-h-64 overflow-y-auto">
-              {results.map((item, i) => (
+            <div ref={listRef} id="admin-search-results" role="listbox" className="p-2 max-h-80 overflow-y-auto">
+              {results.length === 0 ? (
+                <p className="px-3 py-8 text-center text-[13px] text-slate-400">“{query}” üçün nəticə tapılmadı</p>
+              ) : results.map((item, i) => (
                 <Link
-                  key={i}
+                  key={item.href}
+                  id={`admin-search-${i}`}
                   href={item.href}
+                  data-index={i}
+                  role="option"
+                  aria-selected={i === activeIndex}
                   onClick={onClose}
-                  className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-slate-50 text-sm font-medium transition-colors"
+                  onMouseEnter={() => setActiveIndex(i)}
+                  className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                    i === activeIndex ? "bg-emerald-50 text-emerald-800" : "hover:bg-slate-50"
+                  }`}
                 >
-                  <item.icon className="w-4 h-4 text-slate-500" />
+                  <span className="w-4 h-4 flex-shrink-0 text-slate-500 [&>svg]:w-4 [&>svg]:h-4">{item.icon}</span>
                   {item.label}
+                  {i === activeIndex && <ArrowRight className="w-3.5 h-3.5 ml-auto text-emerald-600" />}
                 </Link>
               ))}
+            </div>
+            <div className="border-t border-slate-100 px-4 py-2 flex items-center gap-3 text-[10px] text-slate-400">
+              <span><kbd className="px-1 rounded bg-slate-100 border border-ui-line">↑↓</kbd> naviqasiya</span>
+              <span><kbd className="px-1 rounded bg-slate-100 border border-ui-line">↵</kbd> aç</span>
+              <span className="ml-auto">{results.length} səhifə</span>
             </div>
           </motion.div>
         </>
@@ -460,6 +510,12 @@ function TopHeader({ onMenuClick, onSearchTrigger }: { onMenuClick: () => void; 
         >
           <Menu className="w-[18px] h-[18px]" />
         </motion.button>
+        {/* Mobil səhifə başlığı — breadcrumb-lar ≥md-də görünür */}
+        <div className="md:hidden flex items-center min-w-0">
+          <span className="truncate text-[13px] font-bold text-slate-800">
+            {crumbs.length ? crumbs[0].label : 'Panel'}
+          </span>
+        </div>
         <div className="hidden md:flex items-center gap-1.5 text-[12px]">
           <Link href="/admin/dashboard" className="text-slate-400 hover:text-slate-600 flex items-center gap-1">
             <Home className="w-3.5 h-3.5" />
@@ -682,7 +738,11 @@ function Sidebar({
                         ].join(" ")}
                       >
                         {active && (
-                          <div className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-4 bg-emerald-500 rounded-full" />
+                          <motion.span
+                            layoutId="admin-nav-active"
+                            className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-5 bg-emerald-500 rounded-full"
+                            transition={{ type: 'spring', stiffness: 500, damping: 34 }}
+                          />
                         )}
                         <span className={`w-4 h-4 flex-shrink-0 ${active ? "text-emerald-600" : "text-slate-400"}`}>
                           {item.icon}
@@ -692,7 +752,7 @@ function Sidebar({
                             <span className="flex-1 truncate">{item.label}</span>
                             {badgeValue !== undefined && badgeValue > 0 && (
                               <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-500 text-white min-w-[18px] text-center">
-                                {badgeValue}
+                                {badgeValue > 99 ? '99+' : badgeValue}
                               </span>
                             )}
                           </>
@@ -778,12 +838,15 @@ function Sidebar({
 // ============================================================
 function MobileBottomNav() {
   const pathname = usePathname();
+  const counts = useNavigationCounts();
+  /* Gündəlik əməliyyatlar önə çıxarılıb: POS satışı və WhatsApp inbox
+     ən çox istifadə olunan axınlardır; PRODUCTS/USERS sidebar-dadır. */
   const links = [
     { href: "/admin/dashboard", icon: LayoutDashboard, label: "Panel" },
-    { href: "/admin/orders", icon: ShoppingCart, label: "Sifarişlər" },
-    { href: "/admin/products", icon: Package, label: "Məhsullar" },
-    { href: "/admin/users", icon: Users, label: "İstifadəçilər" },
-    { href: "/admin/settings", icon: Settings, label: "Ayarlar" },
+    { href: "/admin/orders", icon: ShoppingCart, label: "Sifariş", badge: counts.pendingOrders },
+    { href: "/admin/sales/new", icon: ReceiptText, label: "Satış" },
+    { href: "/admin/whatsapp/inbox", icon: MessageSquare, label: "WhatsApp", badge: counts.unreadMessages },
+    { href: "/admin/summary/daily", icon: TrendingUp, label: "Hesabat" },
   ];
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
 
@@ -796,6 +859,7 @@ function MobileBottomNav() {
       <div className="flex items-stretch justify-around px-1 pt-1.5">
         {links.map((l) => {
           const active = isActive(l.href);
+          const badge = l.badge ?? 0;
           return (
             <Link
               key={l.href}
@@ -814,7 +878,14 @@ function MobileBottomNav() {
                   transition={{ type: "spring", stiffness: 500, damping: 32 }}
                 />
               )}
-              <l.icon className={`h-[22px] w-[22px] transition-transform ${active ? "scale-110" : ""}`} strokeWidth={active ? 2.4 : 2} />
+              <span className="relative">
+                <l.icon className={`h-[22px] w-[22px] transition-transform ${active ? "scale-110" : ""}`} strokeWidth={active ? 2.4 : 2} />
+                {badge > 0 && (
+                  <span className="absolute -right-2.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-red-500 px-1 text-[9px] font-bold text-white ring-2 ring-white">
+                    {badge > 99 ? '99+' : badge}
+                  </span>
+                )}
+              </span>
               <span className={`text-[10px] leading-none ${active ? "font-bold" : "font-medium"}`}>
                 {l.label}
               </span>
@@ -891,6 +962,8 @@ function ProtectedAdminLayout({ children }: { children: React.ReactNode }) {
       if ((e.key === "k" || e.key === "K") && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
         setSearchOpen((o) => !o);
+      } else if (e.key === "Escape") {
+        setSearchOpen(false);
       }
     };
     window.addEventListener("keydown", handler);
@@ -945,7 +1018,11 @@ function ProtectedAdminLayout({ children }: { children: React.ReactNode }) {
 
           <main ref={mainRef} className="flex-1 overflow-y-auto bg-ui-tint pb-20 lg:pb-0">
             <PageContent as="div" layout="workspace" className="min-h-full">
-              {children}
+              {/* Səhifə keçidi — maili morph hiss olunmasın deyə contentspace
+                  yox, yalnız opacity/translate animasiyası */}
+              <div key={pathname} className="admin-page-enter min-h-full">
+                {children}
+              </div>
             </PageContent>
           </main>
         </div>

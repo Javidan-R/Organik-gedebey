@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { Search, ChevronDown, ChevronUp, Package, Star, Archive } from 'lucide-react';
+import { Search, ChevronDown, ChevronUp, Package, Star, Archive, FolderTree, Plus } from 'lucide-react';
 import { CategoryTree } from '@/components/admin/categories/CategoryTree';
 import { CategoryFormModal } from '@/components/admin/categories/CategoryFormModal';
 import { ConfirmDialog } from '@/components/admin/categories/ConfirmDialog';
@@ -85,15 +85,24 @@ export default function CategoriesPage() {
 
   return (
     <section className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <header className="admin-movement-hero flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-emerald-950 p-4 text-white sm:p-6">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Kateqoriyalar</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            {stats.total} kateqoriya · {stats.products} məhsul
+          <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-emerald-200">
+            <FolderTree className="h-4 w-4" /> Kataloq strukturu
+          </p>
+          <h1 className="mt-1 text-xl font-black sm:text-2xl">Kateqoriyalar</h1>
+          <p className="mt-1 text-xs text-emerald-200/80 sm:text-sm">
+            {stats.total} kateqoriya · {stats.products} məhsul bağlantısı
           </p>
         </div>
-        <button className="rounded-xl bg-emerald-700 px-4 py-2 text-white" onClick={() => setEditor({})}>Kateqoriya əlavə et</button>
-      </div>
+        <button
+          type="button"
+          onClick={() => setEditor({})}
+          className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-400 px-4 py-2.5 text-sm font-bold text-emerald-950 transition hover:bg-emerald-300"
+        >
+          <Plus className="h-4 w-4" /> Kateqoriya əlavə et
+        </button>
+      </header>
 
       {/* Stat kartları */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

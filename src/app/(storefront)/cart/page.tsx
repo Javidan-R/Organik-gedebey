@@ -334,6 +334,7 @@ export default function CartPage() {
         customerName: customerFullName || 'Anonim Müştəri',
         customerPhone,
         deliveryAddress: customerInfo.deliveryAddress,
+        deliveryAddressId: customerInfo.deliveryAddressId ?? null,
         paymentMethod: customerInfo.paymentMethod ?? 'CASH_ON_DELIVERY',
         customerNotes: customerInfo.note || null,
         items: checkoutItems,

@@ -37,7 +37,7 @@ import {
 import Image from "next/image";
 import toast from "react-hot-toast";
 import { adminFetch } from "@/lib/fetch-admin";
-import { useApp, useHasHydrated } from "@/lib/store";
+import { useQuery } from "@tanstack/react-query";
 import {
   formatCurrency,
   getFirstImageUrl,
@@ -246,7 +246,9 @@ function ProductRow({
   const baseStock = getTotalStock(product);
   const [localStock, setLocalStock] = useState<number>(baseStock);
 
-  const [flashDeal, setFlashDeal] = useState(product.flashDeal ?? false);
+  const [flashDeal, setFlashDeal] = useState(
+    product.flashDeal ?? product.statusTags?.includes("flashDeal") ?? false
+  );
   const [flashStart, setFlashStart] = useState(product.flashDealStart ?? "");
   const [flashEnd, setFlashEnd] = useState(product.flashDealEnd ?? "");
 
@@ -943,9 +945,37 @@ function ProductRow({
 // ============================================================================
 
 export default function AdminFreshTodayPage() {
-  const hasHydrated = useHasHydrated();
-  const products = useApp((s) => s.products);
-  const updateProduct = useApp((s) => s.updateProduct);
+  /* Admin kataloqu `/api/admin/products`-dən gəlir — public `/api/products`
+     costPrice/sku/supplier sahələrini qəsdən silir; ora əsaslanmaq marja
+     hesablamalarını 0-a endirir və saxlamada real maya dəyərini silirdi. */
+  const catalogQuery = useQuery({
+    queryKey: ['admin-fresh-today-products'],
+    queryFn: async ({ signal }) => {
+      const first = await adminFetch<{ products: Product[]; pagination?: { totalPages?: number } }>(
+        '/api/admin/products?limit=100&statistics=false', { signal });
+      const totalPages = Math.min(first.pagination?.totalPages ?? 1, 10);
+      if (totalPages <= 1) return first.products;
+      const rest = await Promise.all(
+        Array.from({ length: totalPages - 1 }, (_, index) =>
+          adminFetch<{ products: Product[] }>(
+            `/api/admin/products?limit=100&statistics=false&page=${index + 2}`, { signal })
+            .then(result => result.products))
+      );
+      return [...first.products, ...rest.flat()];
+    },
+    staleTime: 30_000,
+  });
+
+  /* Lokal redaktələr — server PATCH uğurla bitəndə UI dərhal yenilənir;
+     refetch köhnə dəyərləri geri gətirməsin deyə override saxlanılır. */
+  const [localEdits, setLocalEdits] = useState<Record<string, Product>>({});
+  const products = useMemo(
+    () => (catalogQuery.data ?? []).map(product => localEdits[product.id] ?? product),
+    [catalogQuery.data, localEdits]
+  );
+  const updateProduct = useCallback((updated: Product) => {
+    setLocalEdits(prev => ({ ...prev, [updated.id]: updated }));
+  }, []);
 
   const [filter, setFilter] = useState<"all" | "fresh" | "upcoming">("all");
   const [searchQ, setSearchQ] = useState("");
@@ -1197,7 +1227,7 @@ export default function AdminFreshTodayPage() {
   );
 
   /* Loading */
-  if (!hasHydrated) {
+  if (catalogQuery.isPending) {
     return (
       <div className="flex items-center justify-center h-screen bg-slate-50">
         <div className="flex gap-2">
@@ -1208,6 +1238,21 @@ export default function AdminFreshTodayPage() {
               style={{ animationDelay: `${i * 0.15}s` }}
             />
           ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (catalogQuery.isError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
+        <div role="alert" className="max-w-sm rounded-2xl border border-red-200 bg-white p-6 text-center shadow-sm">
+          <p className="font-bold text-slate-900">Məhsullar yüklənmədi</p>
+          <p className="mt-1 text-sm text-slate-500">Bir az sonra yenidən cəhd edin.</p>
+          <button type="button" onClick={() => void catalogQuery.refetch()}
+            className="mt-4 rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white">
+            Yenidən cəhd et
+          </button>
         </div>
       </div>
     );

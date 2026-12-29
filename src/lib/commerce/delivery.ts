@@ -30,20 +30,32 @@ function baseDeliveryFee(subtotal: number, policy: DeliveryPolicy): number {
 }
 
 const addressNumber = z.string().trim().min(1).max(30);
+/* «Digər ünvan» üçün bina/blok/mənzil detalları istəyə bağlıdır —
+   hesab ünvanları bu sahələri saxlamaya bilər. MİDA/Kristal kimi
+   tanınmış komplekslərdə isə üçü də kuryer üçün mütləqdir. */
+const addressDetail = z.string().trim().max(30).optional();
 const addressLocation = {
   location: z.string().trim().min(5).max(350).optional(),
   city: z.string().trim().min(2).max(100).optional(),
   district: z.string().trim().min(2).max(100).optional(),
   street: z.string().trim().min(3).max(200).optional(),
 };
-export const deliveryAddressSchema = z.discriminatedUnion('kind', [
+export const deliveryAddressSchema = z.union([
   z.object({
     ...addressLocation,
     kind: z.literal('apartment'),
-    complex: z.enum(['other', 'mida', 'kristal']),
+    complex: z.enum(['mida', 'kristal']),
     building: addressNumber,
     block: addressNumber,
     apartment: addressNumber,
+  }),
+  z.object({
+    ...addressLocation,
+    kind: z.literal('apartment'),
+    complex: z.literal('other'),
+    building: addressDetail,
+    block: addressDetail,
+    apartment: addressDetail,
   }),
   z.object({ ...addressLocation, kind: z.literal('house'), houseNumber: addressNumber }),
 ]).refine(address => (address.kind === 'apartment' && address.complex !== 'other')
@@ -58,7 +70,12 @@ export function formatDeliveryAddress(address: DeliveryAddress) {
     ? `${address.city}, ${address.district}, ${address.street}` : 'Bakı, Yasamal');
   if (address.kind === 'house') return `${location}, ev ${address.houseNumber}`;
   const complex = address.complex === 'other' ? '' : `${complexLabels[address.complex]}, `;
-  return `${complex}${location}, bina ${address.building}, blok/giriş ${address.block}, mənzil ${address.apartment}`;
+  const units = [
+    address.building ? `bina ${address.building}` : '',
+    address.block ? `blok/giriş ${address.block}` : '',
+    address.apartment ? `mənzil ${address.apartment}` : '',
+  ].filter(Boolean).join(', ');
+  return `${complex}${location}${units ? `, ${units}` : ''}`;
 }
 
 function campaignIsActive(start: string, now: Date) {

@@ -17,8 +17,8 @@ type Message = {
   status: string;
   createdAt: string;
 };
-type Conversation = { phone: string; messages: Message[]; lastMessage: string; unreadCount: number };
-type Inbox = { conversations: Conversation[]; pagination: { hasMore: boolean } };
+type Conversation = { phone: string; messages?: Message[]; lastMessage: string; unreadCount: number; preview?: string | null };
+type Inbox = { conversations: Conversation[]; pagination: { hasMore: boolean; totalPages?: number } };
 const statuses: Record<string, string> = { QUEUED: 'Növbədə', SENT: 'Göndərilib', DELIVERED: 'Çatdırılıb', READ: 'Oxunub', FAILED: 'Uğursuz' };
 
 function Conversations({ initialPhone, orderId }: { initialPhone: string; orderId?: string }) {
@@ -29,9 +29,11 @@ function Conversations({ initialPhone, orderId }: { initialPhone: string; orderI
   const [draft, setDraft] = useState('');
   const [offset, setOffset] = useState(0);
   const prefix = ['whatsapp-chats', user?.id];
+  /* Söhbət siyahısı server-side aqreqatdır — hər telefona ayrıca
+     sorğu atılmır, oxunmamış sayı və son mesaj preview-doğru gəlir. */
   const list = useQuery({
-    queryKey: [...prefix, offset],
-    queryFn: ({ signal }) => adminFetch<Inbox>(`/api/whatsapp/inbox?limit=100&offset=${offset}`, { signal }),
+    queryKey: [...prefix, 'conversations', Math.floor(offset / 30)],
+    queryFn: ({ signal }) => adminFetch<Inbox>(`/api/whatsapp/inbox?view=conversations&page=${Math.floor(offset / 30) + 1}`, { signal }),
     refetchInterval: 15_000,
     retry: false,
   });
@@ -71,6 +73,8 @@ function Conversations({ initialPhone, orderId }: { initialPhone: string; orderI
   });
   const conversations = (list.data?.conversations ?? []).filter(conversation => conversation.phone.includes(search.trim()));
   const messages = (history.data?.conversations[0]?.messages ?? []).slice().reverse();
+  const hasMore = list.data?.pagination.hasMore ?? false;
+  const convoPage = Math.floor(offset / 30);
   const failure = write.error || list.error || history.error;
 
   return (
@@ -92,15 +96,15 @@ function Conversations({ initialPhone, orderId }: { initialPhone: string; orderI
                 <button type="button" disabled={write.isPending} aria-pressed={phone === chat.phone}
                   onClick={() => { setPhone(chat.phone); setDraft(''); write.reset(); if (chat.unreadCount > 0) write.mutate({ method: 'PATCH', body: { phone: chat.phone } }); }}
                   className="w-full rounded-xl px-3 py-2.5 text-left hover:bg-slate-50 aria-pressed:bg-emerald-50">
-                  <span className="flex justify-between gap-2 text-sm font-semibold"><span>{chat.phone}</span>{chat.unreadCount > 0 && <span className="text-emerald-800">{chat.unreadCount}</span>}</span>
-                  <span className="block truncate text-xs text-slate-600">{chat.messages[0]?.content || orderDate(chat.lastMessage, true)}</span>
+                  <span className="flex items-center justify-between gap-2 text-sm font-semibold"><span className="truncate">{chat.phone}</span>{chat.unreadCount > 0 && <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-emerald-700 px-1.5 text-[11px] font-bold text-white">{chat.unreadCount > 99 ? '99+' : chat.unreadCount}</span>}</span>
+                  <span className={`mt-0.5 block truncate text-xs ${chat.unreadCount > 0 ? 'font-semibold text-slate-800' : 'text-slate-600'}`}>{chat.preview || orderDate(chat.lastMessage, true)}</span>
                 </button>
               </li>
             ))}
           </ul>
-          {(offset > 0 || list.data?.pagination.hasMore) && <div className="mt-3 flex justify-between text-xs">
-            <button type="button" disabled={offset === 0 || list.isFetching} onClick={() => setOffset(value => value - 100)}>Əvvəlki</button>
-            <button type="button" disabled={!list.data?.pagination.hasMore || list.isFetching} onClick={() => setOffset(value => value + 100)}>Növbəti</button>
+          {(convoPage > 0 || hasMore) && <div className="mt-3 flex justify-between text-xs">
+            <button type="button" disabled={convoPage === 0 || list.isFetching} onClick={() => setOffset(value => Math.max(0, value - 30))}>Əvvəlki</button>
+            <button type="button" disabled={!hasMore || list.isFetching} onClick={() => setOffset(value => value + 30)}>Növbəti</button>
           </div>}
         </aside>
         <div className="wa-inbox-chat min-h-72 rounded-ui border border-ui-line bg-ui-surface">

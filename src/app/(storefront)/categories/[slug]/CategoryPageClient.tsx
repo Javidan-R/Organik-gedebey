@@ -4,7 +4,7 @@ import { useApp, type Product } from '@/lib/store'
 import { useCatalogStoreSync } from '@/hooks/useCatalogStoreSync'
 import { notFound } from 'next/navigation'
 import { RusticProductCard } from '@/components/ui/organisms/RusticProductCard'
-import { motion, AnimatePresence, useScroll, useMotionValueEvent } from '@/lib/motion'
+import { motion, AnimatePresence } from '@/lib/motion'
 import {
   Search,
   Package,
@@ -16,7 +16,6 @@ import {
   Grid3X3,
   List,
   X,
-  ArrowUp,
 } from 'lucide-react'
 import { useMemo, useState, useCallback } from 'react'
 import Image from '@/components/StorefrontImage'
@@ -61,11 +60,8 @@ const ActiveFilterPill = ({ label, onRemove }: { label: string; onRemove: () => 
 // Əsas Səhifə Komponenti
 // ============================================================
 export default function CategoryPageClient({ slug, categoryId, initialData }: { slug: string; categoryId: string; initialData?: CategoryCatalog }) {
-  const { scrollY } = useScroll();
-  const [showScrollTop, setShowScrollTop] = useState(false);
-  useMotionValueEvent(scrollY, 'change', value => setShowScrollTop(value > 500));
-  
-  // Parallax dəyərləri
+  // QEYD: Scroll-to-top qlobal StorefrontWidgets `.sf-back-to-top` tərəfindən
+  // təmin olunur — lokal dublikat silindi.
   
   // Store məlumatları
   const catalog = useQuery({
@@ -104,6 +100,16 @@ export default function CategoryPageClient({ slug, categoryId, initialData }: { 
   const [minPrice, setMinPrice] = useState(0)
   const [maxPrice, setMaxPrice] = useState<number | null>(null) // null = limitsiz
   const effectiveMaxPrice = maxPrice ?? priceCeiling
+  // İki slider bir-birini keçməməlidir: min > max olanda filtr
+  // yalnız `price === max` məhsullarına collaps olurdu (səssiz data-loss).
+  const handleMinPrice = useCallback((value: number) => {
+    setMinPrice(value)
+    setMaxPrice(previous => (previous !== null && value > previous ? value : previous))
+  }, [])
+  const handleMaxPrice = useCallback((value: number) => {
+    setMaxPrice(value)
+    setMinPrice(previous => (value < previous ? value : previous))
+  }, [])
   const [showOnlyInStock, setShowOnlyInStock] = useState(false)
   const [onlyDiscounted, setOnlyDiscounted] = useState(false)
   const [minRating, setMinRating] = useState<0 | 3 | 4>(0)
@@ -128,7 +134,7 @@ export default function CategoryPageClient({ slug, categoryId, initialData }: { 
       const offer = productOffer(product, undefined, at)
       const rating = approvedRating(product)
       if ((showOnlyInStock && !offer.available) || (onlyDiscounted && offer.price >= offer.basePrice)) return []
-      if (offer.price < Math.min(minPrice, effectiveMaxPrice) || offer.price > effectiveMaxPrice || rating < minRating) return []
+      if (offer.price < minPrice || offer.price > effectiveMaxPrice || rating < minRating) return []
       return [{ product, offer, rating, createdAt }]
     })
     return matching.sort((a, b) => {
@@ -167,11 +173,6 @@ export default function CategoryPageClient({ slug, categoryId, initialData }: { 
       count: Math.min((previous.key === windowKey ? previous.count : 12) + 12, filteredProducts.length),
     }))
   }, [filteredProducts.length, windowKey])
-  
-  // Səhifənin yuxarısına scroll
-  const scrollToTop = useCallback(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }, [])
   
   // Hydration olmayanda skeleton göstər
   if (catalog.isPending) return (
@@ -337,7 +338,7 @@ export default function CategoryPageClient({ slug, categoryId, initialData }: { 
                     min={0}
                     max={priceCeiling}
                     value={minPrice}
-                    onChange={(e) => setMinPrice(Number(e.target.value))}
+                    onChange={(e) => handleMinPrice(Number(e.target.value))}
                     className="w-full accent-emerald-600"
                   />
                   <input
@@ -345,7 +346,7 @@ export default function CategoryPageClient({ slug, categoryId, initialData }: { 
                     min={0}
                     max={priceCeiling}
                     value={effectiveMaxPrice}
-                    onChange={(e) => setMaxPrice(Number(e.target.value))}
+                    onChange={(e) => handleMaxPrice(Number(e.target.value))}
                     className="w-full accent-emerald-600"
                   />
                   <div className="flex justify-between text-sm font-medium text-emerald-700">
@@ -475,21 +476,6 @@ export default function CategoryPageClient({ slug, categoryId, initialData }: { 
         </div>
       </div>
       
-      {/* Scroll to top button */}
-      <AnimatePresence>
-        {showScrollTop && (
-          <motion.button
-            initial={{ opacity: 0, scale: 0.8 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.8 }}
-            onClick={scrollToTop}
-            className="fixed bottom-6 right-6 z-50 w-12 h-12 rounded-full bg-store-brand text-store-on-brand shadow-lg hover:brightness-110 transition-all flex items-center justify-center"
-          >
-            <ArrowUp className="w-5 h-5" />
-          </motion.button>
-        )}
-      </AnimatePresence>
-      
       {/* Mobile Filter Drawer */}
       <AnimatePresence>
         {isFilterDrawerOpen && (
@@ -519,8 +505,8 @@ export default function CategoryPageClient({ slug, categoryId, initialData }: { 
               <div className="space-y-6">
                 <div>
                   <label className="text-sm font-bold block mb-2">Qiymət aralığı</label>
-                  <input type="range" min={0} max={priceCeiling} value={minPrice} onChange={(e) => setMinPrice(Number(e.target.value))} className="w-full" />
-                  <input type="range" min={0} max={priceCeiling} value={effectiveMaxPrice} onChange={(e) => setMaxPrice(Number(e.target.value))} className="w-full mt-2" />
+                  <input type="range" min={0} max={priceCeiling} value={minPrice} onChange={(e) => handleMinPrice(Number(e.target.value))} className="w-full" />
+                  <input type="range" min={0} max={priceCeiling} value={effectiveMaxPrice} onChange={(e) => handleMaxPrice(Number(e.target.value))} className="w-full mt-2" />
                   <div className="flex justify-between text-sm mt-2">{minPrice}₼ - {effectiveMaxPrice}₼</div>
                 </div>
                 <label className="flex items-center gap-2"><input type="checkbox" checked={showOnlyInStock} onChange={() => setShowOnlyInStock(!showOnlyInStock)} /> Yalnız stokda</label>
