@@ -26,3 +26,4 @@ export * from './errors';
 export * from './presence';
 export * from './fresh-plans';
 export * from './store-orders';
+export * from './bonus';

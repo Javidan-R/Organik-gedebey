@@ -4,8 +4,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireCustomerAuth, AuthError, invalidateUserCache } from '@/lib/auth'
 import { db } from '@/lib/db'
-import { addresses, users } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { addresses, users, orders } from '@/lib/db/schema'
+import { and, desc, eq, isNull, notInArray } from 'drizzle-orm'
+import { PICKUP_ADDRESS_MARKERS } from '@/lib/commerce/order-view'
 import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit'
 import { logger } from '@/lib/logger'
 import { addressSchema } from '@/lib/account/addresses'
@@ -18,9 +19,18 @@ export async function GET(req: NextRequest) {
 
     const userAddresses = await db.query.addresses.findMany({
       where: eq(addresses.userId, payload.sub),
+      orderBy: [desc(addresses.isDefault), desc(addresses.updatedAt)],
     })
 
-    return NextResponse.json({ addresses: userAddresses })
+    const lastDelivery = userAddresses.length ? null : await db.query.orders.findFirst({
+      where: and(eq(orders.userId, payload.sub), isNull(orders.pickupDate), isNull(orders.pickupSlotId),
+        notInArray(orders.deliveryAddressText, [...PICKUP_ADDRESS_MARKERS])),
+      columns: { deliveryAddressText: true },
+      orderBy: [desc(orders.createdAt)],
+    });
+    return NextResponse.json({ addresses: userAddresses, lastDeliveryAddress: lastDelivery?.deliveryAddressText ?? null }, {
+      headers: { 'Cache-Control': 'private, no-store' },
+    })
   } catch (error) {
     if (error instanceof AuthError) return NextResponse.json({ error: error.message }, { status: error.status });
     if (error instanceof z.ZodError) return NextResponse.json({ error: error.issues[0].message }, { status: 400 })

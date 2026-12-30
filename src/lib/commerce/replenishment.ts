@@ -1,7 +1,9 @@
+import { moneyMinor } from './cash-breakdown';
+
 /** Weighted stock valuation in integer qəpik. Existing unknown cost stays unknown. */
 export function replenishedUnitCost(stock: number, existing: string | null, received: number, incoming: string): string | null {
   if (stock > 0 && existing === null) return null;
-  const toCents = (value: string) => BigInt(Math.round(Number(value) * 100));
+  const toCents = moneyMinor;
   const units = BigInt(stock + received);
   const value = BigInt(stock) * toCents(existing ?? '0') + BigInt(received) * toCents(incoming);
   const cents = (value + units / 2n) / units;

@@ -385,7 +385,7 @@ function DeliverySettings({ policy, onChange }: {
         </label>
       </div>
       <p className="text-sm text-slate-600">Tarix seçildikdə MİDA və Kristal ünvanlarına Bakı vaxtı ilə bir təqvim ayı pulsuz çatdırılır. Tarix boş olduqda kampaniya deaktivdir.</p>
-      <p className="text-sm text-slate-600">Məhsul cəmi 50 ₼-dən çox olan sifarişlərə çatdırılma pulsuzdur. İlk-müştəri kampaniyası aşağıdakı bölmədən idarə olunur.</p>
+      <p className="text-sm text-slate-600">Standart çatdırılma pulsuzdur. Bu tarif konkret saat pəncərəsi seçilən sifarişlərə tətbiq edilir.</p>
     </fieldset>
   );
 }
@@ -432,7 +432,7 @@ function IntroOfferSettings({ offer, onChange }: {
       <ul className="list-disc space-y-1 pl-5 text-xs leading-5 text-slate-600">
         <li>Yalnız <strong>giriş etmiş müştərilər</strong> üçün keçərlidir — qonaq sifarişlərə şamil olunmur.</li>
         <li>“Sifariş” sayı yalnız <strong>DELIVERED (çatdırılmış)</strong> statuslu sifarişləri sayır.</li>
-        <li>Pulsuz çatdırılma yalnız səbət məbləği minimum həddi keçdikdə aktivləşir.</li>
+        <li>Standart çatdırılma pulsuzdur; konkret saat pəncərəsi ödənişlidir.</li>
         <li>Endirim səbətin məhsul cəminə (subtotal) tətbiq olunur; çatdırılma ayrıca hesablanır.</li>
       </ul>
     </fieldset>
@@ -2847,7 +2847,7 @@ const StorefrontFeaturesSettings: SettingTab["component"] = ({
           </div>
           <Textarea label="Çatdırılma məlumatı" value={cfg.deliveryInfo || ""} rows={2}
             onChange={(e) => set({ deliveryInfo: e.target.value })}
-            placeholder="Bakı üzrə 24 saat, regionlara 1-3 iş günü..." />
+            placeholder="Bakı üzrə gün ərzində çatdırılma..." />
         </div>
       </div>
 
@@ -3085,7 +3085,7 @@ export default function AdminSettingsPage() {
           {
             icon: "🚚",
             title: "Sürətli Çatdırılma",
-            description: "24 saat ərzində",
+            description: "Gün ərzində",
           },
           {
             icon: "💯",

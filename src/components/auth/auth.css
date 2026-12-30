@@ -73,3 +73,15 @@
   -webkit-box-shadow: 0 0 0 1000px #fff inset;
   transition: background-color 9999s ease-out;
 }
+
+.auth-experience, .auth-form-content, .auth-form-panel form, .auth-form-panel fieldset { min-width: 0; max-width: 100%; }
+.auth-form-panel input:not([type=checkbox]):not([type=radio]), .auth-form-panel select { max-width: 100%; min-width: 0; }
+.auth-form-panel .auth-remember input { min-height: 17px; }
+@media (max-width: 480px) {
+  .auth-form-panel { padding-inline: 12px; }
+  .auth-brand-panel { padding: 16px; }
+  .auth-brand-top { flex-wrap: wrap; }
+  .auth-form-panel input:not([type=checkbox]):not([type=radio]) { font-size: 16px; }
+  .auth-form-panel select { min-height: 44px; }
+  .auth-form-panel form .grid { grid-template-columns: minmax(0, 1fr); }
+}

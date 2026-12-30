@@ -2,7 +2,7 @@
 "use client";
 
 import { PageContent } from '@/components/ui/templates/PageContent';
-import { ROLE_LABELS, SELLER_HOME, sellerCanOpen } from '@/lib/auth/staff-roles';
+import { ROLE_LABELS, SELLER_HOME, sellerCanOpen, COURIER_HOME, courierCanOpen } from '@/lib/auth/staff-roles';
 import { usePathname, useRouter } from "next/navigation";
 import {
   LogOut, LayoutDashboard, Package, Settings,
@@ -13,7 +13,7 @@ import {
   CreditCard,
   ArrowRight, Info, XCircle, LineChart, UserRoundCheck,
   BookOpen, ClipboardList, PackageSearch, Grid2X2,
-  Calendar, CalendarClock, ReceiptText,
+  Calendar, CalendarClock, ReceiptText, Undo2, ShieldCheck,
 } from "lucide-react";
 import Link from "next/link";
 import { useState, useEffect, useRef, useCallback, useSyncExternalStore, type RefObject } from "react";
@@ -61,6 +61,8 @@ const navItems: NavItem[] = [
   { id: "store-order", href: "/admin/store-order", label: "Sabahkı Sifariş", icon: <CalendarClock className="w-4 h-4" />, type: "link" },
   { id: "sales-group-title", href: "#", label: "Satış & Sifarişlər", icon: <ShoppingCart className="w-4 h-4" />, type: "group-title", groupId: "sales" },
   { id: "orders", href: "/admin/orders", label: "Bütün Sifarişlər", icon: <ClipboardList className="w-4 h-4" />, type: "group-link", groupId: "sales", badgeKey: "pendingOrders" },
+  { id: "deliveries", href: "/admin/deliveries", label: "Çatdırılmalar", icon: <Truck className="w-4 h-4" />, type: "group-link", groupId: "sales" },
+  { id: "returns", href: "/admin/returns", label: "Geri qaytarmalar", icon: <Undo2 className="w-4 h-4" />, type: "group-link", groupId: "sales" },
   { id: "new-sale", href: "/admin/sales/new", label: "Satış qeydiyyatı", icon: <ClipboardList className="w-4 h-4" />, type: "group-link", groupId: "sales" },
   { id: "whatsapp", href: "/admin/whatsapp/inbox", label: "WhatsApp", icon: <MessageSquare className="w-4 h-4" />, type: "group-link", groupId: "sales", badgeKey: "unreadMessages" },
   { id: "chat", href: "/admin/chat", label: "Dəstək Chatı", icon: <MessageSquare className="w-4 h-4" />, type: "group-link", groupId: "sales", badgeKey: "activeChatSessions" },
@@ -80,6 +82,7 @@ const navItems: NavItem[] = [
   { id: "expenses", href: "/admin/expenses", label: "Xərclər", icon: <CreditCard className="w-4 h-4" />, type: "group-link", groupId: "finance" },
   { id: "daily-sum", href: "/admin/summary/daily", label: "Günlük Hesabat", icon: <TrendingUp className="w-4 h-4" />, type: "group-link", groupId: "finance" },
   { id: "users", href: "/admin/users", label: "İstifadəçilər", icon: <UserRoundCheck className="w-4 h-4" />, type: "link", badgeKey: "activeUsers" },
+  { id: "user-roles", href: "/admin/users/roles", label: "Rol matrisi", icon: <ShieldCheck className="w-4 h-4" />, type: "link" },
   { id: "about-us", href: "/admin/about-us", label: "Haqqımızda", icon: <BookOpen className="w-4 h-4" />, type: "link" },
   { id: "settings", href: "/admin/settings", label: "Tənzimləmələr", icon: <Settings className="w-4 h-4" />, type: "link" },
 ];
@@ -108,6 +111,22 @@ function buildNavGroups(items: NavItem[]): { label: string; items: GroupedNavIte
 }
 
 const navGroups = buildNavGroups(navItems);
+
+/* Kuryer (DELIVERY) üçün minimal naviqasiya — data-səviyyəli filtr API-də
+   tətbiq olunur; burada yalnız icazəli səhifələr göstərilir. */
+const courierNavItems: NavItem[] = [
+  { id: "courier-deliveries", href: "/admin/deliveries", label: "Çatdırılmalar", icon: <Truck className="w-4 h-4" />, type: "link" },
+  { id: "courier-orders", href: "/admin/orders", label: "Sifarişlərim", icon: <ClipboardList className="w-4 h-4" />, type: "link" },
+];
+const courierNavGroups = buildNavGroups(courierNavItems);
+const courierMobileLinks = [
+  { href: "/admin/deliveries", icon: Truck, label: "Çatdırılma" },
+  { href: "/admin/orders", icon: ShoppingCart, label: "Sifariş" },
+];
+
+function navGroupsForRole(role: string | undefined | null) {
+  return role === "COURIER" ? courierNavGroups : navGroups;
+}
 
 // ============================================================
 // Notifications Panel
@@ -690,6 +709,7 @@ function Sidebar({
         </div>
 
         {/* Mobil sürətli keçidlər — əsas əməliyyatlar bir toxunuşda */}
+        {user?.role !== "COURIER" && (
         <div className="admin-sidebar-quick" aria-label="Sürətli keçidlər">
           {[
             { href: '/admin/fresh-today', icon: <Calendar className="w-[18px] h-[18px]" />, label: 'Gələnlər' },
@@ -708,9 +728,10 @@ function Sidebar({
             </Link>
           ))}
         </div>
+        )}
 
         <nav className="admin-sidebar-nav flex-1 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-1 scrollbar-none">
-          {navGroups.map((group, gIdx) => (
+          {navGroupsForRole(user?.role).map((group, gIdx) => (
             <div key={gIdx}>
               {!railCollapsed && (
                 <p className="admin-sidebar-group-label px-2 py-1.5 mb-0.5">
@@ -839,15 +860,18 @@ function Sidebar({
 function MobileBottomNav() {
   const pathname = usePathname();
   const counts = useNavigationCounts();
+  const { user } = useAdminAuth();
   /* Gündəlik əməliyyatlar önə çıxarılıb: POS satışı və WhatsApp inbox
      ən çox istifadə olunan axınlardır; PRODUCTS/USERS sidebar-dadır. */
-  const links = [
-    { href: "/admin/dashboard", icon: LayoutDashboard, label: "Panel" },
-    { href: "/admin/orders", icon: ShoppingCart, label: "Sifariş", badge: counts.pendingOrders },
-    { href: "/admin/sales/new", icon: ReceiptText, label: "Satış" },
-    { href: "/admin/whatsapp/inbox", icon: MessageSquare, label: "WhatsApp", badge: counts.unreadMessages },
-    { href: "/admin/summary/daily", icon: TrendingUp, label: "Hesabat" },
-  ];
+  const links = user?.role === "COURIER"
+    ? courierMobileLinks
+    : [
+        { href: "/admin/dashboard", icon: LayoutDashboard, label: "Panel" },
+        { href: "/admin/orders", icon: ShoppingCart, label: "Sifariş", badge: counts.pendingOrders },
+        { href: "/admin/sales/new", icon: ReceiptText, label: "Satış" },
+        { href: "/admin/whatsapp/inbox", icon: MessageSquare, label: "WhatsApp", badge: counts.unreadMessages },
+        { href: "/admin/summary/daily", icon: TrendingUp, label: "Hesabat" },
+      ];
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
 
   return (
@@ -978,6 +1002,7 @@ function ProtectedAdminLayout({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (user?.role === 'SELLER' && !sellerCanOpen(pathname)) router.replace(SELLER_HOME);
+    if (user?.role === 'COURIER' && !courierCanOpen(pathname)) router.replace(COURIER_HOME);
   }, [user?.role, pathname, router]);
 
   if (loading || (!user && (status === 401 || status === 403))) return <LoadingScreen />;

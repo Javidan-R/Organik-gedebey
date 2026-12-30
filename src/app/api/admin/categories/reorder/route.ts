@@ -1,3 +1,4 @@
+import { assertManagedPermission } from '@/lib/auth/role-policy-server';
 // src/app/api/admin/categories/reorder/route.ts
 
 import { revalidateTag } from 'next/cache';
@@ -24,6 +25,7 @@ const reorderSchema = z.object({
 export async function POST(request: NextRequest) {
   try {
     const { user } = await requireAuth(request, ['ADMIN', 'SUPERADMIN']);
+    await assertManagedPermission(user.role, 'categories:write');
     await requireCsrf(request);
 
     const { items } = reorderSchema.parse(await request.json().catch(() => null));

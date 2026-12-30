@@ -1,6 +1,7 @@
+import { saleUnitSnapshot } from '@/lib/commerce/stock-measure';
 import { db, type DB } from '@/lib/db';
 import { products, productVariants } from '@/lib/db/schema';
-import { eq, and, inArray } from 'drizzle-orm';
+import { and, inArray } from 'drizzle-orm';
 import { productOffer } from '@/lib/commerce/product-offer';
 import { visibleProducts } from '@/lib/db/product-visibility';
 import { groupBy } from '@/lib/utils/groupBy';
@@ -41,15 +42,20 @@ function resolveProductVariant(
   if (!Number.isFinite(Number(offer.variant.basePrice)) || Number(offer.variant.basePrice) < 0) {
     throw new Error('Variant qiyməti düzgün deyil');
   }
+  /* Vaxtı keçmiş partiya satışı: açıq seçimdə biznes xətası, avtomatik
+     seçimdə isə stok 0-a endirilir ki, assertStock sifarişi saxlasın. */
+  const expiryMs = offer.variant.expiryDate ? new Date(offer.variant.expiryDate).getTime() : NaN;
+  const expired = Number.isFinite(expiryMs) && expiryMs < quotedAt.getTime();
+  if (selectedId && expired) throw new Error('Bu partiyanın son istifadə tarixi keçib — başqa variant seçin');
   return {
     productName: product.name,
     variantName: offer.variant.name ?? null,
     variantId: offer.variant.id,
     productId: product.id,
     price: offer.price,
-    stock: offer.stock,
+    stock: expired ? 0 : offer.stock,
     costPrice: offer.variant.costPrice != null ? Number(offer.variant.costPrice) : undefined,
-    unit: offer.variant.unit || product.unit || 'ədəd',
+    unit: saleUnitSnapshot({ ...offer.variant, unit: offer.variant.unit || product.unit }),
     isDefault: Boolean(offer.variant.isDefault),
     isProductFallback: false,
   };

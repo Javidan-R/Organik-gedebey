@@ -1,3 +1,4 @@
+import { assertManagedPermission } from '@/lib/auth/role-policy-server';
 // src/app/api/admin/categories/[id]/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -73,6 +74,7 @@ export async function PUT(
     
     // Rate limiting
     const session = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
+    await assertManagedPermission(session.user.role, 'categories:write');
     const ipAddress = getClientIp(request);
     const tier = getRateLimitTier(session.user.role);
     const rateLimitResult = checkRateLimitByTier('admin:update-category', `${session.user.id}:${ipAddress}`, tier);
@@ -228,6 +230,7 @@ export async function DELETE(
     
     // Rate limiting
     const session = await requireAuth(request, ['ADMIN', 'SUPERADMIN']);
+    await assertManagedPermission(session.user.role, 'categories:write');
     const ipAddress = getClientIp(request);
     const tier = getRateLimitTier(session.user.role);
     const rateLimitResult = checkRateLimitByTier('admin:delete-category', `${session.user.id}:${ipAddress}`, tier);

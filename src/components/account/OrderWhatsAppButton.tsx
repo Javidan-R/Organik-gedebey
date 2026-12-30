@@ -20,7 +20,7 @@ export function OrderWhatsAppButton({ orderId }: { orderId: string }) {
   }
   return (
     <div>
-      <button type="button" onClick={() => void open()} disabled={pending} className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 px-4 py-2 font-semibold text-emerald-900 disabled:opacity-50">
+      <button type="button" onClick={() => void open()} disabled={pending} className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 px-4 py-2 font-semibold text-emerald-900 disabled:opacity-50">
         <MessageSquare size={16} />{pending ? 'WhatsApp açılır…' : 'WhatsApp-da yaz'}
       </button>
       {error && <p role="alert" className="mt-1 text-sm text-red-800">{error}</p>}

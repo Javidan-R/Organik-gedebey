@@ -26,6 +26,7 @@ import { useProducts } from '@/hooks/useProducts';
 import { useAdminCategories } from '@/hooks/useCategories';
 import { useAdjustStock } from '@/hooks/useInventory';
 import { productTotalStock, ageInDays } from '@/lib/calc';
+import { expiryInfo } from '@/lib/commerce/expiry';
 import type { Product, Variant } from '@/lib/types';
 
 type InventoryStatus = 'ok' | 'low' | 'critical';
@@ -38,6 +39,13 @@ type InventoryRow = {
   lowBy: number;
   ageDays: number;
   variants: Variant[];
+  /* Variant-səviyyəli xəbərdarlıq: məhsul cəmi yaxşı görünə bilər, amma
+     tək bir variant (ölçü/çeşid) minimumun altında və ya tükənmiş ola bilər —
+     stok nəzarəti məhz variant üzrə işləyir. */
+  lowVariants: number;
+  outVariants: number;
+  expiredVariants: number;
+  expiringVariants: number;
 };
 
 type FilterMode = 'all' | 'low' | 'critical';
@@ -68,11 +76,32 @@ export default function InventoryPage() {
     return products.map((p) => {
       const totalStock = productTotalStock(p);
       const minStock = p.minStock ?? 5;
+      const productVariants = (p.variants ?? []) as Variant[];
+      /* Hər variantın öz minimum stok həddi var (variant.minStock).
+         Məhsul səviyyəsində cəm yaxşı görünsə belə, tək variantın
+         defisiti real biznes riskidir — ona görə status variant-aware-dır. */
+      const lowVariants = productVariants.filter(
+        (v) => (v.stock ?? 0) <= (v.minStock ?? minStock) && (v.stock ?? 0) > 0,
+      ).length;
+      const outVariants = productVariants.filter(
+        (v) => (v.stock ?? 0) <= 0,
+      ).length;
+      /* Vaxtı keçmiş partiya stoku = satıla bilməz mal — kritik sayılır.
+         Vaxtı yaxınlaşanlar isə «aşağı» xəbərdarlığına əlavə olunur. */
+      const now = new Date();
+      const expiredStock = productVariants.filter(
+        (v) => (v.stock ?? 0) > 0 && expiryInfo(v.expiryDate, now).state === 'expired',
+      ).length;
+      const expiringStock = productVariants.filter((v) => {
+        if ((v.stock ?? 0) <= 0) return false;
+        const state = expiryInfo(v.expiryDate, now).state;
+        return state === 'critical' || state === 'warning';
+      }).length;
       const lowBy = totalStock < minStock ? minStock - totalStock : 0;
       let status: InventoryStatus = 'ok';
 
-      if (totalStock <= 0) status = 'critical';
-      else if (totalStock <= minStock) status = 'low';
+      if (totalStock <= 0 || expiredStock > 0) status = 'critical';
+      else if (totalStock <= minStock || lowVariants > 0 || outVariants > 0 || expiringStock > 0) status = 'low';
 
       const ageDays = ageInDays(p.createdAt);
 
@@ -83,7 +112,11 @@ export default function InventoryPage() {
         lowBy,
         status,
         ageDays,
-        variants: (p.variants ?? []) as Variant[],
+        variants: productVariants,
+        lowVariants,
+        outVariants,
+        expiredVariants: expiredStock,
+        expiringVariants: expiringStock,
       };
     });
   }, [products]);
@@ -472,8 +505,16 @@ export default function InventoryPage() {
                             {row.status !== 'ok' && (
                               <span className="text-[10px] text-rose-700">
                                 {row.status === 'critical'
-                                  ? 'Kritik – təcili alış'
-                                  : `Min-dən ${row.lowBy} aşağı`}
+                                  ? [
+                                      row.totalStock <= 0 ? 'Stok tükənib' : null,
+                                      row.expiredVariants > 0 ? `${row.expiredVariants} variantın vaxtı keçib` : null,
+                                    ].filter(Boolean).join(' · ') || 'Kritik – təcili alış'
+                                  : [
+                                      row.lowBy > 0 ? `Min-dən ${row.lowBy} aşağı` : null,
+                                      row.outVariants > 0 ? `${row.outVariants} variant tükənib` : null,
+                                      row.outVariants === 0 && row.lowVariants > 0 ? `${row.lowVariants} variant minimumda` : null,
+                                      row.expiringVariants > 0 ? `${row.expiringVariants} variantın vaxtı yaxınlaşır` : null,
+                                    ].filter(Boolean).join(' · ')}
                               </span>
                             )}
                           </div>

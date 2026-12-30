@@ -7,6 +7,8 @@ import { requestJson } from '@/lib/api/client';
 import { useBasketStore } from '@/stores/basketStore';
 import type { Product } from '@/types/products';
 
+jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }) }));
+
 jest.mock('@/hooks/useBasketTemplates', () => ({
   useBasketTemplates: () => ({
     data: [{

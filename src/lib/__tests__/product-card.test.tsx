@@ -8,6 +8,12 @@ import type { Product } from '@/types/products';
 
 jest.mock('@/lib/commerce/cart-feedback', () => ({ showCartAddition: jest.fn() }));
 
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+  usePathname: () => '/',
+  useSearchParams: () => new URLSearchParams(),
+}));
+
 jest.mock('@/lib/store', () => ({
   useApp: (select: (state: { storefrontConfig: object }) => unknown) => select({ storefrontConfig: {} }),
 }));

@@ -1,3 +1,4 @@
+import { assertManagedPermission } from '@/lib/auth/role-policy-server';
 // src/app/api/admin/categories/batch/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -20,6 +21,7 @@ const batchSchema = z.object({
 export async function POST(request: NextRequest) {
   try {
     const { user } = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
+    await assertManagedPermission(user.role, 'categories:write');
     await requireCsrf(request);
     const body = await request.json().catch(() => null);
     const { ids, action } = batchSchema.parse(body);

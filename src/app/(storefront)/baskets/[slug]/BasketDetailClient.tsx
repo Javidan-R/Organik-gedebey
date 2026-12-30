@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import Image from '@/components/StorefrontImage';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { recordBasketEvent } from '@/lib/activity/basket-events';
 import { RealActivityBadge } from '@/components/activity/StorefrontActivity';
 import type { Basket } from '@/types/basket';
@@ -48,6 +48,7 @@ interface BasketDetailClientProps {
 
 export default function BasketDetailClient({ basket, initialVariantId, initialProducts }: BasketDetailClientProps) {
   const activityPath = usePathname();
+  const router = useRouter();
   useEffect(() => {
     const timer = setTimeout(() => {
       recordBasketEvent(basket.id, 'view');
@@ -84,7 +85,7 @@ export default function BasketDetailClient({ basket, initialVariantId, initialPr
   const [quantity, setQuantity] = useOfferQuantity(basket.id, selectedVariant?.id, maximumQuantity);
 
   // Səbətə at
-  const handleAddToCart = () => {
+  const handleAddToCart = (buyNow = false) => {
     if (!selectedVariant) {
       toast.error('Zəhmət olmasa bir paket variantı seçin');
       return;
@@ -114,7 +115,8 @@ export default function BasketDetailClient({ basket, initialVariantId, initialPr
       extras: selectedVariant.extras?.map((e) => (typeof e === 'string' ? e : e.extra)) || [],
     });
 
-    if (added > 0) toast.success(`${basket.name} (${selectedVariant.variant}) səbətinizə əlavə edildi! 🧺`);
+    if (added > 0 && buyNow) router.push('/cart?openCheckout=1');
+    else if (added > 0) toast.success(`${basket.name} (${selectedVariant.variant}) səbətinizə əlavə edildi! 🧺`);
     else toast.error('Səbət limiti və ya stok qalığını yoxlayın');
   };
 
@@ -333,7 +335,7 @@ export default function BasketDetailClient({ basket, initialVariantId, initialPr
             )}
 
             {/* Say və Səbətə At */}
-            <div className="flex items-center gap-3 pt-2">
+            <div className="flex flex-wrap items-center gap-3 pt-2">
               <div className="flex items-center bg-store-surface rounded-2xl border border-[#E0D5C3] p-1 shrink-0">
                 <button
                   onClick={() => setQuantity((q) => Math.max(1, q - 1))}
@@ -352,7 +354,7 @@ export default function BasketDetailClient({ basket, initialVariantId, initialPr
               </div>
 
               <button
-                onClick={handleAddToCart}
+                onClick={() => handleAddToCart()}
                 disabled={isOutOfStock}
                 className="flex-1 py-4 px-6 storefront-buy-button font-black text-sm uppercase tracking-wider flex items-center justify-center gap-2 shadow-xl shadow-emerald-700/20 disabled:opacity-40"
               >
@@ -361,6 +363,7 @@ export default function BasketDetailClient({ basket, initialVariantId, initialPr
               </button>
             </div>
 
+            <button type="button" disabled={isOutOfStock} onClick={() => handleAddToCart(true)} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#ad531b] px-4 font-bold text-white disabled:opacity-40">İndi al <ArrowRight size={18} /></button>
             <BasketCompositionList basket={basket} variantId={selectedVariant?.id} products={initialProducts} showRetailPrices />
 
             {compositionItems.length > 0 && (
@@ -422,7 +425,7 @@ export default function BasketDetailClient({ basket, initialVariantId, initialPr
             {/* Güvən Göstəriciləri */}
             <div className="grid grid-cols-3 gap-2.5 pt-2">
               {[
-                { icon: Truck, title: '24-48 Saat', sub: 'Ünvana çatdırılma' },
+                { icon: Truck, title: 'Gün ərzində', sub: 'Ünvana çatdırılma' },
                 { icon: Shield, title: 'Laboratoriya', sub: 'Təmiz kənd məhsulu' },
                 { icon: Leaf, title: 'Gədəbəy', sub: '2200m dağ bərəkəti' },
               ].map((item, i) => (

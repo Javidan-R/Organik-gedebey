@@ -5,7 +5,7 @@ import { Product } from "@/lib/store";
 import { formatCurrency } from "@/utils/product";
 import { AnimatePresence, motion } from "@/lib/motion";
 import {
-  X, MapPin, CheckCircle2, ShoppingCart,
+  X, MapPin, CheckCircle2, ShoppingCart, Zap,
   Share2, MessageCircle, Send,
   Mail, Copy,
 } from "lucide-react";
@@ -43,6 +43,7 @@ type QuickViewProps = {
   currency: string;
   qty: number;
   maxQuantity: number;
+  canAdd?: boolean;
   isOut: boolean;
   addingToCart: boolean;
   addedToCart: boolean;
@@ -50,6 +51,8 @@ type QuickViewProps = {
   setSelectedVariantIdx: (i: number) => void;
   handleQtyChange: (delta: number) => void;
   handleAddToCart: () => void;
+  handleBuyNow?: () => void;
+  buyNowPhase?: 'idle' | 'adding';
 };
 
 const SHARE_OPTIONS = [
@@ -73,6 +76,7 @@ export const QuickViewModal: React.FC<QuickViewProps> = ({
   currency,
   qty,
   maxQuantity,
+  canAdd = true,
   isOut,
   addingToCart,
   addedToCart,
@@ -80,6 +84,8 @@ export const QuickViewModal: React.FC<QuickViewProps> = ({
   setSelectedVariantIdx,
   handleQtyChange,
   handleAddToCart,
+  handleBuyNow,
+  buyNowPhase = 'idle',
 }) => {
   const [showShareMenu, setShowShareMenu] = useState(false);
   const shareRef = useRef<HTMLDivElement>(null);
@@ -273,59 +279,83 @@ export const QuickViewModal: React.FC<QuickViewProps> = ({
               )}
             </div>
 
-            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-              {!isOut && <div className="flex items-center gap-0.5 sm:gap-1 bg-slate-100 rounded-full px-0.5 sm:px-1 py-0.5 sm:py-1">
-                <button
-                  type="button"
-                  disabled={qty <= 1}
-                  onClick={() => handleQtyChange(-1)}
-                  className="w-11 h-11 disabled:opacity-40 rounded-full bg-ui-surface shadow-ui flex items-center justify-center text-slate-700 font-bold text-sm"
-                  aria-label="Azalt"
-                >
-                  −
-                </button>
-                <span aria-live="polite" className="min-w-[1.25rem] sm:min-w-[1.5rem] text-center text-xs sm:text-sm font-bold">
-                  {qty}
-                </span>
-                <button
-                  type="button"
-                  disabled={qty >= maxQuantity}
-                  onClick={() => handleQtyChange(1)}
-                  className="w-11 h-11 disabled:opacity-40 rounded-full bg-ui-surface shadow-ui flex items-center justify-center text-slate-700 font-bold text-sm"
-                  aria-label="Artır"
-                >
-                  +
-                </button>
-              </div>}
+            {!isOut ? (
+              <div className="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+                <div className="flex items-center justify-between gap-0.5 rounded-full bg-slate-100 px-1 py-0.5 sm:gap-1 sm:py-1 sm:px-1">
+                  <button
+                    type="button"
+                    disabled={qty <= 1}
+                    onClick={() => handleQtyChange(-1)}
+                    className="w-11 h-11 disabled:opacity-40 rounded-full bg-ui-surface shadow-ui flex items-center justify-center text-slate-700 font-bold text-sm"
+                    aria-label="Azalt"
+                  >
+                    −
+                  </button>
+                  <span aria-live="polite" className="min-w-[1.25rem] sm:min-w-[1.5rem] text-center text-xs sm:text-sm font-bold">
+                    {qty}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={qty >= maxQuantity}
+                    onClick={() => handleQtyChange(1)}
+                    className="w-11 h-11 disabled:opacity-40 rounded-full bg-ui-surface shadow-ui flex items-center justify-center text-slate-700 font-bold text-sm"
+                    aria-label="Artır"
+                  >
+                    +
+                  </button>
+                </div>
 
-              {!isOut ? (
-                <motion.button
-                  whileTap={{ scale: 0.95 }}
-                  type="button"
-                  onClick={handleAddToCart}
-                  disabled={addingToCart}
-                  className="px-3 sm:px-4 py-2 sm:py-2.5 storefront-buy-button text-[11px] sm:text-xs font-bold shadow-lg flex items-center gap-1 sm:gap-2 disabled:opacity-60 min-h-11 grow justify-center"
-                >
-                  {addingToCart ? (
-                    <motion.div
-                      animate={{ rotate: 360 }}
-                      transition={{ repeat: Infinity, duration: 0.8 }}
-                      className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full"
-                    />
-                  ) : addedToCart ? (
-                    <>
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Əlavə olundu</span>
-                    </>
-                  ) : (
-                    <>
-                      <ShoppingCart className="w-3.5 h-3.5" />
-                      <span>Səbətə əlavə et</span>
-                    </>
+                <div className="grid min-w-0 flex-1 grid-cols-[1fr_auto] gap-2 sm:flex sm:flex-1">
+                  <motion.button
+                    whileTap={{ scale: 0.95 }}
+                    type="button"
+                    onClick={handleAddToCart}
+                    disabled={addingToCart || !canAdd}
+                    className="px-3 sm:px-4 py-2.5 storefront-buy-button text-[11px] sm:text-xs font-bold shadow-lg flex items-center justify-center gap-1.5 sm:gap-2 disabled:opacity-60 min-h-11"
+                  >
+                    {addingToCart ? (
+                      <motion.div
+                        animate={{ rotate: 360 }}
+                        transition={{ repeat: Infinity, duration: 0.8 }}
+                        className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full"
+                      />
+                    ) : addedToCart ? (
+                      <>
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Əlavə olundu</span>
+                      </>
+                    ) : (
+                      <>
+                        <ShoppingCart className="w-3.5 h-3.5" />
+                        <span>{canAdd ? "Səbətə əlavə et" : "Stok səbətdədir"}</span>
+                      </>
+                    )}
+                  </motion.button>
+                  {handleBuyNow && (
+                    <motion.button
+                      whileTap={{ scale: 0.95 }}
+                      type="button"
+                      onClick={handleBuyNow}
+                      disabled={buyNowPhase === 'adding' || addingToCart}
+                      className="px-3 sm:px-4 py-2.5 rounded-full bg-[#c05f1e] hover:bg-[#a84f16] text-white text-[11px] sm:text-xs font-bold shadow-lg flex items-center justify-center gap-1.5 sm:gap-2 disabled:opacity-60 min-h-11 transition-colors"
+                    >
+                      {buyNowPhase === 'adding' ? (
+                        <motion.div
+                          animate={{ rotate: 360 }}
+                          transition={{ repeat: Infinity, duration: 0.8 }}
+                          className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full"
+                        />
+                      ) : (
+                        <>
+                          <Zap className="w-3.5 h-3.5 fill-current" />
+                          <span>İndi al</span>
+                        </>
+                      )}
+                    </motion.button>
                   )}
-                </motion.button>
-              ) : <span className="text-sm font-medium text-slate-600">Stok yoxdur</span>}
-            </div>
+                </div>
+              </div>
+            ) : <span className="text-sm font-medium text-slate-600">Stok yoxdur</span>}
           </div>
         </div>
       </div>

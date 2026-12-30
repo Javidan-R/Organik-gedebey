@@ -28,6 +28,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const fulfillment = fulfillmentSummary({
       ...order,
       pickupDate: order.pickupDate?.toISOString() ?? null,
+      deliveryDate: order.deliveryDate?.toISOString() ?? null,
     });
     const lines = order.items.map(item =>
       `${item.qty} × ${item.productName}${item.variantName ? ` (${item.variantName})` : ''} · ${item.subtotal} AZN`

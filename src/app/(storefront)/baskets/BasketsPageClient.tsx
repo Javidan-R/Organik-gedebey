@@ -1,5 +1,6 @@
 // src/app/(storefront)/baskets/BasketsPageClient.tsx
 'use client';
+import { useRouter } from 'next/navigation';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useOfferQuantity } from '@/hooks/useOfferQuantity';
 import { useCustomizeCatalogBasket } from '@/hooks/useCustomizeCatalogBasket';
@@ -376,7 +377,8 @@ function BasketCardRustic3D({
   const isOutOfStock = !offer.available;
   const imageUrl = resolveImageUrl(item.media?.[0], '/placeholder.png');
 
-  const handleAddAction = useCallback(() => {
+  const router = useRouter();
+  const handleAddAction = useCallback((buyNow = false) => {
     if (isOutOfStock) {
       toast.error('Bu səbət stokda yoxdur');
       return;
@@ -412,9 +414,10 @@ function BasketCardRustic3D({
       cardRef.current
     );
     if (addedCount < 1) return;
+    if (buyNow) { router.push('/cart?openCheckout=1'); return; }
     setAdded(true);
     setTimeout(() => setAdded(false), 1600);
-  }, [item, variantData, qty, unitPrice, originalPrice, discount, imageUrl, isOutOfStock, stockLevel, onAdd]);
+  }, [item, variantData, qty, unitPrice, originalPrice, discount, imageUrl, isOutOfStock, stockLevel, onAdd, router]);
 
   const handleShareClick = useCallback(
     async (platform: string) => {
@@ -743,7 +746,7 @@ function BasketCardRustic3D({
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
               type="button"
-              onClick={handleAddAction}
+              onClick={() => handleAddAction()}
               disabled={isOutOfStock}
               className={`py-3.5 px-3 rounded-2xl text-xs font-black transition flex items-center justify-center gap-2 shadow-lg disabled:opacity-40 ${
                 added
@@ -761,6 +764,7 @@ function BasketCardRustic3D({
                 </>
               )}
             </motion.button>
+            <button type="button" disabled={isOutOfStock} onClick={() => handleAddAction(true)} className="col-span-2 min-h-12 rounded-xl bg-[#ad531b] px-3 text-sm font-bold text-white disabled:opacity-40">İndi al</button>
           </div>
         </div>
       </motion.div>
@@ -780,7 +784,7 @@ const FAQSection = () => {
   const faqs = [
     { q: 'Səbətlərə hansı məhsullar daxildir?', a: 'Hər səbətdə bal, pendir, kərə yağı, quru meyvələr, süd məhsulları kimi ənənəvi Gədəbəy nemətləri var. Fərdi səbətlərdə tərkibi tam özünüz seçirsiniz.' },
     { q: 'Fərdi səbət necə hazırlanır?', a: 'Konstruktorda kataloqdan məhsulları seçib səbətə atın, ölçü və hədiyyə əlavələrini təyin edin. Sistem avtomatik qiyməti hesablayır.' },
-    { q: 'Çatdırılma müddəti nə qədərdir?', a: 'Bakı daxili 24 saat, bölgələrə 2-3 iş günü ərzində soyuduculu nəqliyyatla çatdırılır. 50 ₼-dən yuxarı sifarişlərə standart çatdırılma pulsuzdur.' },
+    { q: 'Çatdırılma müddəti nə qədərdir?', a: 'Bakı üzrə sifarişlər gün ərzində çatdırılır. Standart çatdırılma pulsuzdur. Konkret saat pəncərəsi ödənişlidir.' },
     { q: 'Ödəniş variantları hansılardır?', a: 'Qapıda nağd, kartla və ya bank köçürməsi ilə ödəniş mümkündür.' },
   ];
   const [openIdx, setOpenIdx] = useState<number | null>(0);

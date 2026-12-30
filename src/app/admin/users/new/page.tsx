@@ -10,6 +10,7 @@ import { ArrowLeft, User, Mail, Phone, Shield, Save, AlertCircle } from 'lucide-
 import { adminFetch } from '@/lib/fetch-admin';
 import { useAdminAuth } from '@/hooks/useAdminAuth';
 import { assignableRoles, ROLE_LABELS, STAFF_LOGIN_ROLES } from '@/lib/auth/staff-roles';
+import { profileForRole, ROLE_DESCRIPTIONS } from '@/lib/auth/permissions';
 import { adminPasswordSchema, passwordSchema } from '@/lib/auth/schemas';
 import { Input } from '@/components/atoms/input';
 import { Button } from '@/components/atoms/button';
@@ -25,7 +26,7 @@ export default function NewUserPage() {
     firstName: '',
     lastName: '',
     phone: '',
-    role: 'CUSTOMER',
+    role: '',
     isActive: true,
   });
   const [showPassword, setShowPassword] = useState(false);
@@ -54,6 +55,7 @@ export default function NewUserPage() {
       setError(password.error.issues[0].message);
       return false;
     }
+    if (formData.role === 'COURIER' && !formData.phone.trim()) { setError('Kuryer üçün telefon məcburidir'); return false; }
     if (formData.phone && !/^\+?[0-9]{10,15}$/.test(formData.phone)) {
       setError('Etibarlı telefon nömrəsi daxil edin');
       return false;
@@ -66,7 +68,8 @@ export default function NewUserPage() {
     e.preventDefault();
     setError('');
 
-    if (!roles.some(role => role === formData.role) || !validateForm()) {
+    if (!roles.some(role => role === formData.role)) { setError('Vəzifə seçin'); return; }
+    if (!validateForm()) {
       return;
     }
 
@@ -100,7 +103,7 @@ export default function NewUserPage() {
       </div>
 
       {/* Form */}
-      <div className="bg-ui-surface rounded-ui shadow-lg shadow-slate-200/50 p-8 border border-ui-line max-w-2xl">
+      <div className="bg-ui-surface rounded-ui shadow-lg shadow-slate-200/50 p-4 sm:p-8 border border-ui-line max-w-2xl">
         {error && (
           <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-xl flex items-start gap-3">
             <AlertCircle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
@@ -109,7 +112,7 @@ export default function NewUserPage() {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-5">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
               label="Ad"
               type="text"
@@ -150,7 +153,7 @@ export default function NewUserPage() {
           />
 
           <Input
-            label="Telefon (ixtiyari)"
+            label={formData.role === 'COURIER' ? 'Telefon (məcburi)' : 'Telefon (ixtiyari)'}
             type="tel"
             name="phone"
             placeholder="+994 XX XXX XX XX"
@@ -186,17 +189,17 @@ export default function NewUserPage() {
             </button>
           </div>
 
-          <div>
-            <label className="block text-sm font-semibold text-slate-700 mb-2">Rol</label>
-            <select
-              value={formData.role}
-              onChange={(e) => handleChange('role', e.target.value)}
-              className="w-full px-4 py-3 rounded-ui-sm border-2 border-slate-300 bg-ui-surface text-ui-ink focus:outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-200/70 transition-all"
-              disabled={isSubmitting}
-            >
-              {roles.map(role => <option key={role} value={role}>{ROLE_LABELS[role]}</option>)}
-            </select>
-          </div>
+          <fieldset className="grid gap-2" disabled={isSubmitting}>
+            <legend className="mb-2 font-semibold">Vəzifə və giriş hüquqları</legend>
+            {roles.map(role => {
+              const profile = profileForRole(role);
+              return <label key={role} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${formData.role === role ? 'border-emerald-600 bg-emerald-50' : 'border-slate-200'}`}>
+                <input type="radio" name="role" value={role} checked={formData.role === role} onChange={() => handleChange('role', role)} className="mt-1 size-5 accent-emerald-700" />
+                <span><strong className="block text-sm">{ROLE_LABELS[role]}</strong><span className="mt-1 block text-xs leading-relaxed text-slate-600">{profile ? ROLE_DESCRIPTIONS[profile] : 'Şəxsi alış və sifariş hesabı.'}</span></span>
+              </label>;
+            })}
+            <Link href="/admin/users/roles" className="min-h-11 text-sm text-emerald-800 underline">Bütün rol icazələrini müqayisə et</Link>
+          </fieldset>
 
           <div className="flex items-center gap-3 pt-2">
             <input

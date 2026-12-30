@@ -7,7 +7,7 @@ export function invalidateCommerce(client: QueryClient) {
     ...[
       'orders', 'whatsapp-orders', 'account-orders', 'account-analytics', 'basket-price', 'products', 'catalog', 'baskets', 'inventory', 'admin-inventory',
       'dashboard', 'dashboard-summary', 'dashboard-products', 'dashboard-breakdown',
-      'stock-movements', 'dashboard-inventory-alerts', 'dashboard-forecast', 'analytics-dashboard',
+      'stock-movements', 'sales-report', 'dashboard-inventory-alerts', 'dashboard-forecast', 'analytics-dashboard',
       'analytics', 'admin-operations', 'admin-analytics', 'daily-summary', 'daily-stats', 'navigation-counts',
     ].map(key => [key]),
   ];

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { orderOverviewColumns } from '@/lib/db/order-overview';
 import { db } from '@/lib/db';
-import { orders, orderItems, productImages, basketMedia } from '@/lib/db/schema';
+import { orders, orderItems, orderReturns, productImages, basketMedia } from '@/lib/db/schema';
 import { AuthError, requireCustomerAuth } from '@/lib/auth';
 import { and, desc, eq, ilike, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -24,7 +24,10 @@ export async function GET(request: NextRequest) {
       db.select({ total:sql<number>`count(*)` }).from(orders).where(and(eq(orders.userId,user.id),eq(orders.status,'DELIVERED'))),
     ]);
     const ids = rows.map(row=>row.id);
-    const items = ids.length ? await db.select({ id: orderItems.id, orderId: orderItems.orderId, productId: orderItems.productId, basketId: orderItems.basketId, productName: orderItems.productName, variantName: orderItems.variantName, qty: orderItems.qty, priceAtOrder: orderItems.priceAtOrder, subtotal: orderItems.subtotal }).from(orderItems).where(inArray(orderItems.orderId,ids)) : [];
+    const [items, returns] = ids.length ? await Promise.all([
+      db.select({ id: orderItems.id, orderId: orderItems.orderId, productId: orderItems.productId, basketId: orderItems.basketId, productName: orderItems.productName, variantName: orderItems.variantName, qty: orderItems.qty, unit: orderItems.unit, priceAtOrder: orderItems.priceAtOrder, subtotal: orderItems.subtotal }).from(orderItems).where(inArray(orderItems.orderId,ids)),
+      db.select({ id: orderReturns.id, orderId: orderReturns.orderId, orderItemId: orderReturns.orderItemId, qty: orderReturns.qty, status: orderReturns.status, reason: orderReturns.reason, createdAt: orderReturns.createdAt }).from(orderReturns).where(inArray(orderReturns.orderId, ids)),
+    ]) : [[], []];
     /* Sətir şəkilləri: məhsul → products.images[0], səbət → baskets.images[0].
        Iki yüngül sorğu ilə bütün səhifə üçün bir dəfəyə resolving olunur. */
     const productIds = [...new Set(items.flatMap(item => item.productId ? [item.productId] : []))];
@@ -53,8 +56,14 @@ export async function GET(request: NextRequest) {
       if (group) group.push(withImage);
       else byOrder.set(item.orderId, [withImage]);
     }
+    const returnsByOrder = new Map<string, typeof returns>();
+    for (const ret of returns) {
+      const group = returnsByOrder.get(ret.orderId);
+      if (group) group.push(ret);
+      else returnsByOrder.set(ret.orderId, [ret]);
+    }
     const total = Number(count?.total??0);
-    return NextResponse.json({ orders:rows.map(row=>({...row,items:byOrder.get(row.id)??[]})), deliveredTotal:Number(delivered?.total??0), pagination:{ page,limit,total,totalPages:Math.ceil(total/limit),hasMore:page*limit<total } },{headers});
+    return NextResponse.json({ orders:rows.map(row=>({...row,items:byOrder.get(row.id)??[],returns:returnsByOrder.get(row.id)??[]})), deliveredTotal:Number(delivered?.total??0), pagination:{ page,limit,total,totalPages:Math.ceil(total/limit),hasMore:page*limit<total } },{headers});
   } catch(error) {
     if(error instanceof AuthError)return NextResponse.json({error:error.message},{status:error.status,headers});
     return NextResponse.json({error:'Sifarişlər yüklənmədi. Yenidən cəhd edin.'},{status:503,headers});

@@ -56,7 +56,7 @@ export default function CartPage() {
   const productPriceNow = useApp(state => state.productPriceNow);
   const clearCart = useApp(state => state.clearCart);
   const minOrderCfg = useApp(state => state.storefrontConfig.minimumOrderAmount);
-  const { isAuthenticated, user, hasHydrated: sessionReady } = useAuth();
+  const { isAuthenticated, user, hasHydrated: sessionReady, fetchMe } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
   const pathname = usePathname();
@@ -204,6 +204,8 @@ export default function CartPage() {
           variant: v.isDefault ? undefined : v.name,
           image: resolveImageUrl(p.images?.[0] || p.image, '/placeholder.jpg'),
           stock: v.stock ?? 0,
+          unit: v.unit ?? p.unit,
+          weight: v.weight,
           productId: c.productId,
           variantId: v.id ?? 'default',
         };
@@ -222,6 +224,7 @@ export default function CartPage() {
         price: item.price,
         image: resolveImageUrl(item.image, '/placeholder.jpg'),
         stock: item.stock,
+        unit: "səbət",
         basketId: item.basketId,
         variantId: item.variantId,
         contents: item.contents,
@@ -335,7 +338,9 @@ export default function CartPage() {
         customerPhone,
         deliveryAddress: customerInfo.deliveryAddress,
         deliveryAddressId: customerInfo.deliveryAddressId ?? null,
+        saveAddress: customerInfo.saveAddress === true,
         paymentMethod: customerInfo.paymentMethod ?? 'CASH_ON_DELIVERY',
+        useBonus: customerInfo.useBonus === true,
         customerNotes: customerInfo.note || null,
         items: checkoutItems,
         deliveryMethod: customerInfo.deliveryMethod,
@@ -343,6 +348,8 @@ export default function CartPage() {
         pickupTime: customerInfo.pickupTime,
         pickupTimeSlot: customerInfo.pickupTimeSlot,
         pickupSlotId: customerInfo.pickupSlotId,
+        deliveryDate: customerInfo.deliveryDate,
+        deliveryTimeSlot: customerInfo.deliveryTimeSlot,
       };
 
       if (orderInFlight.current) {
@@ -404,9 +411,13 @@ export default function CartPage() {
         queryClient.invalidateQueries({ queryKey: ['orders'] });
         queryClient.invalidateQueries({ queryKey: ['basket-price'] });
         queryClient.invalidateQueries({ queryKey: ['account-orders'] });
+        queryClient.invalidateQueries({ queryKey: ['account-addresses'] });
         queryClient.invalidateQueries({ queryKey: ['account-analytics'] });
+        queryClient.invalidateQueries({ queryKey: ['account-loyalty'] });
+        queryClient.invalidateQueries({ queryKey: ['account-bonus'] });
         window.dispatchEvent(new Event('orders-updated'));
 
+        void fetchMe();
         setReceipt(createdOrder);
         clearCart();
         clearBasketItems();
@@ -419,6 +430,7 @@ export default function CartPage() {
     [
       checkoutItems,
       checkoutItemsReady,
+      fetchMe,
       clearCart,
       clearBasketItems,
       queryClient,

@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { Banknote, CreditCard, Minus, Plus, ReceiptText, Search, Trash2 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
+import { CashSalesReport } from '@/components/admin/sales/CashSalesReport';
 import { useStorefrontCatalog } from '@/hooks/useStorefrontCatalog';
 import { analyticsMoney } from '@/lib/analytics/contracts';
 import { productOffer } from '@/lib/commerce/product-offer';
@@ -13,7 +14,7 @@ import type { Product } from '@/types/products';
 
 type Method = 'cash' | 'card' | 'mixed';
 type SelectedLine = { productId: string; variantId: string; qty: number };
-type Receipt = { orderNumber: string; total: string; paid: string; change: string; items: { productName: string; variantName: string; qty: number; lineTotal: string }[] };
+type Receipt = { orderNumber: string; total: string; paid: string; change: string; items: { productName: string; variantName: string; qty: number; unit?: string; lineTotal: string }[] };
 
 export default function NewSalePage() {
   const catalog = useStorefrontCatalog({ products: [] as Product[], categories: [] });
@@ -68,6 +69,7 @@ export default function NewSalePage() {
       setCash('');
       setCard('');
       await invalidateCommerce(client);
+      await client.invalidateQueries({ queryKey: ['sales-report'] });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Satış qeydə alınmadı';
       setError(message);
@@ -85,10 +87,11 @@ export default function NewSalePage() {
         <h1 className="mt-1 text-xl font-bold sm:text-2xl">Satış qeydiyyatı</h1>
         <p className="mt-1 hidden text-xs text-emerald-200/80 sm:block">Məhsul seçin, ödəniş üsulunu təyin edin və satışı saniyələr içində qeydə alın.</p>
       </header>
+      <CashSalesReport />
       {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-900">{error}</p>}
       {receipt && <section className="space-y-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-4" aria-label="Satış qəbzi">
         <h2 className="flex items-center gap-2 font-bold"><ReceiptText size={19} /> Qəbz · {receipt.orderNumber}</h2>
-        <ul>{receipt.items.map((item, index) => <li key={index} className="text-sm">{item.qty} × {item.productName} · {item.variantName} · {analyticsMoney(item.lineTotal)}</li>)}</ul>
+        <ul>{receipt.items.map((item, index) => <li key={index} className="text-sm">{item.qty} {item.unit || 'ədəd'} × {item.productName} · {item.variantName} · {analyticsMoney(item.lineTotal)}</li>)}</ul>
         <p className="text-sm">Cəmi <strong>{analyticsMoney(receipt.total)}</strong> · Alınan {analyticsMoney(receipt.paid)} · Qalıq {analyticsMoney(receipt.change)}</p>
       </section>}
       <div className="admin-sale-layout">

@@ -118,3 +118,26 @@ export function Alerts({ data, to, send }: { data: Ledger; to: string; send: Sen
     <p role="status">{status}</p>
   </>;
 }
+
+export function RetailSalesBreakdown({ data }: { data: Ledger }) {
+  const rows = data.breakdown.filter(row => row.kind === 'sale' && row.product_id);
+  const products = new Map<string, { name: string; unit: string; quantity: bigint; value: bigint }>();
+  for (const row of rows) {
+    const key = row.product_id + ':' + (row.unit ?? '');
+    const item = products.get(key) ?? { name: row.name || 'Məhsul', unit: row.unit || 'ədəd', quantity: 0n, value: 0n };
+    item.quantity += BigInt(row.quantity);
+    item.value += BigInt(row.value);
+    products.set(key, item);
+  }
+  const sorted = [...products.entries()].sort((a, b) => a[1].value === b[1].value ? 0 : a[1].value > b[1].value ? -1 : 1);
+  return <section className="mt-4 grid gap-3 rounded-xl border border-emerald-200 bg-white p-4">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="font-bold text-emerald-950">Əl ilə qeyd edilmiş alverin məhsul bölgüsü</h3>
+      <strong className="text-lg font-bold text-emerald-950">{formatMoney(data.summary.revenue)}</strong>
+    </div>
+    {!sorted.length ? <p className="text-sm text-slate-600">Bu dövrdə əl ilə satış qeydi yoxdur.</p> :
+      <div className="retail-table-wrap"><table><thead><tr><th>Məhsul</th><th>Satılan miqdar</th><th>Xalis satış</th><th>Alverdə payı</th></tr></thead><tbody>
+        {sorted.map(([key, item]) => <tr key={key}><th scope="row" data-label="Məhsul">{item.name}</th><td data-label="Miqdar">{formatQuantity(item.quantity)} {item.unit}</td><td data-label="Xalis satış">{formatMoney(item.value)}</td><td data-label="Pay">{data.summary.revenue > 0 ? `${(Number(item.value) / data.summary.revenue * 100).toFixed(1)}%` : '—'}</td></tr>)}
+      </tbody></table></div>}
+  </section>;
+}

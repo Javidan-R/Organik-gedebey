@@ -11,7 +11,7 @@ const dependencyRequire = process.env.COMMERCE_TEST_MODULES
 const ts = dependencyRequire('typescript');
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const tables = {};
-for (const name of ['orders', 'orderItems', 'products', 'productVariants', 'productImages', 'baskets', 'basketVariants', 'basketContents', 'basketExtras', 'basketProducts', 'carts', 'cartItems', 'basketTemplates', 'settings', 'pickupSlots', 'users', 'financeAccounts', 'financeLedger', 'inventoryLogs', 'adminLogs', 'notifications']) {
+for (const name of ['orders', 'orderItems', 'products', 'productVariants', 'productImages', 'baskets', 'basketVariants', 'basketContents', 'basketExtras', 'basketProducts', 'carts', 'cartItems', 'basketTemplates', 'settings', 'pickupSlots', 'users', 'financeAccounts', 'financeLedger', 'inventoryLogs', 'adminLogs', 'notifications', 'addresses', 'bonusTransactions', 'categories', 'basketMedia']) {
   tables[name] = new Proxy({ name }, { get: (obj, key) => key === 'name' ? obj.name : { table: name, key } });
 }
 const count = () => ({ aggregate: "count" });
@@ -127,12 +127,13 @@ const db = {
 const mocks = {
   // Exercise the actual store actions without a React renderer.
   'zustand': { create: creator => dependencyRequire('zustand/vanilla').createStore(creator) },
+  'next/cache': { unstable_cache: fn => fn, revalidateTag: () => {} },
   'next/server': { NextResponse: { json: (body, { status = 200 } = {}) => ({ status, body }) } },
   '@/lib/db': { db }, '@/lib/db/schema': tables,
-  'drizzle-orm': { count, eq, and, inArray, lt: (column,value) => row => row[column.key] < value, isNull: column => row => row[column.key] == null, notInArray: (column,values) => row => !values.includes(row[column.key]), notLike: (column,value) => row => !String(row[column.key]).startsWith(value.replace('%','')), desc: x => x, asc: x => x, sql, gte: () => () => true, lte: () => () => true },
+  'drizzle-orm': { count, eq, and, or: (...conditions) => row => conditions.filter(Boolean).some(c => c(row)), inArray, lt: (column,value) => row => row[column.key] < value, isNull: column => row => row[column.key] == null, notInArray: (column,values) => row => !values.includes(row[column.key]), notLike: (column,value) => row => !String(row[column.key]).startsWith(value.replace('%','')), desc: x => x, asc: x => x, sql, gte: () => () => true, lte: () => () => true },
   '@/lib/auth': { requireAuth: async () => ({ user: identity }), optionalAuth: async () => ({ user: identity }), requireCustomerAuth: async () => { if (!identity) throw new AuthError('Giriş tələb olunur', 401); return { user: identity }; }, AuthError },
   '@/lib/csrf': { requireCsrf: async () => { if (!csrfAllowed) throw new AuthError('CSRF', 403); } },
-  '@/lib/logger': { logger: { info() {}, warn() {}, error() {} } },
+  '@/lib/logger': { logger: { info() {}, warn() {}, error(...args) { if (process.env.DEBUG_COMMERCE_TESTS) console.error(...args); } } },
   '@/lib/validation': { parsePaginationParams: () => ({ page: 1, limit: 50, offset: 0 }) },
   '@/lib/services/notificationEvents': { NotificationEvents: { orderCreatedBatch: async () => {} } },
 };
@@ -145,7 +146,12 @@ function load(filename) {
   const localRequire = spec => {
     if (mocks[spec]) return mocks[spec];
     if (spec.startsWith('@/')) return load(`src/${spec.slice(2)}.ts`);
-    if (spec.startsWith('.')) return load(path.resolve(path.dirname(absolute), `${spec}.ts`));
+    if (spec.startsWith('.')) {
+      const target = path.resolve(path.dirname(absolute), spec);
+      const alias = '@/' + path.relative(path.resolve('src'), target).replaceAll(path.sep, '/');
+      if (mocks[alias]) return mocks[alias];
+      return load(fs.existsSync(target + '.ts') ? target + '.ts' : path.join(target, 'index.ts'));
+    }
     return dependencyRequire(spec);
   };
   vm.runInThisContext(`(function(require,module,exports){${source}\n})`, { filename: absolute })(localRequire, loadedModule, loadedModule.exports);
@@ -289,7 +295,7 @@ test('checkout ignores client prices, owner and paid/fulfilled status', async ()
   data.items[0].priceAtOrder = '0.01';
   const response = await post(data);
   assert.equal(response.status, 201);
-  assert.equal(rows.orders[0].total, '10.20');
+  assert.equal(rows.orders[0].total, '7.20');
   assert.equal(rows.orders[0].status, 'PENDING'); assert.equal(rows.orders[0].paymentStatus, 'UNPAID');
   assert.equal(rows.orders[0].userId, identity.id); assert.equal(rows.orderItems[0].productName, 'Bal');
 });
@@ -297,18 +303,19 @@ test('checkout quote reflects saved policy, counts only this account and does no
   rows.settings.push({ key: 'deliveryPolicy', value: { mode: 'percentage', amount: 5, campaignStart: '' } });
   rows.orders.push({ id: uuid(61), userId: uuid(60), status: 'DELIVERED' }, { id: uuid(62), userId: identity.id, status: 'DELIVERED' }, { id: uuid(63), userId: identity.id, status: 'DELIVERED' });
   rows.orders.push({ id: uuid(65), userId: identity.id, status: 'PENDING' });
-  const quote = await post(base(), true);
+  const timed = { ...base(), deliveryDate: '2099-01-01T00:00:00+04:00', deliveryTimeSlot: '12:00-14:00' };
+  const quote = await post(timed, true);
   assert.equal(quote.status, 200);
-  assert.deepEqual(quote.body.price, { subtotal: 800, discount: 80, delivery: 40, total: 760 });
+  assert.deepEqual(quote.body.price, { subtotal: 800, discount: 80, delivery: 40, total: 760, bonus: 0 });
   assert.equal(rows.orders.length, 4);
   assert.equal(rows.orderItems.length, 0);
 
   rows.orders.push({ id: uuid(64), userId: identity.id, status: 'DELIVERED' });
-  const stale = await post({ ...base(), expectedPrice: quote.body.price });
+  const stale = await post({ ...timed, expectedPrice: quote.body.price });
   assert.equal(stale.status, 409);
-  assert.deepEqual(stale.body.price, { subtotal: 800, discount: 0, delivery: 40, total: 840 });
+  assert.deepEqual(stale.body.price, { subtotal: 800, discount: 0, delivery: 40, total: 840, bonus: 0 });
   assert.equal(rows.orders.length, 5);
-  const confirmed = await post({ ...base(), expectedPrice: stale.body.price });
+  const confirmed = await post({ ...timed, expectedPrice: stale.body.price });
   assert.equal(confirmed.status, 201);
   assert.equal(rows.orders.at(-1).total, '8.40');
   assert.match(rows.orders.at(-1).deliveryAddressText, /bina 10, blok\/giriş 2, mənzil 14/);
@@ -452,13 +459,30 @@ test('today’s scheduled pickup uses the remaining business window', () => {
   assert.equal(pickupTimeForSlot(slot, '2026-11-28', null, new Date('2026-11-28T09:30:10Z')), '13:31');
   assert.throws(() => pickupTimeForSlot(slot, '2026-11-28', null, new Date('2026-11-28T14:00:00Z')));
 });
-test('delivery orders reject missing block, apartment and street before preparing a quote', async () => {
-  for (const key of ['block', 'apartment', 'street']) {
+test('known complexes require block and apartment while other addresses require a location', async () => {
+  for (const key of ['block', 'apartment']) {
     const data = base();
+    data.deliveryAddress.complex = 'mida';
     data.deliveryAddress[key] = ' ';
     assert.equal((await post(data, true)).status, 400);
   }
+  const data = base();
+  data.deliveryAddress.street = ' ';
+  assert.equal((await post(data, true)).status, 400);
   assert.equal(rows.orders.length, 0);
+});
+test('checkout saves the complete address once and links the next order', async () => {
+  const input = { ...base(), saveAddress: true };
+  const first = await post(input);
+  assert.equal(first.status, 201);
+  assert.equal(rows.addresses.length, 1);
+  assert.equal(rows.addresses[0].isDefault, true);
+  assert.match(rows.addresses[0].street, /blok\/giriş 2, mənzil 14/);
+  assert.equal(rows.orders[0].deliveryAddressId, rows.addresses[0].id);
+  const next = await post({ ...input, id: uuid(101), deliveryAddressId: rows.addresses[0].id });
+  assert.equal(next.status, 201);
+  assert.equal(rows.addresses.length, 1);
+  assert.equal(rows.orders[1].deliveryAddressId, rows.addresses[0].id);
 });
 test('free delivery threshold and Baku campaign boundaries use the product subtotal', () => {
   const { checkoutPrice, defaultIntroOffer } = load('src/lib/commerce/delivery.ts');

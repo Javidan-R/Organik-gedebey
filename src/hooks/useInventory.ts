@@ -38,7 +38,7 @@ export function useAdjustStock() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (payload: { productId: string; variantId: string; delta: number; notes?: string; operationId?: string; unitCost?: string; salePrice?: string; expectedPrice?: string; type?: 'PURCHASE' | 'SPOILAGE' }) =>
+    mutationFn: (payload: { productId: string; variantId?: string; newVariant?: { name: string; unit?: string; basePrice?: string; minStock?: number; weight?: string }; delta: number; measuredQuantity?: string; notes?: string; operationId?: string; unitCost?: string; salePrice?: string; expectedPrice?: string; type?: 'PURCHASE' | 'SPOILAGE' }) =>
       adminFetch<{ success: boolean; newStock: number; logId: string }>('/api/admin/inventory/stock', {
         method: 'POST',
         body: payload,

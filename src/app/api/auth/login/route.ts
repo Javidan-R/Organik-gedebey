@@ -1,3 +1,4 @@
+import { reserveLoginAttempt } from '@/lib/auth/login-protection';
 import { isTrustedMutationOrigin } from '@/lib/auth/request-origin';
 // src/app/api/auth/login/route.ts
 import { NextRequest, NextResponse } from 'next/server';
@@ -34,7 +35,8 @@ export async function POST(req: NextRequest) {
 
   // Hesab-əsaslı limit: IP-ni dəyişən credential-stuffing cəhdlərini saxlayır.
   // Uğurlu giriş bu sayğacı sıfırlamır — 15 dəq pəncərədə 10 cəhddən çoxu bloklanır.
-  const accountLimit = checkRateLimit('auth:customer-login:account', accountKey, 10, 15 * 60 * 1000);
+  try {
+  const accountLimit = await reserveLoginAttempt('customer', accountKey);
   if (!accountLimit.allowed) {
     const { body, status, headers } = rateLimitResponse(
       'Bu hesab üçün çox sayda cəhd. 15 dəqiqə sonra yenidən cəhd edin.',
@@ -43,7 +45,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(body, { status, headers });
   }
 
-  try {
     const { db } = await import('@/lib/db');
     const { users } = await import('@/lib/db/schema');
     const { eq } = await import('drizzle-orm');

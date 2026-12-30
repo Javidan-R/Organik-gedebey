@@ -24,7 +24,7 @@ async function readSummary(scope: ActivityScope, path?: string): Promise<Activit
     : path?.startsWith('/products/')
       ? sql`exists (select 1 from ${orderItems} inner join ${products} on ${products.id} = ${orderItems.productId} where ${orderItems.orderId} = ${orders.id} and ${products.slug} = ${slug})`
       : scope === 'baskets' ? sql`exists (select 1 from ${orderItems} where ${orderItems.orderId} = ${orders.id} and ${orderItems.basketId} is not null)` : undefined;
-  const [[presence], [purchases]] = await Promise.all([
+  const [[presence], [purchases], [delivered]] = await Promise.all([
     db.select({ count: sql<number>`count(distinct ${storefrontPresence.sessionHash})` }).from(storefrontPresence)
       .where(and(gte(storefrontPresence.lastSeenAt, new Date(now.getTime() - ACTIVE_WINDOW_SECONDS * 1000)), pathFilter)),
     db.select({ count: sql<number>`count(*)` }).from(orders).where(and(
@@ -33,6 +33,10 @@ async function readSummary(scope: ActivityScope, path?: string): Promise<Activit
       inArray(orders.status, [...CONFIRMED_ORDER_STATUSES]),
       resourceFilter,
     )),
+    /* Bütün zamanların təhvil olunmuş sifarişləri — sosial sübut
+       göstəricisi (marketinq). Scope-dan asılı olmayaraq eyni qlobal
+       rəqəm qaytarılır. */
+    db.select({ count: sql<number>`count(*)` }).from(orders).where(eq(orders.status, 'DELIVERED')),
   ]);
-  return { activeSessions: safeCount(presence?.count), confirmedOrders24h: safeCount(purchases?.count), activeWindowSeconds: ACTIVE_WINDOW_SECONDS, measuredAt: now.toISOString(), scope, ...(path ? { path } : {}) };
+  return { activeSessions: safeCount(presence?.count), confirmedOrders24h: safeCount(purchases?.count), deliveredTotal: safeCount(delivered?.count), activeWindowSeconds: ACTIVE_WINDOW_SECONDS, measuredAt: now.toISOString(), scope, ...(path ? { path } : {}) };
 }

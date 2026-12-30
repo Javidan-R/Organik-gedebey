@@ -8,8 +8,6 @@ import { useProgressiveStorefrontCatalog } from '@/hooks/useStorefrontCatalog';
 import type { CatalogPagination } from '@/lib/data/catalog-client';
 import type { Product } from '@/types/products';
 import type { Category } from '@/lib/types';
-import { RegionCollection } from '@/components/ui/organisms/RegionCollection';
-import { matchesRegion, regionById } from '@/lib/commerce/regions';
 import React, {
   memo,
   useState,
@@ -131,9 +129,9 @@ const GIFT_OPTIONS = [
 ] as const;
 
 const DELIVERY_SPEED_OPTIONS = [
-  { key: 'standard', label: 'Standart', desc: '2-3 iş günü', price: SPEED_PRICES.standard, icon: Truck },
-  { key: 'express', label: 'Ekspres', desc: '24 saat ərzində', price: SPEED_PRICES.express, icon: Zap },
-  { key: 'sameday', label: 'Həmin Gün', desc: 'Bakı daxili', price: SPEED_PRICES.sameday, icon: Rocket },
+  { key: 'standard', label: 'Standart', desc: 'Bakı üzrə eyni gün', price: SPEED_PRICES.standard, icon: Truck },
+  { key: 'express', label: 'Ekspres', desc: 'Təcili çatdırılma', price: SPEED_PRICES.express, icon: Zap },
+  { key: 'sameday', label: 'Həmin Gün', desc: 'Axşam saatlarına qədər', price: SPEED_PRICES.sameday, icon: Rocket },
 ] as const;
 
 // ═══════════════════════════════════════════════════════════════════
@@ -448,12 +446,7 @@ const ProductSelectCard = memo(function ProductSelectCard({
           </div>
         )}
 
-        {product.originRegion && (
-          <div className="absolute bottom-2 left-2 right-2 z-10 flex w-fit max-w-[calc(100%-1rem)] items-center gap-1 rounded-full bg-[#20392c] px-2 py-1 text-[10px] font-semibold text-white">
-            <Mountain className="size-3 shrink-0 text-[#f4d595]" aria-hidden="true" />
-            <span className="truncate">{product.originRegion}</span>
-          </div>
-        )}
+      
       </div>
 
       <div className="p-3 space-y-2">
@@ -972,7 +965,7 @@ const LiveBasketPreview = ({
               )}
               {!isEmpty && deliveryEstimate === 0 && deliverySpeed === 'standard' && (
                 <p className="text-[10px] font-black text-emerald-700 flex items-center gap-1">
-                  <Check className="w-3 h-3 stroke-[3]" /> Bu səbət pulsuz çatdırılma həddini ötdü
+                  <Check className="w-3 h-3 stroke-[3]" /> Standart çatdırılma pulsuzdur
                 </p>
               )}
               <p className="text-[9px] text-slate-400 font-medium">
@@ -1448,8 +1441,6 @@ export default function UltimateBasketBuilderPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const deferredSearchTerm = useDeferredValue(searchTerm);
   const [selectedCategory, setSelectedCategory] = useState('');
-  const browserSearch = useBrowserSearch();
-  const regionId = regionById(new URLSearchParams(browserSearch).get('region'))?.id ?? '';
   const [sortBy, setSortBy] = useState('popular');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
 
@@ -1492,16 +1483,15 @@ export default function UltimateBasketBuilderPage() {
   }
 
   const [productWindow, setProductWindow] = useState({ key: '', count: BUILDER_PRODUCT_BATCH });
-  const filterKey = JSON.stringify([deferredSearchTerm, selectedCategory, sortBy, regionId, viewMode]);
+  const filterKey = JSON.stringify([deferredSearchTerm, selectedCategory, sortBy, viewMode]);
   const visibleProductCount = productWindow.key === filterKey ? productWindow.count : BUILDER_PRODUCT_BATCH;
 
   const filteredProducts = useMemo(() => {
     const query = deferredSearchTerm.trim().toLocaleLowerCase('az');
     const result = allProducts.filter(product =>
       !product.archived && (!('isActive' in product) || product.isActive !== false) &&
-      matchesRegion(product.originRegion, regionId) &&
       (!selectedCategory || product.categoryId === selectedCategory) &&
-      (!query || [product.name, product.originRegion, ...(product.tags ?? [])]
+      (!query || [product.name,  ...(product.tags ?? [])]
         .some(value => value?.toLocaleLowerCase('az').includes(query)))
     );
     if (sortBy === 'name') return result.sort((a, b) => a.name.localeCompare(b.name, 'az'));
@@ -1520,7 +1510,7 @@ export default function UltimateBasketBuilderPage() {
         || Number(b.offer.discountPercent > 0) - Number(a.offer.discountPercent > 0)
         || a.product.name.localeCompare(b.product.name, 'az'))
       .map(({ product }) => product);
-  }, [allProducts, deferredSearchTerm, selectedCategory, sortBy, regionId]);
+  }, [allProducts, deferredSearchTerm, selectedCategory, sortBy]);
 
   const selectedProductIds = useMemo(
     () => new Set(basketItems.map((i) => i.productId)),
@@ -1564,7 +1554,7 @@ export default function UltimateBasketBuilderPage() {
   // Sifariş səviyyəli çatdırılma haqqının təxmini — server checkout-da yoxlayır
   const threshold = configuredFreeDeliveryThreshold(useApp(state => state.storefrontConfig.freeShippingThreshold));
   const policy = useApp(state => state.storefrontConfig.deliveryPolicy);
-  const deliveryEstimate = estimateDelivery(totalPrice, threshold, policy).fee;
+  const deliveryEstimate = estimateDelivery(totalPrice, threshold, policy, "Gün ərzində").fee;
 
   // Stabil ref — handleAddProduct-un asılılığı olmadan cart dəyişiklikləri
   // bütün məhsul kartlarını yenidən render etdirmir (memo(ProductSelectCard)).
@@ -1600,7 +1590,6 @@ export default function UltimateBasketBuilderPage() {
         stock,
         unit: product.unit || 'ədəd',
         image: resolveImageUrl(product.images?.[0] || product.image, '/placeholder.jpg'),
-        originRegion: product.originRegion ?? undefined,
       };
 
       setBasketItems((prev) => {
@@ -1651,7 +1640,6 @@ export default function UltimateBasketBuilderPage() {
         stock: variant.stock ?? 0,
         unit: product.unit || 'ədəd',
         image: resolveImageUrl(product.images?.[0] || product.image, '/placeholder.jpg'),
-        originRegion: product.originRegion ?? undefined,
       }));
       const spent = recommendations.reduce((sum, item) => sum + item.priceCents, 0) / 100;
 
@@ -1726,7 +1714,7 @@ export default function UltimateBasketBuilderPage() {
     );
   }, [setGifts]);
 
-  const handleCheckout = useCallback(async () => {
+  const handleCheckout = useCallback(async (buyNow = false) => {
     if (basketItems.length === 0) {
       toast.error('Səbət boşdur!');
       return;
@@ -1789,9 +1777,7 @@ export default function UltimateBasketBuilderPage() {
         { duration: 2500 }
       );
 
-      setTimeout(() => {
-        router.push('/cart');
-      }, 800);
+      router.push(buyNow ? '/cart?openCheckout=1' : '/cart');
     } catch {
       toast.error('Xəta baş verdi');
     } finally {
@@ -1910,16 +1896,7 @@ export default function UltimateBasketBuilderPage() {
             </div>
 
             <div className="bg-[#FAF7F2] rounded-3xl p-5 sm:p-6 border-2 border-[#D4C3A3] shadow-sm">
-              <RegionCollection base="/baskets/build" active={regionId} onSelect={id => {
-                const url = new URL(window.location.href);
-                url.searchParams.set('region', id);
-                replaceBrowserSearch(url);
-              }} />
-              {regionId && <button type="button" className="mb-3 underline" onClick={() => {
-                const url = new URL(window.location.href);
-                url.searchParams.delete('region');
-                replaceBrowserSearch(url);
-              }}>Bütün bölgələr</button>}
+            
               <ProductFilterPanel
                 search={searchTerm}
                 onSearchChange={setSearchTerm}
@@ -2059,7 +2036,7 @@ export default function UltimateBasketBuilderPage() {
               onUpdateQty={handleUpdateQty}
               onRemove={handleRemove}
               onClearAll={handleClearAll}
-              onCheckout={handleCheckout}
+              onCheckout={() => void handleCheckout()}
               maxProducts={maxProducts}
               isSaving={isSaving}
               onSave={handleSaveTemplate}
@@ -2116,7 +2093,7 @@ export default function UltimateBasketBuilderPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={handleCheckout}
+                  onClick={() => void handleCheckout()}
                   disabled={isSaving}
                   className="px-6 py-3 storefront-accent-button font-black text-xs uppercase tracking-wider flex items-center gap-2 disabled:opacity-50"
                 >
@@ -2130,6 +2107,7 @@ export default function UltimateBasketBuilderPage() {
                     </>
                   )}
                 </button>
+                <button type="button" disabled={isSaving} onClick={() => void handleCheckout(true)} className="min-h-11 rounded-xl bg-[#ad531b] px-3 text-sm font-bold text-white disabled:opacity-50">İndi al</button>
               </div>
             </div>
           </motion.div>
@@ -2202,12 +2180,13 @@ export default function UltimateBasketBuilderPage() {
               </button>
               <button
                 type="button"
-                onClick={handleCheckout}
+                onClick={() => void handleCheckout()}
                 disabled={isSaving}
                 className="shrink-0 px-5 py-3 storefront-accent-button font-black text-xs uppercase tracking-wider disabled:opacity-50"
               >
                 {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Səbətə Əlavə Et'}
               </button>
+              <button type="button" disabled={isSaving} onClick={() => void handleCheckout(true)} className="shrink-0 min-h-11 rounded-xl bg-[#ad531b] px-3 text-xs font-bold text-white disabled:opacity-50">İndi al</button>
             </div>
           </motion.div>
         )}
@@ -2222,7 +2201,7 @@ export default function UltimateBasketBuilderPage() {
         onClearAll={handleClearAll}
         subtotal={subtotal}
         totalPrice={totalPrice}
-        onCheckout={handleCheckout}
+        onCheckout={() => void handleCheckout()}
         isSaving={isSaving}
       />
 

@@ -78,15 +78,15 @@ export function PhoneInput({
   };
 
   return (
-    <div className="flex flex-col space-y-1.5">
+    <div className="flex min-w-0 w-full flex-col space-y-1.5">
       {label && (
         <label htmlFor={id} className="text-sm font-semibold text-slate-700 mb-1.5 block">
           {label}
         </label>
       )}
-      <div className="flex gap-2">
+      <div className="flex min-w-0 flex-wrap gap-1.5 sm:gap-2">
         {/* Ölkə seçimi — dialing code ilə */}
-        <div className="relative shrink-0">
+        <div className="relative min-w-0 shrink">
           <select
             aria-label="Ölkə kodu"
             autoComplete="tel-country-code"
@@ -99,7 +99,7 @@ export function PhoneInput({
                 subscriber: parts.subscriber,
               });
             }}
-            className={`${segmentClass} ${error ? errorClass : normalClass} appearance-none pl-3 pr-8 py-3`}
+            className={`${segmentClass} ${error ? errorClass : normalClass} w-[6.4rem] appearance-none pl-2.5 pr-7 py-2.5 text-xs sm:w-auto sm:pl-3 sm:pr-8 sm:py-3 sm:text-sm`}
           >
             {COUNTRIES.map((c) => (
               <option key={`${c.iso}-${c.dial}`} value={c.iso}>
@@ -107,7 +107,7 @@ export function PhoneInput({
               </option>
             ))}
           </select>
-          <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <ChevronDown className="pointer-events-none absolute right-1.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 sm:right-2 sm:h-4 sm:w-4" />
         </div>
 
         {/* Azərbaycan: operator prefiksi (055, 010, 077...) */}
@@ -117,7 +117,7 @@ export function PhoneInput({
               aria-label="Operator prefiksi"
               value={parts.prefix}
               onChange={(e) => emit({ ...parts, prefix: e.target.value })}
-              className={`${segmentClass} ${error ? errorClass : normalClass} appearance-none pl-3 pr-7 py-3`}
+              className={`${segmentClass} ${error ? errorClass : normalClass} w-[4.6rem] appearance-none pl-2.5 pr-6 py-2.5 text-xs sm:w-auto sm:pl-3 sm:pr-7 sm:py-3 sm:text-sm`}
             >
               <option value="">Prefiks</option>
               {AZ_PREFIXES.map((p) => (
@@ -126,7 +126,7 @@ export function PhoneInput({
                 </option>
               ))}
             </select>
-            <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <ChevronDown className="pointer-events-none absolute right-1.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 sm:right-2 sm:h-4 sm:w-4" />
           </div>
         )}
 
@@ -149,7 +149,7 @@ export function PhoneInput({
           }}
           placeholder={isAz ? '123 45 67' : 'Nömrə'}
           maxLength={isAz ? 7 : 12}
-          className={`${segmentClass} ${error ? errorClass : normalClass} flex-1 min-w-0 px-4 py-3`}
+          className={`${segmentClass} ${error ? errorClass : normalClass} min-w-0 basis-full flex-1 px-3 py-2.5 text-base min-h-11 sm:basis-24 sm:text-sm sm:px-4 sm:py-3`}
         />
       </div>
       {helper && !error && (

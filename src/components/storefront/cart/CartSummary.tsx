@@ -116,7 +116,7 @@ export const CartSummary = ({
             </div>
           </div>
         ) : !isAuthenticated ? (
-          <p className="text-xs text-gray-600">İlk sifarişlərinizə endirim və pulsuz çatdırılma imkanı var. Endirimi görmək üçün hesabınıza daxil olun.</p>
+          <p className="text-xs text-gray-600">İlk sifarişlərinizə endirim var. Endirimi görmək üçün hesabınıza daxil olun.</p>
         ) : quoteFetching ? (
           <p className="text-xs text-gray-600">Endirim yoxlanılır…</p>
         ) : quoteError && (
@@ -126,7 +126,7 @@ export const CartSummary = ({
           <div className="flex items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-100 px-3 py-2 text-[11px] font-semibold text-emerald-800">
             <Gift size={14} className="shrink-0" />
             İlk {quote.introOffer.limit} çatdırılmış sifarişinizə {quote.introOffer.percent}% endirim
-            {quote.introOffer.freeDeliveryMin > 0 ? ` və ${quote.introOffer.freeDeliveryMin} ₼-dən yuxarıda pulsuz çatdırılma` : ' və pulsuz çatdırılma'} qalır
+             qalır
           </div>
         )}
         <p className="text-xs text-ui-muted">Çatdırılma haqqı ünvan və ya təhvil üsulu seçildikdə göstərilir.</p>

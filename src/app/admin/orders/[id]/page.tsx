@@ -38,7 +38,7 @@ type OrderDetail = OrderOverview & {
     basketId: string | null;
     productName: string;
     variantName: string | null;
-    qty: number;
+    qty: number; unit?: string | null;
     priceAtOrder: string;
     subtotal: string;
     product?: { images?: { url: string; displayOrder?: number | null }[] | null } | null;
@@ -174,7 +174,7 @@ export default function AdminOrderDetailPage() {
                         : item.productName}
                     </strong>
                     {item.variantName && <span className="text-slate-600">{item.variantName}</span>}
-                    <p className="text-slate-600">{item.qty} × {analyticsMoney(item.priceAtOrder)}</p>
+                    <p className="text-slate-600">{item.qty} {item.unit || "ədəd"} × {analyticsMoney(item.priceAtOrder)}</p>
                   </div>
                   <b className="shrink-0">{analyticsMoney(item.subtotal)}</b>
                 </li>

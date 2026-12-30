@@ -178,6 +178,7 @@ export interface StockShareInput {
   totalIn: number;
   totalOut: number;
   costSum: number | string;
+  units?: { unit: string; incoming: number; outgoing: number }[];
 }
 
 export function stockMovementWhatsappText(s: StockShareInput): string {
@@ -186,8 +187,8 @@ export function stockMovementWhatsappText(s: StockShareInput): string {
     `📅 ${s.date}`,
     '',
     `🔢 Əməliyyat: ${az(s.count)}`,
-    `📥 Daxil olan: ${az(s.totalIn)} ədəd`,
-    `📤 Çıxan: ${az(s.totalOut)} ədəd`,
+    `📥 Daxil olan: ${s.units?.filter(row => row.incoming > 0).map(row => `${az(row.incoming)} ${row.unit}`).join(" · ") || (s.units ? "0" : `${az(s.totalIn)} satış vahidi`)}`,
+    `📤 Çıxan: ${s.units?.filter(row => row.outgoing > 0).map(row => `${az(row.outgoing)} ${row.unit}`).join(" · ") || (s.units ? "0" : `${az(s.totalOut)} satış vahidi`)}`,
     `💵 Qeyd edilən maya: ${azMoney(s.costSum)}`,
     '',
     '🌿 Organik Yaylaq',

@@ -1,39 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { BadgeCheck, Clock3, Eye, Gift, Leaf, LockKeyhole, ShieldCheck, ShoppingBag, Truck } from 'lucide-react';
+import { BadgeCheck, CheckCircle2, Eye, Gift, Leaf, LockKeyhole, ShieldCheck, ShoppingBag, Truck } from 'lucide-react';
 import { useApp } from '@/lib/store';
-import { calendarDay } from '@/lib/commerce/pickup';
 import { defaultIntroOffer } from '@/lib/commerce/delivery';
-import { configuredFreeDeliveryThreshold, moneyCents } from '@/lib/commerce/rules';
+import { deliveryProgress } from '@/lib/commerce/rules';
 import { useStorefrontActivity } from '@/components/activity/StorefrontActivity';
 import type { BasketPriceQuote } from './CartSummary';
-
-function OrderCutoff() {
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  const today = new Date(`${calendarDay(new Date(now))}T18:00:00+04:00`).getTime();
-  const nextDay = now >= today;
-  const remaining = Math.max(0, Math.ceil((today + (nextDay ? 86_400_000 : 0) - now) / 1000));
-  const time = [Math.floor(remaining / 3600), Math.floor(remaining / 60) % 60, remaining % 60]
-    .map(value => String(value).padStart(2, '0')).join(':');
-
-  return (
-    <div className="cart-benefit-row cart-cutoff">
-      <Clock3 size={20} aria-hidden="true" />
-      <div className="cart-benefit-copy">
-        <strong>{nextDay ? 'Növbəti təhvil planı' : 'Sifarişinizi vaxtında verin'}</strong>
-        <p>{nextDay ? 'Sabah 18:00-a qədər növbəti plan üçün' : 'Bu gün 18:00-a qədər sifariş, sabah üçün təhvil planı'}</p>
-      </div>
-      <time className="cart-cutoff-clock" aria-label="Növbəti sifariş qəbul həddinə qalan vaxt">{time}</time>
-    </div>
-  );
-}
 
 export function CartBenefits({ total, savings, quote, isAuthenticated }: {
   total: number;
@@ -42,35 +14,53 @@ export function CartBenefits({ total, savings, quote, isAuthenticated }: {
   isAuthenticated: boolean;
 }) {
   const campaign = useApp(state => state.storefrontConfig.introOffer) ?? defaultIntroOffer;
-  const threshold = configuredFreeDeliveryThreshold(useApp(state => state.storefrontConfig.freeShippingThreshold));
-  const subtotal = quote?.subtotal ?? moneyCents(total);
   const offer = quote?.introOffer;
-  const target = offer && offer.remaining > 0
-    ? Math.min(moneyCents(threshold) + 1, moneyCents(offer.freeDeliveryMin))
-    : moneyCents(threshold) + 1;
-  const remaining = Math.max(0, target - subtotal);
-  const progress = target > 0 ? Math.min(100, subtotal / target * 100) : 100;
   const hasCampaign = isAuthenticated ? Boolean(offer && offer.remaining > 0) : campaign.enabled;
   const discountPercent = offer?.percent ?? campaign.discountPercent;
   const orderLimit = offer?.limit ?? campaign.orderLimit;
+  const freeThreshold = useApp(state => state.storefrontConfig.freeShippingThreshold);
+  const { remaining: freeRemaining, percent: freePercent, eligible: freeEligible } = deliveryProgress(total, freeThreshold);
 
   return (
     <section className="cart-benefits" aria-label="Sifariş üstünlükləri">
-      <OrderCutoff />
       <div className="cart-benefit-row cart-delivery-benefit">
         <Truck size={21} aria-hidden="true" />
         <div className="cart-benefit-copy">
-          <strong>{remaining === 0 ? 'Pulsuz çatdırılma aktivdir' : 'Pulsuz çatdırılmaya yaxınlaşın'}</strong>
-          <p>{remaining === 0 ? 'Səbətiniz məbləğ şərtini ödəyir.' : `Daha ${(remaining / 100).toFixed(2)} ₼ məhsul əlavə edin.`}</p>
-          <progress className="cart-delivery-meter" value={progress} max={100} aria-label="Pulsuz çatdırılma həddinə irəliləyiş" />
+          <strong>Gün ərzində pulsuz çatdırılma</strong>
+          <p>Konkret saat pəncərəsi seçilsə, çatdırılma haqqı hesablanır.</p>
+          {/* Temu/Trendyol tərzi "hədəfə doğru" progress — səbəti böyütməyə sövq edir */}
+          <div className="mt-2">
+            <div className="flex items-center justify-between text-[11px] font-bold">
+              <span className={freeEligible ? 'text-emerald-700' : 'text-emerald-900'}>
+                {freeEligible
+                  ? 'Pulsuz çatdırılma aktivdir'
+                  : `Pulsuz çatdırılmaya ${freeRemaining.toFixed(2)} ₼ qaldı`}
+              </span>
+              <span className="text-slate-500">{Math.min(100, Math.round(freePercent))}%</span>
+            </div>
+            <div
+              className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-emerald-950/10"
+              role="progressbar"
+              aria-valuenow={Math.round(freePercent)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Pulsuz çatdırılma irəliləyişi"
+            >
+              <div
+                className={`h-full rounded-full transition-[width] duration-500 ease-out ${freeEligible ? 'bg-emerald-500' : 'bg-gradient-to-r from-emerald-600 to-emerald-400'}`}
+                style={{ width: `${Math.max(4, Math.min(100, freePercent))}%` }}
+              />
+            </div>
+          </div>
         </div>
+        {freeEligible && <CheckCircle2 size={20} className="shrink-0 text-emerald-600" aria-hidden="true" />}
       </div>
       {hasCampaign && (
         <div className="cart-benefit-row">
           <Gift size={20} aria-hidden="true" />
           <div className="cart-benefit-copy">
             <strong>{discountPercent > 0 ? `İlk ${orderLimit} sifarişə ${discountPercent}% endirim` : 'Yeni müştərilərə çatdırılma üstünlüyü'}</strong>
-            <p>{isAuthenticated && offer ? `${offer.remaining} sifariş üçün təklif qalır` : 'Hesabınıza daxil olun · pulsuz çatdırılma şərtlərini yoxlayın'}</p>
+            <p>{isAuthenticated && offer ? `${offer.remaining} sifariş üçün təklif qalır` : 'Hesabınıza daxil olun və endirimi görün'}</p>
           </div>
         </div>
       )}

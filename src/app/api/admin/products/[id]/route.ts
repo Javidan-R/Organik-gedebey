@@ -1,3 +1,4 @@
+import { assertManagedPermission } from '@/lib/auth/role-policy-server';
 import { productDetailsSchema } from '@/lib/validations/productDetails';
 import { cleanProductOrigin } from '@/lib/commerce/regions';
 import { catalogStockChange, writeCatalogStockChanges } from '@/lib/services/catalogStockJournal';
@@ -120,6 +121,7 @@ export async function PATCH(
   let productId = '';
   try {
     const { user } = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
+    await assertManagedPermission(user.role, 'products:write');
     await requireCsrf(request);
     const resolvedParams = await params;
     productId = resolvedParams.id;
@@ -452,7 +454,8 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await requireAuth(request, ['ADMIN', 'SUPERADMIN']);
+    const { user } = await requireAuth(request, ['ADMIN', 'SUPERADMIN']);
+    await assertManagedPermission(user.role, 'products:archive');
     await requireCsrf(request);
     const { id } = await params;
 

@@ -2,6 +2,7 @@
 
 import { useId, type CSSProperties } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import Image from '@/components/StorefrontImage';
 import {
   ArrowRight,
@@ -215,6 +216,7 @@ function TableChoiceList({ planner }: { planner: TablePlanner }) {
 }
 
 function TableSummary({ planner }: { planner: TablePlanner }) {
+  const router = useRouter();
   const itemCount = planner.selected.reduce((sum, item) => sum + item.quantity, 0);
   return (
     <div className={styles.summary}>
@@ -246,6 +248,7 @@ function TableSummary({ planner }: { planner: TablePlanner }) {
         <span>Süfrəni səbətə əlavə et</span>
         <ArrowRight size={19} aria-hidden="true" />
       </button>
+      <button type="button" disabled={!planner.canAdd} onClick={() => { if ((planner.addSelection() ?? 0) > 0) router.push('/cart?openCheckout=1'); }} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#ad531b] px-4 font-bold text-white disabled:opacity-40">İndi al <ArrowRight size={18} /></button>
       {planner.pending && <p className={styles.availability} role="status">Stok və qiymətlər yoxlanılır…</p>}
       {planner.status && (
         <div className={styles.result} role="status" data-success={planner.status.added > 0}>

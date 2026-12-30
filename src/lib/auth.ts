@@ -1,4 +1,4 @@
-import { ROLE_LEVELS, STAFF_LOGIN_ROLES } from './auth/staff-roles';
+import { ROLE_LEVELS, STAFF_LOGIN_ROLES, canManageAccount } from './auth/staff-roles';
 // src/lib/auth.ts
 import { logger } from '@/lib/logger';
 import { NextRequest } from 'next/server';
@@ -182,7 +182,7 @@ export function getRoleLevel(role: string): number {
 }
 
 export function canActOnRole(actorRole: string, targetRole: string): boolean {
-  return getRoleLevel(actorRole) > getRoleLevel(targetRole);
+  return canManageAccount(actorRole, targetRole);
 }
 
 function rethrowAsAuthError(error: unknown): never {

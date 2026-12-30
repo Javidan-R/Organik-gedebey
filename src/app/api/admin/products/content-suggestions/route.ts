@@ -1,3 +1,4 @@
+import { assertManagedPermission } from '@/lib/auth/role-policy-server';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminAuth, AuthError } from '@/lib/auth';
 import { requireCsrf } from '@/lib/csrf';
@@ -8,6 +9,7 @@ import { logger } from '@/lib/logger';
 export async function POST(request: NextRequest) {
   try {
     const { user } = await requireAdminAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
+    await assertManagedPermission(user.role, 'products:write');
     await requireCsrf(request);
     const limit = checkRateLimit('product-content', user.id, 10, 60_000);
     if (!limit.allowed) {

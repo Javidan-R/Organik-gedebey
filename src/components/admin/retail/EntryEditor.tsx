@@ -40,7 +40,7 @@ export function EntryEditor({ kind, row, products, today, defaultDay, lockedThro
   });
   const [error, setError] = useState('');
   // Ümumi alış: məhsul göstərmədən cəmi məbləğ ("filankəsdən 100 manatlıq mal aldım").
-  const [general, setGeneral] = useState(() => kind === 'receipt' && (!row || row.product_id === null));
+  const [general, setGeneral] = useState(() => kind === 'receipt' && Boolean(row && row.product_id === null));
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;

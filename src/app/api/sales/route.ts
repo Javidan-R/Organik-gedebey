@@ -1,3 +1,4 @@
+import { assertManagedPermission } from '@/lib/auth/role-policy-server';
 import { createHash, randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
@@ -10,6 +11,7 @@ import { logger } from '@/lib/logger';
 import { CommerceError } from '@/lib/commerce/errors';
 import { posPayment, posQuantities } from '@/lib/commerce/pos';
 import { lineTotal } from '@/lib/commerce/rules';
+import { saleUnitSnapshot } from '@/lib/commerce/stock-measure';
 import { finalPrice } from '@/lib/calc';
 
 const schema = z.object({
@@ -27,6 +29,7 @@ const schema = z.object({
 export async function POST(request: NextRequest) {
   try {
     const { user } = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'SELLER']);
+    await assertManagedPermission(user.role, 'orders:create');
     await requireCsrf(request);
     const input = schema.parse(await request.json().catch(() => null));
     const quantities = posQuantities(input.items);
@@ -61,7 +64,7 @@ export async function POST(request: NextRequest) {
         const discountActive = (!product.discountStart || product.discountStart <= now) && (!product.discountEnd || product.discountEnd >= now);
         const price = finalPrice(Number(variant.basePrice), discountActive ? product.discountType : null, Number(product.discountValue ?? 0));
         return { productId: product.id, variantId: variant.id, productName: product.name, variantName: variant.name,
-          qty: requested.qty, unit: variant.unit ?? product.unit, price, cost: Number(variant.costPrice ?? product.costPrice ?? 0),
+          qty: requested.qty, unit: saleUnitSnapshot({ ...variant, unit: variant.unit ?? product.unit }), price, cost: Number(variant.costPrice ?? product.costPrice ?? 0),
           cents: lineTotal(price, requested.qty), previousStock: variant.stock };
       });
       const totalCents = lines.reduce((sum, line) => sum + line.cents, 0);
@@ -108,7 +111,7 @@ export async function POST(request: NextRequest) {
       };
       const receipt = {
         orderNumber, date: now.toISOString(),
-        items: lines.map(line => ({ productName: line.productName, variantName: line.variantName, qty: line.qty, unitPrice: line.price.toFixed(2), lineTotal: amount(line.cents) })),
+        items: lines.map(line => ({ productName: line.productName, variantName: line.variantName, qty: line.qty, unit: line.unit, unitPrice: line.price.toFixed(2), lineTotal: amount(line.cents) })),
         subtotal: paymentSummary.subtotal, total: paymentSummary.total, paid: paymentSummary.paid, change: paymentSummary.change, paymentMethod: input.paymentMethod,
       };
       await tx.insert(adminLogs).values({

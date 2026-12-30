@@ -1,3 +1,4 @@
+import { assertManagedPermission } from '@/lib/auth/role-policy-server';
 import { allowedOrderTransitions, isPickupOrder, orderHasPayment, orderNeedsPayment, pickupWindowEnded } from '@/lib/commerce/order-view';
 // src/app/api/orders/[id]/status/route.ts
 
@@ -14,6 +15,7 @@ import {
   adminLogs,
   users,
   pickupSlots,
+  bonusTransactions,
 } from '@/lib/db/schema';
 import { asc, eq, and, sql, inArray } from 'drizzle-orm';
 import { requireAuth, AuthError } from '@/lib/auth';
@@ -21,6 +23,8 @@ import { requireCsrf } from '@/lib/csrf';
 import { moveOrderInventory } from '@/lib/services/orderInventory';
 import { CommerceError } from '@/lib/commerce/errors';
 import { sendRealtimeNotification } from '@/lib/pusher/server';
+import { bonusEarnQepik, BONUS_EARN_PERCENT } from '@/lib/commerce/bonus';
+import { computePointsFromOrderTotal } from '@/lib/loyalty';
 
 const updateStatusSchema = z.object({
   status: z.enum([
@@ -85,6 +89,7 @@ export async function PATCH(
 
     const body = await req.json().catch(() => null);
     const parsed = updateStatusSchema.parse(body);
+    await assertManagedPermission(user.role, parsed.status === 'CANCELLED' ? 'orders:cancel' : 'orders:update-status');
     let newStatus = parsed.status;
     let cancellationReason = parsed.cancellationReason;
     const newPickupStatus = parsed.pickupStatus;
@@ -279,6 +284,40 @@ export async function PATCH(
           if (order.paymentStatus === 'UNPAID') {
             await tx.update(orders).set({ paymentStatus: 'PAID' }).where(eq(orders.id, id));
           }
+
+          /* Bonus + xal: təhvil olunmuş sifarişin 5%-i bonus balansına,
+             xal ise loyaltyPoints-ə yazılır. EARN jurnalı ilə
+             idempotentdir — statusun geri qaytarılıb yenidən
+             DELIVERED olması bonusu ikiqat yazmır. */
+          if (order.userId) {
+            const earn = bonusEarnQepik(Number(order.total));
+            const points = computePointsFromOrderTotal(Number(order.total));
+            const [existingEarn] = await tx
+              .select({ id: bonusTransactions.id })
+              .from(bonusTransactions)
+              .where(and(eq(bonusTransactions.orderId, id), eq(bonusTransactions.kind, 'EARN')))
+              .limit(1);
+            if (!existingEarn && (earn > 0 || points > 0)) {
+              const [profile] = await tx
+                .update(users)
+                .set({
+                  bonusBalance: sql`${users.bonusBalance} + ${earn}`,
+                  loyaltyPoints: sql`${users.loyaltyPoints} + ${points}`,
+                })
+                .where(eq(users.id, order.userId))
+                .returning({ bonusBalance: users.bonusBalance });
+              if (earn > 0) {
+                await tx.insert(bonusTransactions).values({
+                  userId: order.userId,
+                  orderId: id,
+                  kind: 'EARN',
+                  amount: earn,
+                  balanceAfter: profile?.bonusBalance ?? earn,
+                  note: `Sifariş #${order.orderNumber} — ${BONUS_EARN_PERCENT}% bonus`,
+                });
+              }
+            }
+          }
         }
 
         if (
@@ -307,6 +346,48 @@ export async function PATCH(
           }
           if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIALLY_REFUNDED') {
             await tx.update(orders).set({ paymentStatus: 'REFUNDED' }).where(eq(orders.id, id));
+          }
+
+          /* Bonusun geri qaytarılması: sifarişdə istifadə edilmiş bonus
+             müştəriyə qaytarılır (RESTORE), qazandığı bonus isə
+             clawback olunur (CLAWBACK — balans mənfiyə də gedə bilər,
+             bu gələcək bonus istifadini təbii bloklayır). */
+          if (newStatus === 'REFUNDED' && order.userId) {
+            const ledger = await tx
+              .select()
+              .from(bonusTransactions)
+              .where(eq(bonusTransactions.orderId, id));
+            const earnTx = ledger.find(row => row.kind === 'EARN');
+            const redeemTx = ledger.find(row => row.kind === 'REDEEM');
+            const priorClaw = ledger.filter(row => row.kind === 'CLAWBACK').reduce((sum, row) => sum - row.amount, 0);
+            const priorPoints = ledger.filter(row => row.kind === 'CLAWBACK').reduce((sum, row) => sum + (row.pointsSpent ?? 0), 0);
+            const pointsReversal = earnTx ? Math.max(0, computePointsFromOrderTotal(Number(order.total)) - priorPoints) : 0;
+            const restored = ledger.some(row => row.kind === 'RESTORE');
+            const clawDelta = earnTx ? -Math.max(0, earnTx.amount - priorClaw) : 0;
+            const restoreDelta = redeemTx && !restored ? -redeemTx.amount : 0;
+            const delta = clawDelta + restoreDelta;
+            if (delta !== 0 || pointsReversal > 0) {
+              const [profile] = await tx
+                .update(users)
+                .set({ bonusBalance: sql`${users.bonusBalance} + ${delta}`, loyaltyPoints: sql`coalesce(${users.loyaltyPoints}, 0) - ${pointsReversal}` })
+                .where(eq(users.id, order.userId))
+                .returning({ bonusBalance: users.bonusBalance });
+              const finalBalance = profile?.bonusBalance ?? 0;
+              if (earnTx && (clawDelta || pointsReversal)) {
+                await tx.insert(bonusTransactions).values({
+                  userId: order.userId, orderId: id, kind: 'CLAWBACK',
+                  amount: clawDelta, pointsSpent: pointsReversal, balanceAfter: finalBalance - restoreDelta,
+                  note: `Sifariş #${order.orderNumber} — bonus geri alındı`,
+                });
+              }
+              if (redeemTx && !restored) {
+                await tx.insert(bonusTransactions).values({
+                  userId: order.userId, orderId: id, kind: 'RESTORE',
+                  amount: -redeemTx.amount, balanceAfter: finalBalance,
+                  note: `Sifariş #${order.orderNumber} — istifadə olunmuş bonus qaytarıldı`,
+                });
+              }
+            }
           }
         }
 

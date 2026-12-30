@@ -8,7 +8,6 @@ import {
   Plus,
   Trash2,
   Truck,
-  PartyPopper,
   ShoppingBag,
   Shield,
   Heart,
@@ -37,7 +36,8 @@ import { OrderWhatsAppButton } from '@/components/account/OrderWhatsAppButton';
 import { RealActivityBadge, useStorefrontActivity } from '@/components/activity/StorefrontActivity';
 import { fulfillmentSummary, isPickupOrder, paymentLabels, type OrderOverview } from '@/lib/commerce/order-view';
 import { resolveImageUrl } from '@/utils/product';
-import { deliveryProgress, STANDARD_DELIVERY_FEE } from '@/lib/commerce/rules';
+import { stockQuantityLabel } from '@/lib/commerce/stock-measure';
+import { DeliveryGoal } from './DeliveryGoal';
 import type { BasketCustomConfig } from '@/stores/basketStore';
 
 // ═══════════════════════════════════════════════════════════════════
@@ -54,6 +54,8 @@ export interface CartLineItem {
   price: number;
   originalPrice?: number;
   stock: number;
+  unit?: string;
+  weight?: number;
   contents?: string[];
   extras?: string[];
   contentCount?: number;
@@ -107,94 +109,7 @@ const QuantityControl = ({
 // ═══════════════════════════════════════════════════════════════════
 // 🎯 FREE DELIVERY PROGRESS
 // ═══════════════════════════════════════════════════════════════════
-export const FreeDeliveryProgress = ({ subtotal, threshold }: { subtotal: number; threshold?: number }) => {
-  const { remaining: remainingAmount, percent: currentPct } = deliveryProgress(subtotal, threshold);
-  const remaining = Math.round(remainingAmount * 100);
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: -10 }}
-      animate={{ opacity: 1, y: 0 }}
-      className={`rounded-2xl p-4 border-2 shadow-md overflow-hidden relative ${
-        currentPct >= 100
-          ? 'bg-gradient-to-r from-emerald-500 via-green-500 to-teal-500 border-emerald-300 text-white'
-          : 'bg-gradient-to-r from-amber-50 via-orange-50 to-amber-50 border-amber-300'
-      }`}
-    >
-      <div className="flex items-start gap-3">
-        <motion.div
-          animate={
-            currentPct >= 100
-              ? { rotate: [0, -10, 10, 0], scale: [1, 1.2, 1] }
-              : { y: [0, -3, 0] }
-          }
-          transition={{ duration: 2, repeat: Infinity }}
-          className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-md ${
-            currentPct >= 100 ? 'bg-white/20' : 'bg-store-surface'
-          }`}
-        >
-          <Truck
-            className={`w-6 h-6 ${
-              currentPct >= 100 ? 'text-white' : 'text-amber-600'
-            }`}
-          />
-        </motion.div>
-
-        <div className="flex-1 min-w-0">
-          {currentPct >= 100 ? (
-            <>
-              <p className="text-sm font-black mb-1 flex items-center gap-1.5">
-                <PartyPopper className="w-4 h-4" />
-                PULSUZ ÇATDIRILMA AKTİVDİR!
-              </p>
-              <p className="text-xs text-white/90 font-medium">
-                Təbriklər! Sifarişiniz pulsuz çatdırılacaq 🎉
-              </p>
-            </>
-          ) : (
-            <>
-              <p className="text-sm font-black text-amber-900 mb-1">
-                Pulsuz çatdırılmaya{' '}
-                <strong className="text-emerald-700">{(remaining / 100).toFixed(2)} ₼</strong> qaldı
-              </p>
-            </>
-          )}
-
-          <div
-            className={`h-2.5 w-full rounded-full overflow-hidden mt-2 ${
-              currentPct >= 100 ? 'bg-white/30' : 'bg-amber-200'
-            }`}
-          >
-            <motion.div
-              initial={{ width: 0 }}
-              animate={{ width: `${currentPct}%` }}
-              transition={{ duration: 1, ease: 'easeOut' }}
-              className={`h-full rounded-full ${
-                currentPct >= 100
-                  ? 'bg-store-surface'
-                  : 'bg-gradient-to-r from-amber-500 to-orange-500'
-              }`}
-            />
-          </div>
-          {currentPct < 100 && (
-            <p className="text-[10px] font-semibold text-amber-800/80 mt-1.5">
-              Təxmini çatdırılma: <strong>{STANDARD_DELIVERY_FEE.toFixed(2)} ₼</strong> — ünvan növünə görə dəqiqləşir
-            </p>
-          )}
-        </div>
-
-        {currentPct < 100 && (
-          <Link
-            href="/products"
-            className="shrink-0 inline-flex items-center gap-1 storefront-buy-button text-xs font-bold px-3 py-2"
-          >
-            <Plus className="w-3 h-3" />
-            Əlavə et
-          </Link>
-        )}
-      </div>
-    </motion.div>
-  );
-};
+export const FreeDeliveryProgress = ({ subtotal }: { subtotal: number; threshold?: number }) => <DeliveryGoal subtotal={subtotal} />;
 
 // ═══════════════════════════════════════════════════════════════════
 // 🎯 MINIMUM SİFARİŞ XƏBƏRDARLIĞI (admin ayarından)
@@ -255,7 +170,7 @@ export const LiveViewerTicker = () => <RealActivityBadge scope="cart" />;
 export const TrustBadgesRow = () => {
   const badges = [
     { icon: Shield, label: 'Təhlükəsiz', desc: 'SSL Şifrələnmiş', color: 'emerald' },
-    { icon: Truck, label: 'Sürətli', desc: '24-48 saat', color: 'amber' },
+    { icon: Truck, label: 'Sürətli', desc: 'Gün ərzində', color: 'amber' },
     { icon: Heart, label: '100% Təbii', desc: 'Sertifikatlı', color: 'rose' },
     { icon: Lock, label: 'Gizli', desc: 'Məlumatlarınız', color: 'slate' },
   ];
@@ -535,7 +450,7 @@ export const BasketItemCard = ({
             )}
             {isLowStock && (
               <p className="mt-1 inline-flex items-center gap-1 text-[10px] font-black text-orange-600 bg-orange-50 border border-orange-200 px-2 py-0.5 rounded-full">
-                <Flame className="w-2.5 h-2.5" /> Son {item.stock} ədəd qalıb
+                <Flame className="w-2.5 h-2.5" /> Son {stockQuantityLabel(item.stock, { name: item.variant, unit: item.unit || (item.type === "basket" ? "səbət" : "ədəd"), weight: item.weight })}
               </p>
             )}
             {itemSavings > 0 && (
@@ -691,18 +606,18 @@ export const OrderReceiptView = ({ receipt }: { receipt: OrderOverview & { items
   const pickup = isPickupOrder(receipt);
   const items = receipt.items ?? [];
   return (
-    <main className="mx-auto max-w-3xl px-4 py-8 sm:py-12">
+    <main className="mx-auto min-w-0 w-full max-w-3xl px-3 py-4 sm:px-4 sm:py-12">
       <section className="overflow-hidden rounded-3xl border border-emerald-200 bg-white shadow-sm">
-        <header className="bg-emerald-950 p-6 text-white sm:p-9">
+        <header className="bg-emerald-950 p-4 text-white sm:p-9">
           <span className="mb-4 inline-flex rounded-full bg-emerald-800 p-3"><CheckCircle size={30} /></span>
-          <h1 className="text-3xl font-bold sm:text-4xl">Sifarişiniz qeydə alındı</h1>
+          <h1 className="text-2xl font-bold sm:text-4xl">Sifarişiniz qeydə alındı</h1>
           <p className="mt-3 max-w-lg text-sm leading-relaxed text-emerald-100">Mağazanın təsdiqi gözlənilir. Sifarişin vəziyyətini hesabınızdan izləyə bilərsiniz.</p>
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/20 p-3">
-            <span className="font-semibold">{receipt.orderNumber}</span>
-            <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-950">{paymentLabels[receipt.paymentStatus] ?? receipt.paymentStatus}</span>
+            <span className="min-w-0 break-all font-semibold">{receipt.orderNumber}</span>
+            <span className="shrink-0 rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-950">{paymentLabels[receipt.paymentStatus] ?? receipt.paymentStatus}</span>
           </div>
         </header>
-        <div className="grid gap-5 p-5 sm:p-8">
+        <div className="grid min-w-0 gap-4 p-3 sm:p-8">
           <OrderProgress compact dates={receipt} status={receipt.status} pickup={pickup} />
           <div className="rounded-xl border border-emerald-100 p-4 text-sm">
             <h2 className="font-bold">{fulfillment.label}</h2>
@@ -721,7 +636,7 @@ export const OrderReceiptView = ({ receipt }: { receipt: OrderOverview & { items
                         : <Package size={16} className="absolute inset-0 m-auto text-slate-300" />}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold text-slate-800">{item.productName}</span>
+                      <span className="block break-words font-semibold text-slate-800">{item.productName}</span>
                       <span className="text-xs text-slate-500">{item.qty} ədəd{item.variantName ? ` · ${item.variantName}` : ''}</span>
                     </span>
                     {item.subtotal != null && <b className="shrink-0 text-slate-800">{Number(item.subtotal).toFixed(2)} ₼</b>}
@@ -731,11 +646,11 @@ export const OrderReceiptView = ({ receipt }: { receipt: OrderOverview & { items
             </ul>
           )}
           <OrderAmounts order={receipt} pickup={pickup} />
-          <div className="flex flex-wrap items-center gap-3">
-            <Link href={`/account/orders#${receipt.id}`} className="storefront-buy-button inline-flex min-h-12 flex-1 items-center justify-center rounded-xl px-4 py-2 font-semibold">Sifarişi izlə</Link>
+          <div className="grid gap-3 sm:flex sm:flex-wrap sm:items-center">
+            <Link href={`/account/orders#${receipt.id}`} className="storefront-buy-button inline-flex min-h-12 w-full items-center justify-center rounded-xl px-4 py-2 font-semibold sm:w-auto sm:flex-1">Sifarişi izlə</Link>
             <OrderWhatsAppButton orderId={receipt.id} />
           </div>
-          <Link href="/products" className="text-center text-sm font-semibold text-emerald-800">Alış-verişə davam et</Link>
+          <Link href="/products" className="block text-center text-sm font-semibold text-emerald-800">Alış-verişə davam et</Link>
         </div>
       </section>
     </main>

@@ -3,7 +3,7 @@ export const ACTIVE_WINDOW_SECONDS = 90;
 export const HEARTBEAT_MS = 30_000;
 export const CONFIRMED_ORDER_STATUSES = ['CONFIRMED', 'PREPARING', 'READY_FOR_DELIVERY', 'OUT_FOR_DELIVERY', 'DELIVERED'] as const;
 export type ActivityScope = 'storefront' | 'baskets' | 'cart';
-export type ActivitySummary = { activeSessions: number; confirmedOrders24h: number; activeWindowSeconds: number; measuredAt: string; scope: ActivityScope; path?: string };
+export type ActivitySummary = { activeSessions: number; confirmedOrders24h: number; deliveredTotal: number; activeWindowSeconds: number; measuredAt: string; scope: ActivityScope; path?: string };
 export function activityScope(pathname: string): ActivityScope {
   if (pathname === '/cart') return 'cart';
   if (pathname === '/baskets' || pathname.startsWith('/baskets/')) return 'baskets';

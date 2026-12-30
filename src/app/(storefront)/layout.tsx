@@ -3,6 +3,7 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { StorefrontActivityTracker } from '@/components/activity/StorefrontActivity';
+import { StorefrontSocialProof } from '@/components/activity/StorefrontSocialProof';
 import Header from '@/components/Header';
 import { StorefrontThemeProvider } from './StorefrontThemeProvider';
 import ChatWidget from '@/components/ChatWidget';
@@ -52,7 +53,7 @@ export default async function StorefrontLayout({ children }: { children: React.R
           topBannerLink={runtime.topBannerLink}
           topBannerEnabled={runtime.topBannerEnabled}
         />
-        <StorefrontFrame header={<Suspense fallback={<div className="h-24 border-b border-emerald-100 bg-ui-surface" aria-label="Menyu yüklənir" />}><Header /></Suspense>} footer={<><StorefrontSupportBar /><StoreFooter /></>} chat={<ChatWidget/>}>
+        <StorefrontFrame header={<Suspense fallback={<div className="h-24 border-b border-emerald-100 bg-ui-surface" aria-label="Menyu yüklənir" />}><Header /></Suspense>} footer={<><StorefrontSocialProof /><StorefrontSupportBar /><StoreFooter /></>} chat={<ChatWidget/>}>
           {children}
         </StorefrontFrame>
         <StorefrontWidgets />

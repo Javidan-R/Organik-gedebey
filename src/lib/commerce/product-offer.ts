@@ -4,6 +4,7 @@ import { MAX_LINE_QUANTITY } from './rules';
 export type OfferVariant = {
   id: string; price?: number; basePrice?: string | number; stock?: number;
   isDefault?: boolean | null; name?: string; unit?: string | null;
+  expiryDate?: string | Date | null;
 };
 export type OfferProduct<V extends OfferVariant = OfferVariant> = {
   variants?: V[]; price?: number; basePrice?: number | string; archived?: boolean | null; isActive?: boolean | null;
@@ -18,16 +19,24 @@ export function productOffer<V extends OfferVariant>(product: OfferProduct<V>, v
     const value = Number(variant.price ?? variant.basePrice ?? product.price ?? product.basePrice);
     return Number.isFinite(value) && value >= 0;
   };
+  /* Vaxtı keçmiş partiya fiziki olaraq satıla bilməz — anbar qəbulunda
+     qeyd olunan expiryDate buradan etibarən satışa bağlanır. */
+  const isExpired = (v: V) => {
+    if (!v.expiryDate) return false;
+    const t = new Date(v.expiryDate).getTime();
+    return Number.isFinite(t) && t < at.getTime();
+  };
   const variant = variantId ? variants.find(v => v.id === variantId)
-    : variants.find(v => v.isDefault && (v.stock ?? 0) > 0 && validPrice(v))
-      ?? variants.find(v => (v.stock ?? 0) > 0 && validPrice(v)) ?? variants.find(v => v.isDefault) ?? variants[0];
+    : variants.find(v => v.isDefault && (v.stock ?? 0) > 0 && !isExpired(v) && validPrice(v))
+      ?? variants.find(v => (v.stock ?? 0) > 0 && !isExpired(v) && validPrice(v))
+      ?? variants.find(v => v.isDefault) ?? variants[0];
   const raw = Number(variant?.price ?? variant?.basePrice ?? product.price ?? product.basePrice ?? 0);
   const basePrice = Number.isFinite(raw) && raw >= 0 ? Math.round(raw * 100) / 100 : 0;
   const rawStock = Number(variant?.stock ?? 0);
   const stock = Number.isFinite(rawStock) ? Math.max(0, Math.floor(rawStock)) : 0;
   const activeDiscount = isDiscountActive(product, at);
   const price = finalPrice(basePrice, activeDiscount ? product.discountType : null, product.discountValue);
-  return { variant, basePrice, price, stock, available: Boolean(variant && validPrice(variant) && stock > 0 && !product.archived && product.isActive !== false),
+  return { variant, basePrice, price, stock, available: Boolean(variant && validPrice(variant) && stock > 0 && !isExpired(variant) && !product.archived && product.isActive !== false),
     discountPercent: basePrice > 0 && price < basePrice ? Math.round((basePrice - price) / basePrice * 100) : 0 };
 }
 

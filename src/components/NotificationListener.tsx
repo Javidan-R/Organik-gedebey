@@ -137,11 +137,17 @@ function NotificationMonitor({ admin, userId }: { admin: boolean; userId?: strin
       const href = item.refType === 'ORDER' && item.refId
         ? admin ? `/admin/orders/${item.refId}` : `/account/orders#${item.refId}`
         : admin ? '/admin/notifications' : '/account/orders';
-      toast((t) => <div className="grid min-w-0 gap-1">
-        <strong className="text-sm">{item.title}</strong>
-        <p className="text-xs text-slate-600">{item.message}</p>
-        <Link href={href} onClick={() => toast.dismiss(t.id)} className="text-sm font-bold text-emerald-800">Ətraflı bax →</Link>
-      </div>, { id: `notice-${item.id}`, duration: 8500, icon: <Bell size={20} /> });
+      toast((t) => <div className="flex min-w-0 items-start gap-2">
+        <div className="grid min-w-0 flex-1 gap-1">
+          <strong className="text-sm">{item.title}</strong>
+          <p className="text-xs text-slate-600">{item.message}</p>
+          <Link href={href} onClick={() => toast.remove(t.id)} className="text-sm font-bold text-emerald-800">Ətraflı bax →</Link>
+        </div>
+        <button type="button" aria-label="Bildirişi bağla" onClick={() => toast.remove(t.id)}
+          className="-mr-1 -mt-1 grid size-11 shrink-0 place-items-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-600">
+          <X size={14} />
+        </button>
+      </div>, { id: `notice-${item.id}`, duration: 5000, icon: <Bell size={20} /> });
     }
     if (fresh.some(item => item.refType === 'ORDER')) {
       void client.invalidateQueries({ queryKey: admin ? ['orders'] : ['account-orders'] });

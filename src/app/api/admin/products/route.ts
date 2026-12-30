@@ -1,3 +1,4 @@
+import { assertManagedPermission } from '@/lib/auth/role-policy-server';
 import { productDetailsSchema } from '@/lib/validations/productDetails';
 import { catalogStockChange, writeCatalogStockChanges } from '@/lib/services/catalogStockJournal';
 // src/app/api/admin/products/route.ts
@@ -410,6 +411,7 @@ export async function POST(request: NextRequest) {
     await requireCsrf(request);
 
     const session = await requireAuth(request, ['ADMIN', 'SUPERADMIN']);
+    await assertManagedPermission(session.user.role, 'products:write');
     const ipAddress = getClientIp(request);
     const tier = getRateLimitTier(session.user.role);
     const rateLimitResult = checkRateLimitByTier('admin:products:create', `${session.user.id}:${ipAddress}`, tier);
@@ -600,7 +602,12 @@ export async function POST(request: NextRequest) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    logger.error('Products POST error:', { error: error instanceof Error ? error.message : String(error) });
-    return NextResponse.json({ error: 'Server xətası' }, { status: 500 });
+    const cause = error instanceof Error && error.cause ? error.cause : error;
+    const code = cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : '';
+    if (code === '23505') return NextResponse.json({ error: 'Bu məhsulun URL adı və ya variant SKU kodu artıq mövcuddur. Unikal dəyər seçin.' }, { status: 409 });
+    if (code === '23503') return NextResponse.json({ error: 'Seçilmiş kateqoriya və ya əlaqəli məlumat mövcud deyil.' }, { status: 400 });
+    if (error instanceof SyntaxError) return NextResponse.json({ error: 'Məhsul məlumatlarının formatı düzgün deyil.' }, { status: 400 });
+    logger.error('Products POST error:', { code, error: error instanceof Error ? error.message : String(error) });
+    return NextResponse.json({ error: 'Məhsul saxlanmadı. Yenidən cəhd etməzdən əvvəl kataloqda yoxlayın.' }, { status: 500 });
   }
 }

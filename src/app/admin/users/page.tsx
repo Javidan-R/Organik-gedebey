@@ -24,6 +24,7 @@ import {
   Users,
   Copy,
   ChevronRight,
+  ShieldCheck,
 } from 'lucide-react';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { Input } from '@/components/atoms/input';
@@ -222,6 +223,14 @@ export default function UsersPage() {
             disabled={exportUsers.isPending}
           >
             CSV ixrac et
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<ShieldCheck className="w-4 h-4" />}
+            onClick={() => router.push('/admin/users/roles')}
+          >
+            Rol matrisi
           </Button>
           <Button
             variant="primary"

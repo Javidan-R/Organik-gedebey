@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { Check, ChevronLeft, ChevronRight, Clock, Copy, MapPin, Package, RefreshCw, ShoppingBag } from 'lucide-react';
 import { OrderWhatsAppButton } from '@/components/account/OrderWhatsAppButton';
+import { OrderReturnsPanel } from '@/components/account/OrderReturnsPanel';
 import { OrderProgress } from '@/components/account/OrderProgress';
 import { OrderNotificationInbox } from '@/components/account/OrderNotificationInbox';
 import { OrderAmounts } from '@/components/account/OrderAmounts';
@@ -14,8 +15,14 @@ import { requestJson } from '@/lib/api/client';
 import { fulfillmentSummary, isPickupOrder, orderDate, orderStatusLabel, paymentLabels, type OrderOverview } from '@/lib/commerce/order-view';
 import { analyticsMoney } from '@/lib/analytics/contracts';
 
+type AccountReturn = {
+  id: string; orderItemId: string; qty: number;
+  status: 'REQUESTED' | 'APPROVED' | 'REJECTED' | 'COMPLETED' | 'CANCELLED';
+  reason: string; createdAt: string;
+};
 type AccountOrder = OrderOverview & {
-  items: { id: string; productName: string; variantName: string | null; qty: number; priceAtOrder: string; subtotal: string; image?: string | null }[];
+  items: { id: string; productName: string; variantName: string | null; qty: number; unit?: string | null; priceAtOrder: string; subtotal: string; image?: string | null }[];
+  returns?: AccountReturn[];
 };
 type OrderResponse = { orders: AccountOrder[]; pagination: { page: number; total: number; totalPages: number; hasMore: boolean } };
 const subscribeHash = (callback: () => void) => {
@@ -64,12 +71,13 @@ function OrderCard({ order, copied, onCopy }: { order: AccountOrder; copied: boo
                   ? <img src={item.image} alt="" loading="lazy" className="h-full w-full object-cover" />
                   : <Package size={15} className="absolute inset-0 m-auto text-emerald-300" />}
               </span>
-              <span className="min-w-0 flex-1">{item.productName}{item.variantName && ` · ${item.variantName}`}<small>{item.qty} × {analyticsMoney(item.priceAtOrder)}</small></span>
+              <span className="min-w-0 flex-1">{item.productName}{item.variantName && ` · ${item.variantName}`}<small>{item.qty} {item.unit || "ədəd"} × {analyticsMoney(item.priceAtOrder)}</small></span>
               <b>{analyticsMoney(item.subtotal)}</b>
             </li>
           ))}
         </ul>
         <OrderAmounts order={order} pickup={pickup} />
+        <OrderReturnsPanel order={order} />
         <p className="mt-2 text-sm text-slate-600">{paymentLabels[order.paymentStatus] ?? order.paymentStatus}</p>
       </details>
       <footer><button type="button" onClick={onCopy}>{copied ? <Check size={15} /> : <Copy size={15} />} {copied ? 'Kopyalandı' : 'Sifariş nömrəsini kopyala'}</button><OrderWhatsAppButton orderId={order.id} /></footer>

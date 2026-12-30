@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
     const validatedData = updateSettingsSchema.parse(body); // istənilən sahə
 
     const entries = Object.entries(validatedData);
-    if (entries.some(([key]) => key.startsWith(CUSTOMER_SETTINGS_PREFIX))) return NextResponse.json({ error: 'Bu ayar açarı rezerv edilib' }, { status: 400 });
+    if (entries.some(([key]) => key.startsWith(CUSTOMER_SETTINGS_PREFIX) || key.startsWith('internal:'))) return NextResponse.json({ error: 'Bu ayar açarı rezerv edilib' }, { status: 400 });
     if (entries.length > 200) return NextResponse.json({ error: 'Çox sayda tənzimləmə' }, { status: 400 });
     if (entries.length) {
       // One atomic upsert replaces a read and a write for every individual key.

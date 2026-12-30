@@ -6,10 +6,13 @@ export type OrderMoney = {
   total: string;
   deliveryFee: string | null;
   discountAmount: string | null;
+  bonusAmount?: string | null;
 };
 
 export type OrderFulfillment = {
   deliveryAddressText: string;
+  deliveryDate?: string | null;
+  deliveryTimeSlot?: string | null;
   pickupDate: string | null;
   pickupTimeSlot: string | null;
   pickupStatus?: string | null;
@@ -70,7 +73,7 @@ export function isPickupOrder(order: { pickupDate?: string | Date | null; pickup
 
 export function fulfillmentSummary(order: OrderFulfillment) {
   if (order.orderNumber?.startsWith('POS-')) return { label: 'Mağaza satışı', detail: '', status: null };
-  if (!isPickupOrder(order)) return { label: 'Çatdırılma', detail: order.deliveryAddressText.trim(), status: null };
+  if (!isPickupOrder(order)) return { label: 'Çatdırılma', detail: [order.deliveryAddressText.trim(), order.deliveryDate && orderDate(order.deliveryDate), order.deliveryTimeSlot?.replace('-', '–')].filter(Boolean).join(' · '), status: null };
   return {
     label: 'Mağazadan təhvil',
     detail: [order.pickupDate && orderDate(order.pickupDate), order.pickupTimeSlot?.replace('-', '–')].filter(Boolean).join(' · '),

@@ -1,3 +1,4 @@
+import { assertManagedPermission } from '@/lib/auth/role-policy-server';
 // src/app/api/admin/products/[id]/baskets/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, AuthError } from '@/lib/auth';
@@ -75,7 +76,8 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await requireAuth(request, ['ADMIN', 'SUPERADMIN']);
+    const { user } = await requireAuth(request, ['ADMIN', 'SUPERADMIN']);
+    await assertManagedPermission(user.role, 'baskets:write');
 
     const productId = (await params).id;
     const body = await request.json();
@@ -143,7 +145,8 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await requireAuth(request, ['ADMIN', 'SUPERADMIN']);
+    const { user } = await requireAuth(request, ['ADMIN', 'SUPERADMIN']);
+    await assertManagedPermission(user.role, 'baskets:write');
 
     const productId = (await params).id;
     const { searchParams } = new URL(request.url);

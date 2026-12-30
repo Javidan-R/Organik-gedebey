@@ -1,3 +1,4 @@
+import { assertManagedPermission } from '@/lib/auth/role-policy-server';
 import { userRecord } from '@/lib/db/user-record';
 // src/app/api/admin/users/[id]/block/route.ts
 // Admin User Block/Unblock API
@@ -28,7 +29,8 @@ export async function POST(
     await requireCsrf(request)
     
     // Rate limiting
-    const session = await requireAuth(request, ['ADMIN', 'SUPERADMIN'])
+    const session = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER'])
+    await assertManagedPermission(session.user.role, 'users:manage');
     const adminId = session.user.id
     const adminRole = session.user.role
     const ipAddress = getClientIp(request)

@@ -45,6 +45,8 @@ export const orders = pgTable(
     discountAmount: decimal('discount_amount', { precision: 10, scale: 2 }).default('0'),
     deliveryFee: decimal('delivery_fee', { precision: 10, scale: 2 }).default('0'),
     total: decimal('total', { precision: 10, scale: 2 }).notNull(),
+    /* Sifarişdə istifadə olunan bonus məbləği (₼) — 0 = bonus istifadə edilməyib */
+    bonusAmount: decimal('bonus_amount', { precision: 10, scale: 2 }).default('0').notNull(),
     couponCode: varchar('coupon_code', { length: 50 }),
     couponDiscount: decimal('coupon_discount', { precision: 10, scale: 2 }).default('0'),
     status: orderStatusEnum('status').default('PENDING').notNull(),
@@ -116,6 +118,34 @@ export const orderItems = pgTable(
     orderIdx: index('order_items_order_idx').on(table.orderId),
     productIdx: index('order_items_product_idx').on(table.productId),
     basketIdx: index('order_items_basket_idx').on(table.basketId),
+  })
+);
+
+/* ─── Sifariş qaytarma (Trendyol tərzi, sətir-bazlı) ────────────────────────
+   Hər order_items sətri ayrıca qaytarıla bilər; status varchar-dır
+   (enum migrasiyası tələb etmir), keçidlər src/lib/commerce/returns.ts-dədir. */
+export const orderReturns = pgTable(
+  'order_returns',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orderId: uuid('order_id').notNull().references(() => orders.id, { onDelete: 'cascade' }),
+    orderItemId: uuid('order_item_id').notNull().references(() => orderItems.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    qty: integer('qty').notNull(),
+    reason: text('reason').notNull(),
+    status: varchar('status', { length: 20 }).default('REQUESTED').notNull(),
+    refundAmount: decimal('refund_amount', { precision: 10, scale: 2 }),
+    adminNote: text('admin_note'),
+    decidedBy: uuid('decided_by').references(() => users.id, { onDelete: 'set null' }),
+    decidedAt: timestamp('decided_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    orderIdx: index('order_returns_order_idx').on(table.orderId),
+    userIdx: index('order_returns_user_idx').on(table.userId),
+    statusIdx: index('order_returns_status_idx').on(table.status),
+    itemIdx: index('order_returns_item_idx').on(table.orderItemId),
   })
 );
 

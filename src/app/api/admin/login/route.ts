@@ -1,3 +1,4 @@
+import { reserveLoginAttempt } from '@/lib/auth/login-protection';
 import { STAFF_LOGIN_ROLES } from '@/lib/auth/staff-roles';
 // src/app/api/admin/login/route.ts
 import { NextRequest, NextResponse } from 'next/server';
@@ -63,7 +64,8 @@ export async function POST(req: NextRequest) {
   const normalizedEmail = email.toLowerCase().trim();
 
   // Hesab-əsaslı limit: IP-ni dəyişən brute-force cəhdlərini saxlayır.
-  const accountLimit = checkRateLimit('auth:admin-login:account', normalizedEmail, 10, 15 * 60 * 1000);
+  try {
+  const accountLimit = await reserveLoginAttempt('admin', normalizedEmail);
   if (!accountLimit.allowed) {
     const { body, status, headers } = rateLimitResponse(
       'Bu hesab üçün çox sayda cəhd edildi. 15 dəqiqə sonra yenidən cəhd edin.',
@@ -73,7 +75,6 @@ export async function POST(req: NextRequest) {
   }
 
   // ── 2. Real Verilənlər Bazasından Giriş ──────────────────────────────
-  try {
     const [user] = await db
       .select({
         id: users.id,
@@ -90,11 +91,15 @@ export async function POST(req: NextRequest) {
       .where(eq(users.email, normalizedEmail))
       .limit(1);
 
+    async function failed(reason: string) {
+      await logAudit({ user: { id: user?.id ?? null, email: normalizedEmail, role: user?.role ?? 'UNKNOWN' }, action: 'LOGIN_FAILURE', resource: 'AUTH', resourceId: user?.id, details: { reason, method: 'email_password' }, ipAddress: ip, userAgent: req.headers.get('user-agent') ?? undefined, success: false });
+    }
     const FAKE_HASH = '$2a$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewFkWFfKqjBmr.f';
 
     // Mövcud olmayan hesab və şifrəsiz hesab — eyni cavab (istifadəçi enumeration qarşısı)
     if (!user || !user.passwordHash) {
       await bcrypt.compare(password, FAKE_HASH);
+      await failed('invalid_credentials');
       return NextResponse.json(
         { error: 'Email və ya şifrə yanlışdır' },
         { status: 401, headers: { 'X-RateLimit-Remaining': String(remaining) } }
@@ -103,6 +108,7 @@ export async function POST(req: NextRequest) {
 
     const isValid = await bcrypt.compare(password, user.passwordHash);
     if (!isValid) {
+      await failed('invalid_credentials');
       return NextResponse.json(
         { error: 'Email və ya şifrə yanlışdır' },
         { status: 401, headers: { 'X-RateLimit-Remaining': String(remaining) } }
@@ -113,6 +119,7 @@ export async function POST(req: NextRequest) {
     // parol sübut olunduğu üçün açıq mesaj təhlükəsizlik riski yaratmır,
     // əks halda istifadəçi "niyə girə bilmirəm" vəziyyətində ilişib qalır.
     if (!ADMIN_ROLES.includes(user.role as AdminRole)) {
+      await failed('role_denied');
       return NextResponse.json(
         { error: 'Bu hesabın idarəetmə giriş icazəsi yoxdur. Müştəri girişi üçün adi "Giriş" səhifəsini istifadə edin.' },
         { status: 403, headers: { 'X-RateLimit-Remaining': String(remaining) } }
@@ -120,6 +127,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (user.isBlocked) {
+      await failed('blocked');
       return NextResponse.json(
         { error: 'Hesabınız bloklanmışdır. Sistem administratoru ilə əlaqə saxlayın.' },
         { status: 403 }
@@ -127,10 +135,11 @@ export async function POST(req: NextRequest) {
     }
 
     if (!user.isActive) {
+      await failed('inactive');
       return NextResponse.json({ error: 'Hesabınız aktiv deyil.' }, { status: 403 });
     }
 
-    db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id)).catch(() => {});
+    await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id));
 
     const fullName = [user.firstName, user.lastName].filter(Boolean).join(' ').trim() || user.email;
     const role = user.role as AdminRole;

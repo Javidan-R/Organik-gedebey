@@ -1,3 +1,5 @@
+import { assertManagedPermission } from '@/lib/auth/role-policy-server';
+import { canAssignStaffRole } from '@/lib/auth/staff-roles';
 import { ACCOUNT_ROLES } from '@/lib/auth/staff-roles';
 import { introductoryOffer } from '@/lib/commerce/delivery';
 import { orderOverviewColumns } from '@/lib/db/order-overview';
@@ -16,6 +18,7 @@ import { checkRateLimitByTier, getRateLimitTier, getClientIp, rateLimitResponse 
 import { logAudit } from '@/lib/audit'
 import { sanitizeString, sanitizeEmail } from '@/lib/validation/inputSanitizer'
 import { invalidateUserCache } from '@/lib/auth'
+import { changeUserRole, ForbiddenError } from '@/lib/services/userService'
 import { logger } from '@/lib/logger';
 import { isValidUUID } from '@/lib/validation';
 
@@ -27,6 +30,7 @@ const updateUserSchema = z.object({
   role: z.enum(ACCOUNT_ROLES).optional(),
   isActive: z.boolean().optional(),
   avatarUrl: z.string().url().optional(),
+  reason: z.string().trim().min(3, 'Səbəb ən azı 3 simvol olmalıdır').max(500).optional(),
 })
 
 // GET - Fetch single user with details
@@ -86,7 +90,8 @@ export async function PUT(
   try {
     await requireCsrf(request)
 
-    const session = await requireAuth(request, ['ADMIN', 'SUPERADMIN'])
+    const session = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER'])
+    await assertManagedPermission(session.user.role, 'users:manage');
     const adminId = session.user.id
     const adminRole = session.user.role
     const ipAddress = getClientIp(request)
@@ -112,17 +117,24 @@ export async function PUT(
       return NextResponse.json({ error: 'İstifadəçi tapılmadı' }, { status: 404 })
     }
 
-    if (id !== adminId && !canActOnRole(adminRole, targetUser.role)) {
+    if (!canActOnRole(adminRole, targetUser.role)) {
       return NextResponse.json({ error: 'Bu istifadəçini dəyişməyə icazəniz yoxdur' }, { status: 403 });
     }
     const roleChange = validatedData.role && validatedData.role !== targetUser.role;
-    if (roleChange && (id === adminId || !canActOnRole(adminRole, validatedData.role!))) {
+    if (roleChange && (id === adminId || !canAssignStaffRole(adminRole, validatedData.role!))) {
       return NextResponse.json({ error: 'Bu rolu təyin etməyə icazəniz yoxdur' }, { status: 403 });
     }
+    // Səbəb profile-update-dən ƏVVƏL yoxlanılır — rol dəyişməsə də profil
+    // yazılmasın deyə (atomiklik hissi).
+    if (roleChange && (!validatedData.reason || validatedData.reason.trim().length < 3)) {
+      return NextResponse.json({ error: 'Rol dəyişikliyi üçün səbəb göstərilməlidir' }, { status: 400 })
+    }
 
-    // Sanitize inputs
+    // Sanitize inputs — `role`/`reason` ayrıca `changeUserRole` service-ində
+    // 처리 olunur (bir mənbə: qaydalar + audit + session invalidate).
+    const { reason: _reason, role: _role, ...persistable } = validatedData;
     const sanitizedUpdateData = {
-      ...validatedData,
+      ...persistable,
       email: validatedData.email ? sanitizeEmail(validatedData.email) : undefined,
       firstName: validatedData.firstName ? sanitizeString(validatedData.firstName) : undefined,
       lastName: validatedData.lastName ? sanitizeString(validatedData.lastName) : undefined,
@@ -170,6 +182,22 @@ export async function PUT(
       success: true,
     })
 
+    // Rol dəyişikliyi — tək mənbə: userService.changeUserRole
+    // (qayda yoxlamaları + audit + session invalidate + bildiriş)
+    if (roleChange) {
+      await changeUserRole({
+        actor: session.user,
+        targetId: id,
+        newRole: validatedData.role!,
+        reason: validatedData.reason ?? '',
+        ipAddress,
+        userAgent: request.headers.get('user-agent') ?? undefined,
+      })
+      // Service yenilənmiş user-i qaytarır — cavabı onunla birleşdir
+      const refreshed = await db.query.users.findFirst({ where: eq(users.id, id) });
+      if (refreshed) Object.assign(updatedUser, refreshed);
+    }
+
     return NextResponse.json({
       user: userRecord(updatedUser),
       message: 'İstifadəçi uğurla yeniləndi',
@@ -178,8 +206,15 @@ export async function PUT(
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status })
     }
+    if (error instanceof ForbiddenError) {
+      return NextResponse.json({ error: error.message }, { status: 403 })
+    }
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: 'Validasiya xətası', details: error.issues }, { status: 400 })
+    }
+    const errStatus = (error as { status?: number }).status;
+    if (errStatus === 404 || errStatus === 409) {
+      return NextResponse.json({ error: error instanceof Error ? error.message : 'Xəta' }, { status: errStatus })
     }
     logger.error('User PUT error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
@@ -194,7 +229,8 @@ export async function DELETE(
   try {
     await requireCsrf(request)
 
-    const session = await requireAuth(request, ['ADMIN', 'SUPERADMIN'])
+    const session = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER'])
+    await assertManagedPermission(session.user.role, 'users:manage');
     const adminId = session.user.id
     const adminRole = session.user.role
     const ipAddress = getClientIp(request)

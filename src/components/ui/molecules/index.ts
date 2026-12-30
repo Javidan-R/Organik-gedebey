@@ -1,4 +1,3 @@
-export { WhatsAppCTA } from './WhatsAppCTA';
 export { CategoryStrip } from './CategoryStrip';
 export { FloatingFruit } from './FloatingFruit';
 export { RecentViewedStrip } from './RecentViewedStrip';

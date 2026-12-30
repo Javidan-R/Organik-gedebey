@@ -55,14 +55,14 @@ export const CartDeliveryWindow = () => {
             <div className="flex-1 min-w-0">
               <p className="text-sm font-black text-gray-900">Ünvana çatdırılma</p>
               <p className="text-[11px] font-semibold text-gray-500 mt-0.5">
-                24–48 saat ərzində qapınızda
+                Gün ərzində qapınızda
               </p>
             </div>
           </div>
           <div className="mt-3 flex items-center gap-2 rounded-xl bg-amber-50 border border-amber-100 px-3 py-2">
             <Clock3 className="w-3.5 h-3.5 text-amber-600 shrink-0" />
             <p className="text-[11px] font-bold text-amber-800">
-              Bu gün 18:00-a qədər sifariş → <span className="text-amber-900">növbəti gün təhvil</span>
+              Pulsuz standart çatdırılma · konkret saat seçimi ödənişlidir
             </p>
           </div>
         </div>

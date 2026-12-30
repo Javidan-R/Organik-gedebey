@@ -508,7 +508,7 @@ export function ProductsPageClient({
               {/* USP Tezlik Zolağı */}
               <div className="flex flex-wrap items-center gap-3 pt-2 text-xs font-semibold text-emerald-200">
                 <span className="flex items-center gap-1.5"><ShieldCheck className="h-4 w-4 text-emerald-400" /> Keyfiyyət Zəmanəti</span>
-                <span className="flex items-center gap-1.5"><Truck className="h-4 w-4 text-teal-400" /> 24-48 Saat Çatdırılma</span>
+                <span className="flex items-center gap-1.5"><Truck className="h-4 w-4 text-teal-400" /> Gün ərzində Çatdırılma</span>
                 <span className="flex items-center gap-1.5"><Leaf className="h-4 w-4 text-lime-400" /> Ekoloji Təmiz</span>
               </div>
             </div>

@@ -49,6 +49,7 @@ import {
   Layers,
   Image as ImageIcon,
   Percent,
+  TrendingUp,
   Lightbulb,
   BookOpen,
   X as Twitter,
@@ -60,6 +61,7 @@ import type { getProductBySlug } from '@/lib/data/products';
 
 type DetailProduct = NonNullable<Awaited<ReturnType<typeof getProductBySlug>>>;
 import { RusticProductCard } from '@/components/ui/organisms/RusticProductCard';
+import { FlashDealCountdown } from '@/components/storefront/FlashDealCountdown';
 import { Button } from '@/components/atoms/button';
 import { MediaGallery, type MediaItem } from '@/components/ui/MediaGallery';
 
@@ -971,6 +973,9 @@ export function ProductDetailClient({ initialProduct, initialVariantId }: { init
                   </span>
                 </>
               )}
+              {product.statusTags?.includes('flashDeal') && (
+                <FlashDealCountdown end={product.flashDealEnd} start={product.flashDealStart} />
+              )}
             </motion.div>
             {vatOnPrices && vatRate > 0 && (
               <p className="text-[11px] text-slate-400 -mt-1">ƏDV {Math.round(vatRate * 100)}% daxildir</p>
@@ -979,6 +984,12 @@ export function ProductDetailClient({ initialProduct, initialVariantId }: { init
             {/* Stock & Delivery */}
             <div className="flex flex-wrap items-center gap-3">
               {showStockStatus && <StockStatus stock={stock} />}
+              {product.soldCount > 0 && (
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500">
+                  <TrendingUp className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                  Bu həftə {product.soldCount} dəfə satılıb
+                </span>
+              )}
               <Link href="/delivery" className="text-sm underline underline-offset-4">Çatdırılma və mağazadan təhvil</Link>
             </div>
 

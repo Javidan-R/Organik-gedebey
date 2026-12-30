@@ -3,6 +3,8 @@
 
 'use client';
 
+import { UserSecurityHistory } from '@/components/auth/UserSecurityHistory';
+import { canManageAccount } from '@/lib/auth/staff-roles';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { HttpError } from '@/lib/fetch-admin';
@@ -79,15 +81,24 @@ export default function UserDetailPage() {
     role: 'CUSTOMER',
     isActive: true,
   });
+  const [roleReason, setRoleReason] = useState('');
+  const roleChanged = !!user && user.role !== editData.role;
 
   const handleSave = async () => {
     setIsSaving(true);
     setError('');
 
+    if (roleChanged && roleReason.trim().length < 3) {
+      setError('Rol dəyişikliyi üçün səbəb yazın (ən azı 3 simvol)');
+      setIsSaving(false);
+      return;
+    }
+
     try {
-      await adminFetch(`/api/admin/users/${userId}`, { method: 'PUT', body: { ...editData, role: user?.role === editData.role ? undefined : editData.role } });
+      await adminFetch(`/api/admin/users/${userId}`, { method: 'PUT', body: { ...editData, role: user?.role === editData.role ? undefined : editData.role, ...(roleChanged ? { reason: roleReason.trim() } : {}) } });
       await refreshUsers();
       setIsEditing(false);
+      setRoleReason('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Xəta baş verdi');
     } finally {
@@ -155,7 +166,7 @@ export default function UserDetailPage() {
     );
   }
 
-  const canManage = assignableRoles(staff?.role ?? '').some(role => role === user.role);
+  const canManage = canManageAccount(staff?.role ?? '', user.role);
   const canEdit = canManage || (staff?.id === user.id && ['ADMIN', 'SUPERADMIN'].includes(staff.role));
   return (
     <div className="space-y-6">
@@ -294,6 +305,21 @@ export default function UserDetailPage() {
                       <option key={role} value={role}>{ROLE_LABELS[role] ?? role}</option>)}
                   </select>
                 </div>
+                {roleChanged && (
+                  <div>
+                    <label htmlFor="role-reason" className="mb-2 block text-sm font-semibold text-slate-700">
+                      Rol dəyişikliyi səbəbi <span className="text-red-600">*</span>
+                    </label>
+                    <Input
+                      id="role-reason"
+                      value={roleReason}
+                      onChange={(value) => setRoleReason(value)}
+                      placeholder="məs. Yeni kuryer işə qəbul edildi"
+                      maxLength={500}
+                    />
+                    <p className="mt-1 text-xs text-slate-500">Səbəb audit jurnalına yazılır və geri qaytarıla bilməz.</p>
+                  </div>
+                )}
                 <div className="flex items-center gap-3">
                   <input
                     type="checkbox"
@@ -424,6 +450,7 @@ export default function UserDetailPage() {
             <Link href={`/admin/orders?userId=${user.id}`} className="mt-3 inline-block text-sm font-semibold text-emerald-800 underline">Bütün sifarişlərə bax</Link>
           </section>
 
+          {(canManage || staff?.id === user.id) && <UserSecurityHistory userId={user.id} />}
           {canManage && <section className="rounded-ui border border-ui-line bg-ui-surface p-6">
             <h3 className="mb-4 text-lg font-bold text-slate-900">Hesab əməliyyatları</h3>
             <Button variant="danger" fullWidth onClick={async () => {

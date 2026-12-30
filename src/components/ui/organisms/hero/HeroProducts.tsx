@@ -2,8 +2,6 @@ import { ArrowRight, ArrowUpRight, PackageSearch, Truck } from 'lucide-react';
 import Link from 'next/link';
 import { useState, type CSSProperties } from 'react';
 import { RusticProductCard } from '@/components/ui/organisms/RusticProductCard';
-import { configuredFreeDeliveryThreshold } from '@/lib/commerce/rules';
-import { formatAzeriMoney } from '@/lib/format-money';
 import { useApp } from '@/lib/store';
 import type { HeroScene } from './types';
 import { sceneCatalogHref } from './types';
@@ -34,7 +32,6 @@ export function HeroProducts({ scene, products, shelfTitle }: {
   const [showShelf, setShowShelf] = useState(false);
   const [sort, setSort] = useState<MarketSortMode>('recommended');
   const addToCart = useApp(state => state.addToCart);
-  const threshold = useApp(state => configuredFreeDeliveryThreshold(state.storefrontConfig.freeShippingThreshold));
   const { spotlight, shelf, loading, unavailable, spotlightEnabled, shelfEnabled } = products;
   if (!spotlightEnabled && !shelfEnabled) return null;
 
@@ -91,7 +88,7 @@ export function HeroProducts({ scene, products, shelfTitle }: {
       <footer className={styles.shopFooter}>
         <Link href="/delivery" prefetch={false}>
           <Truck size={18} aria-hidden="true" />
-          {formatAzeriMoney(threshold)}-dən yuxarı pulsuz çatdırılma
+          Gün ərzində pulsuz çatdırılma
         </Link>
         {listed.length > 0 && <Link href={href} prefetch={false}>Kataloqa keç <ArrowUpRight size={15} aria-hidden="true" /></Link>}
       </footer>

@@ -13,7 +13,7 @@ const uspItems: USPItem[] = [
   {
     icon: Truck,
     title: 'Sürətli Çatdırılma',
-    description: '24 saat ərzində',
+    description: 'Gün ərzində',
     color: 'text-blue-600',
   },
   {

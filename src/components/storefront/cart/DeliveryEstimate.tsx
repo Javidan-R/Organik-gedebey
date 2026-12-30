@@ -16,7 +16,7 @@ export const DeliveryEstimate = ({
 }) => {
   const configuredThreshold = useApp(state => state.storefrontConfig.freeShippingThreshold);
   const policy = useApp(state => state.storefrontConfig.deliveryPolicy);
-  const { fee, remaining, free, percent: pct } = estimateDelivery(subtotal, configuredThreshold, policy);
+  const { fee, remaining, free, percent: pct } = estimateDelivery(subtotal, configuredThreshold, policy, "Gün ərzində");
 
   if (compact) {
     return (
@@ -69,7 +69,7 @@ export const DeliveryEstimate = ({
       </div>
       <p className="mt-2 flex items-start gap-1 text-[10px] text-gray-400 font-medium">
         <Info className="w-3 h-3 shrink-0 mt-px" />
-        Dəqiq məbləğ ünvan növünə görə hesablanır — son yekun sifariş təsdiqində görünür.
+        Gün ərzində çatdırılma pulsuzdur. Konkret saat pəncərəsi ödənişlidir.
       </p>
     </motion.div>
   );

@@ -1,5 +1,7 @@
+import { assertManagedPermission } from '@/lib/auth/role-policy-server';
 // src/app/api/admin/inventory/stock/route.ts
 import { NextRequest, NextResponse } from 'next/server';
+import { packMeasure } from '@/lib/commerce/stock-measure';
 import { receiptDetails } from '@/lib/commerce/replenishment';
 import { db } from '@/lib/db';
 import { productVariants, inventoryLogs, products } from '@/lib/db/schema';
@@ -13,15 +15,16 @@ import { logger } from '@/lib/logger';
 
 export async function GET(request: NextRequest) {
   try {
-    await requireAuth(request, ['ADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'SUPERADMIN']);
+    const { user } = await requireAuth(request, ['ADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'SUPERADMIN']);
+    await assertManagedPermission(user.role, 'inventory:read');
     if (request.nextUrl.searchParams.get('view') === 'catalog') {
       const rows = await db.query.products.findMany({
         where: visibleProducts,
         columns: { id: true, name: true },
-        with: { variants: { columns: { id: true, name: true, stock: true, basePrice: true, costPrice: true, unit: true, sku: true }, orderBy: [desc(productVariants.isDefault), asc(productVariants.createdAt), asc(productVariants.id)] } },
+        with: { variants: { columns: { id: true, name: true, stock: true, basePrice: true, costPrice: true, unit: true, sku: true, weight: true }, orderBy: [desc(productVariants.isDefault), asc(productVariants.createdAt), asc(productVariants.id)] } },
         orderBy: [asc(products.name), asc(products.id)],
       });
-      return NextResponse.json(rows.filter(row => row.variants.length).map(row => ({
+      return NextResponse.json(rows.map(row => ({
         productId: row.id, productName: row.name, variants: row.variants,
       })), { headers: { 'Cache-Control': 'private, no-store' } });
     }
@@ -48,7 +51,7 @@ export async function GET(request: NextRequest) {
       .leftJoin(productVariants, eq(productVariants.id, inventoryLogs.variantId))
       .where(conditions)
       .orderBy(desc(inventoryLogs.createdAt), desc(inventoryLogs.id)).limit(limit).offset((page.data - 1) * limit);
-    const [rows, aggregate] = await Promise.all([
+    const [rows, aggregate, groupedUnits] = await Promise.all([
       list,
       paginated ? db.select({
         count: sql<number>`count(*)`.mapWith(Number),
@@ -56,12 +59,31 @@ export async function GET(request: NextRequest) {
         totalOut: sql<number>`0 - coalesce(sum(${inventoryLogs.qtyChange}) filter (where ${inventoryLogs.qtyChange} < 0), 0)`.mapWith(Number),
         costSum: sql<string>`coalesce(sum(${inventoryLogs.totalCost}), 0)`.mapWith(String),
       }).from(inventoryLogs).where(conditions) : [],
+      paginated ? db.select({
+        unit: inventoryLogs.unit, variantName: productVariants.name,
+        incoming: sql<number>`coalesce(sum(${inventoryLogs.qtyChange}) filter (where ${inventoryLogs.qtyChange} > 0), 0)`.mapWith(Number),
+        outgoing: sql<number>`0 - coalesce(sum(${inventoryLogs.qtyChange}) filter (where ${inventoryLogs.qtyChange} < 0), 0)`.mapWith(Number),
+      }).from(inventoryLogs).leftJoin(productVariants, eq(productVariants.id, inventoryLogs.variantId))
+        .where(conditions).groupBy(inventoryLogs.unit, productVariants.name) : [],
     ]);
     const items = rows.map(({ refType, notes, ...row }) => {
       const receipt = receiptDetails(refType, notes);
       return { ...row, notes: receipt?.note ?? notes, previousPrice: receipt?.previousPrice ?? null, salePrice: receipt?.salePrice ?? null };
     });
-    const summary = aggregate[0] ?? { count: 0, totalIn: 0, totalOut: 0, costSum: '0' };
+    const unitTotals = new Map<string, { unit: string; incoming: number; outgoing: number }>();
+    for (const row of groupedUnits) {
+      const measure = packMeasure({ name: row.variantName, unit: row.unit });
+      const unit = measure?.unit ?? row.unit ?? 'ədəd';
+      const multiplier = measure?.amountMilli ?? 1000;
+      const total = unitTotals.get(unit) ?? { unit, incoming: 0, outgoing: 0 };
+      total.incoming += row.incoming * multiplier;
+      total.outgoing += row.outgoing * multiplier;
+      unitTotals.set(unit, total);
+    }
+    const summary = {
+      ...(aggregate[0] ?? { count: 0, totalIn: 0, totalOut: 0, costSum: '0' }),
+      units: [...unitTotals.values()].map(row => ({ ...row, incoming: row.incoming / 1000, outgoing: row.outgoing / 1000 })),
+    };
     return NextResponse.json(paginated ? {
       items, summary,
       pagination: { page: page.data, totalPages: Math.ceil(summary.count / limit) },

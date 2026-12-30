@@ -1,3 +1,4 @@
+import { assertManagedPermission } from '@/lib/auth/role-policy-server';
 // src/app/api/admin/users/bulk/route.ts
 // Admin Bulk User Operations API
 
@@ -22,7 +23,8 @@ const bulkActionSchema = z.object({
 export async function POST(request: NextRequest) {
   try {
     await requireCsrf(request)
-    const session = await requireAuth(request, ['ADMIN', 'SUPERADMIN'])
+    const session = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER'])
+    await assertManagedPermission(session.user.role, 'users:manage');
     const adminId = session.user.id
     const adminRole = session.user.role
     const ipAddress = getClientIp(request)

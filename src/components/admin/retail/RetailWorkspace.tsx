@@ -1,4 +1,7 @@
 'use client';
+import { RetailSalesBreakdown } from "./Reports";
+import { CashSalesReport } from '@/components/admin/sales/CashSalesReport';
+import Link from 'next/link';
 
 import { useDeferredValue, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
@@ -228,6 +231,7 @@ export default function RetailWorkspace() {
         </button>;
       })}
     </nav>
+    {tab === 'receipt' && <Link href="/admin/inventory/intake" className="retail-primary inline-flex min-h-11 items-center">Canlı stok və variant üzrə mal qəbulu →</Link>}
     {status && <p role="status" className="retail-notice">{status}</p>}
     {tab === 'audit' ? <RetailAudit /> : !validRange ? <p role="alert" className="retail-error">Tarixləri yoxlayın. Maksimum dövr 366 gündür.</p>
       : query.isError ? <p role="alert" className="retail-error">{query.error.message} <button onClick={() => query.refetch()}>Yenilə</button></p>
@@ -236,10 +240,11 @@ export default function RetailWorkspace() {
         </div> : <section className="retail-panel" aria-labelledby="retail-section">
         <header className="retail-panel-heading">
           <h2 id="retail-section">{tabs[tab]}</h2>
-          {kind && <button className="retail-primary" disabled={locked} onClick={() => setEditor({ kind })}><Plus size={18} /> {kind === 'stock' ? 'Stok sayımı' : 'Yeni qeyd'}</button>}
+          {kind && <button className="retail-primary" disabled={locked} onClick={() => setEditor({ kind })}><Plus size={18} /> {kind === 'stock' ? 'Stok sayımı' : kind === 'receipt' ? 'Əl ilə maliyyə qeydi' : 'Yeni qeyd'}</button>}
         </header>
         {locked && kind && <p className="retail-notice">Bu dövr bağlanıb.</p>}
-        {tab === 'summary' && <Summary data={data} />}
+        {tab === 'summary' && <><Summary data={data} /><RetailSalesBreakdown data={data} /><CashSalesReport /></>}
+        {tab === 'sale' && <RetailSalesBreakdown data={data} />}
         {tab === 'budget' && <Budget data={data} to={to} send={send} />}
         {tab === 'alerts' && <Alerts data={data} to={to} send={send} />}
         {tab === 'statistics' && <Statistics data={data} />}

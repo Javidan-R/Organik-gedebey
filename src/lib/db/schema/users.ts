@@ -12,7 +12,9 @@ import {
   decimal,
   integer,
   index,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 import { addressTypeEnum, userRoleEnum } from './enums';
 
 export const users = pgTable(
@@ -32,6 +34,10 @@ export const users = pgTable(
     totalOrders: integer('total_orders').default(0),
     totalSpent: decimal('total_spent', { precision: 10, scale: 2 }).default('0'),
     loyaltyPoints: integer('loyalty_points').default(0),
+    /* Bonus balansı — qəpik (1/100 ₼) ilə saxlanılır. Hər 10 ₼-lik
+       təhvil olunmuş sifarişə 0.50 ₼ (5%) bonus yazılır; bonus
+       checkout-da məbləğdən çıxılır. */
+    bonusBalance: integer('bonus_balance').default(0).notNull(),
     isActive: boolean('is_active').default(true),
     isBlocked: boolean('is_blocked').default(false),
     blockedReason: text('blocked_reason'),
@@ -44,6 +50,7 @@ export const users = pgTable(
     emailIdx: index('users_email_idx').on(table.email),
     phoneIdx: index('users_phone_idx').on(table.phone),
     roleIdx: index('users_role_idx').on(table.role),
+    singleOwner: uniqueIndex('users_single_owner_idx').on(table.role).where(sql`${table.role} = 'SUPERADMIN'`),
   })
 );
 

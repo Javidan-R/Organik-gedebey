@@ -1,3 +1,5 @@
+import { assertManagedPermission } from '@/lib/auth/role-policy-server';
+import { canAssignStaffRole } from '@/lib/auth/staff-roles';
 import { adminPasswordSchema, passwordSchema } from '@/lib/auth/schemas';
 import { ACCOUNT_ROLES, STAFF_LOGIN_ROLES } from '@/lib/auth/staff-roles';
 import { userRecord } from '@/lib/db/user-record';
@@ -17,6 +19,7 @@ import { sanitizeString, sanitizeEmail } from '@/lib/validation/inputSanitizer'
 import { logger } from '@/lib/logger';
 import { isValidUUID, parsePaginationParams } from '@/lib/validation';
 import { parseAdminUserFilters } from '@/lib/admin/user-filters';
+import { changeUserRole, ForbiddenError } from '@/lib/services/userService';
  
 // Validation schemas
 const createUserSchema = z.object({
@@ -27,7 +30,7 @@ const createUserSchema = z.object({
   role: z.enum(ACCOUNT_ROLES).exclude(['SUPERADMIN']),
   password: passwordSchema,
   isActive: z.boolean().default(true),
-})
+}).refine(data => data.role !== 'COURIER' || /^\+?[0-9]{10,15}$/.test(data.phone ?? ''), { path: ['phone'], message: 'Kuryer üçün etibarlı telefon məcburidir' })
 
 const updateUserSchema = z.object({
   email: z.string().email('Düzgün email formatı daxil edin').optional(),
@@ -36,6 +39,7 @@ const updateUserSchema = z.object({
   lastName: z.string().min(1, 'Soyad mütləqdir').optional(),
   role: z.enum(ACCOUNT_ROLES).optional(),
   isActive: z.boolean().optional(),
+  reason: z.string().trim().min(3, 'Səbəb ən azı 3 simvol olmalıdır').max(500).optional(),
 })
 
 // GET - Fetch users with filtering, sorting, and pagination
@@ -206,7 +210,8 @@ export async function POST(request: NextRequest) {
   try {
     await requireCsrf(request)
     
-    const session = await requireAuth(request, ['ADMIN', 'SUPERADMIN'])
+    const session = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER'])
+    await assertManagedPermission(session.user.role, 'users:manage');
     const adminId = session.user.id
     const adminRole = session.user.role
     const ipAddress = getClientIp(request)
@@ -220,8 +225,9 @@ export async function POST(request: NextRequest) {
     
     const body = await request.json()
     const validatedData = createUserSchema.parse(body)
+    await assertManagedPermission(session.user.role, 'users:assign-role');
 
-    if (validatedData.role && !canActOnRole(adminRole, validatedData.role)) return NextResponse.json({ error: 'Bu rolu təyin etməyə icazəniz yoxdur' }, { status: 403 });
+    if (validatedData.role && !canAssignStaffRole(adminRole, validatedData.role)) return NextResponse.json({ error: 'Bu rolu təyin etməyə icazəniz yoxdur' }, { status: 403 });
 
     if (STAFF_LOGIN_ROLES.some(role => role === validatedData.role)) adminPasswordSchema.parse(validatedData.password);
 
@@ -232,7 +238,7 @@ export async function POST(request: NextRequest) {
     const sanitizedPhone = validatedData.phone ? sanitizeString(validatedData.phone) : null
 
     // Validate role hierarchy - admin can only create lower level users
-    if (!canActOnRole(adminRole, validatedData.role)) {
+    if (!canAssignStaffRole(adminRole, validatedData.role)) {
       return NextResponse.json({ error: 'Siz bu səviyyəli istifadəçi yarada bilməzsiniz' }, { status: 403 })
     }
 
@@ -300,7 +306,8 @@ export async function PATCH(request: NextRequest) {
   try {
     await requireCsrf(request)
     
-    const session = await requireAuth(request, ['ADMIN', 'SUPERADMIN'])
+    const session = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER'])
+    await assertManagedPermission(session.user.role, 'users:manage');
     const adminId = session.user.id
     const adminRole = session.user.role
     const ipAddress = getClientIp(request)
@@ -336,7 +343,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     // Check role hierarchy
-    if (validatedData.role && !canActOnRole(adminRole, targetUser.role)) {
+    if (!canActOnRole(adminRole, targetUser.role)) {
       return NextResponse.json({ error: 'Siz bu istifadəçinin rolunu dəyişə bilməzsiniz' }, { status: 403 })
     }
 
@@ -345,11 +352,18 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: 'Öz rolunuzu dəyişə bilməzsiniz' }, { status: 400 })
     }
 
-    if (validatedData.role && !canActOnRole(adminRole, validatedData.role)) return NextResponse.json({ error: 'Bu rolu təyin etməyə icazəniz yoxdur' }, { status: 403 });
+    if (validatedData.role && !canAssignStaffRole(adminRole, validatedData.role)) return NextResponse.json({ error: 'Bu rolu təyin etməyə icazəniz yoxdur' }, { status: 403 });
 
-    // Sanitize inputs
+    // Rol dəyişikliyi: səbəb məcburidir və audit-də ayrıca qeyd olunur
+    const roleChanging = validatedData.role !== undefined && validatedData.role !== targetUser.role;
+    if (roleChanging && !validatedData.reason) {
+      return NextResponse.json({ error: 'Rol dəyişikliyi üçün səbəb göstərilməlidir' }, { status: 400 })
+    }
+
+    // Sanitize inputs — `role`/`reason` ayrıca `changeUserRole` service-ində
+    const { reason: _reason, role: _role, ...persistable } = validatedData;
     const sanitizedUpdateData = {
-      ...validatedData,
+      ...persistable,
       email: validatedData.email ? sanitizeEmail(validatedData.email) : undefined,
       firstName: validatedData.firstName ? sanitizeString(validatedData.firstName) : undefined,
       lastName: validatedData.lastName ? sanitizeString(validatedData.lastName) : undefined,
@@ -394,6 +408,20 @@ export async function PATCH(request: NextRequest) {
       success: true,
     })
 
+    // Rol dəyişikliyi — tək mənbə: userService.changeUserRole
+    if (roleChanging) {
+      await changeUserRole({
+        actor: session.user,
+        targetId: id,
+        newRole: validatedData.role!,
+        reason: validatedData.reason ?? '',
+        ipAddress,
+        userAgent: request.headers.get('user-agent') ?? undefined,
+      })
+      const refreshed = await db.query.users.findFirst({ where: eq(users.id, id) });
+      if (refreshed) Object.assign(updatedUser, refreshed);
+    }
+
     return NextResponse.json({
       user: userRecord(updatedUser),
       message: 'İstifadəçi uğurla yeniləndi',
@@ -402,8 +430,15 @@ export async function PATCH(request: NextRequest) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status })
     }
+    if (error instanceof ForbiddenError) {
+      return NextResponse.json({ error: error.message }, { status: 403 })
+    }
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: 'Validasiya xətası', details: error.issues }, { status: 400 })
+    }
+    const patchStatus = (error as { status?: number }).status;
+    if (patchStatus === 404 || patchStatus === 409) {
+      return NextResponse.json({ error: error instanceof Error ? error.message : 'Xəta' }, { status: patchStatus })
     }
     logger.error('Users PATCH error:', error)
     return NextResponse.json({ error: 'Server xətası' }, { status: 500 })
@@ -415,7 +450,8 @@ export async function DELETE(request: NextRequest) {
   try {
     await requireCsrf(request)
     
-    const session = await requireAuth(request, ['ADMIN', 'SUPERADMIN'])
+    const session = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER'])
+    await assertManagedPermission(session.user.role, 'users:manage');
     const adminId = session.user.id
     const adminRole = session.user.role
     const ipAddress = getClientIp(request)

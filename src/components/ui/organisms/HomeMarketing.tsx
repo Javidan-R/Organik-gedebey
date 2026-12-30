@@ -9,70 +9,16 @@ import {
   Truck,
 } from 'lucide-react';
 import type { HomeSettings } from '@/lib/public-settings';
-import { useBasketStore } from '@/stores/basketStore';
-import { useApp } from '@/lib/store';
-import { configuredFreeDeliveryThreshold } from '@/lib/commerce/rules';
-import { useHydrated } from '@/hooks/useHydrated';
 import { HOME_MARKET_FAQ } from '@/data/home-marketing';
 
 export { HomeTablePlanner } from '@/components/storefront/table/HomeTablePlanner';
 
 export function HomeDeliveryProgress() {
-  const productSubtotal = useApp(s => s.cartTotal());
-  const basketSubtotal = useBasketStore(s =>
-    s.items.reduce((sum, item) => sum + item.price * item.quantity, 0),
-  );
-  const subtotal = productSubtotal + basketSubtotal;
-  const ready = useHydrated();
-  const current = ready ? subtotal : 0;
-  const target =
-    configuredFreeDeliveryThreshold(useApp(state => state.storefrontConfig.freeShippingThreshold)) +
-    0.01;
-  const remaining = Math.max(0, Math.round((target - current) * 100) / 100);
-  const percent = Math.min(100, (current / target) * 100);
-
   return (
-    <aside
-      className="mx-auto my-6 flex w-full max-w-[1360px] flex-col gap-3 rounded-2xl border border-[#0e2419]/10 bg-[#fbf9f4] p-4 sm:flex-row sm:items-center sm:gap-5 sm:px-6"
-      aria-label="Pulsuz çatdırılma üçün səbət məbləği"
-    >
-      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#0e2419] text-[#e8cd82]">
-        <Truck size={20} aria-hidden="true" />
-      </span>
-      <div className="min-w-0 flex-1">
-        <strong className="text-sm font-bold text-[#0e2419]">
-          {remaining > 0 ? (
-            <>
-              Pulsuz çatdırılmaya{' '}
-              <em className="not-italic text-[#9b6b1d]">{remaining.toFixed(2)} ₼</em> qaldı
-            </>
-          ) : (
-            'Səbətiniz pulsuz çatdırılma həddinə çatdı!'
-          )}
-        </strong>
-        <div
-          className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#efeae0]"
-          role="progressbar"
-          aria-label="Pulsuz çatdırılma həddi"
-          aria-valuemin={0}
-          aria-valuemax={target}
-          aria-valuenow={Math.min(current, target)}
-        >
-          <span
-            className="block h-full rounded-full bg-[#1a402d] transition-[width] duration-500"
-            style={{ width: `${percent}%` }}
-          />
-        </div>
-        <small className="mt-1 block text-xs tabular-nums text-[#4c6054]">
-          {current.toFixed(2)} ₼ / {target.toFixed(2)} ₼
-        </small>
-      </div>
-      <Link
-        href="/cart"
-        className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#0e2419]/20 px-4 py-2 text-xs font-bold text-[#0e2419] hover:bg-[#efeae0]"
-      >
-        Səbətim <ArrowUpRight size={15} aria-hidden="true" />
-      </Link>
+    <aside className="mx-auto my-6 flex w-full min-w-0 flex-wrap items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4" aria-label="Çatdırılma">
+      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-emerald-950 text-amber-200"><Truck size={22} aria-hidden="true" /></span>
+      <div className="min-w-0 flex-1"><strong className="text-sm text-emerald-950">Gün ərzində pulsuz çatdırılma</strong><p className="mt-1 text-xs text-emerald-800">Konkret saat pəncərəsi seçildikdə ödəniş tətbiq olunur.</p></div>
+      <Link href="/cart" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-300 px-3 text-sm font-semibold text-emerald-950">Səbətim <ArrowUpRight size={15} /></Link>
     </aside>
   );
 }

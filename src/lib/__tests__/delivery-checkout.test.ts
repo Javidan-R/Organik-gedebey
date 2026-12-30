@@ -73,7 +73,7 @@ describe('checkoutPrice — ümumi', () => {
   });
   it('sıfır səbət pulsuz və 0-dır', () => {
     const price = checkoutPrice(0, 0, policy, house, NOW, intro);
-    expect(price).toEqual({ subtotal: 0, discount: 0, delivery: 0, total: 0 });
+    expect(price).toEqual({ subtotal: 0, discount: 0, delivery: 0, bonus: 0, total: 0 });
   });
 });
 
@@ -92,5 +92,16 @@ describe('Admin delivery policy parity', () => {
   it('does not charge an empty basket', () => {
     expect(estimateDelivery(0, 25).fee).toBe(0);
     expect(estimateDelivery(0, 25).free).toBe(false);
+  });
+});
+
+describe('Standard delivery and selected time slots', () => {
+  it('ordinary delivery is free even for small baskets and after campaign limits', () => {
+    expect(checkoutPrice(800, 99, policy, house, NOW, intro, 50, 'Gün ərzində').delivery).toBe(0);
+    expect(estimateDelivery(8, 50, policy, 'Gün ərzində').fee).toBe(0);
+  });
+  it('selected time slots use the configured tariff even above the old threshold', () => {
+    expect(checkoutPrice(8000, 0, policy, house, NOW, intro, 50, '12:00-14:00').delivery).toBe(300);
+    expect(estimateDelivery(80, 50, policy, '12:00-14:00').fee).toBe(3);
   });
 });

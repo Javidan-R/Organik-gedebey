@@ -1,3 +1,4 @@
+import { assertManagedPermission } from '@/lib/auth/role-policy-server';
 // src/app/api/admin/categories/upload/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -18,7 +19,8 @@ const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'im
 
 export async function POST(request: NextRequest) {
   try {
-    await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
+    const { user } = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
+    await assertManagedPermission(user.role, 'categories:write');
     await requireCsrf(request);
 
     const formData = await request.formData();

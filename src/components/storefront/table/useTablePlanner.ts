@@ -300,6 +300,7 @@ export function useTablePlanner(products: Product[]) {
         ? `${added} süfrə dəsti səbətə əlavə edildi.`
         : 'Səbət limiti və ya stok qalığı kifayət etmir.',
     });
+    return added;
   };
 
   const photo = template?.image || occasion.photo;

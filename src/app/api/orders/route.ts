@@ -1,3 +1,5 @@
+import { assertManagedPermission } from '@/lib/auth/role-policy-server';
+import { courierOrder } from '@/lib/commerce/customer-order';
 import { PICKUP_ADDRESS_MARKERS } from '@/lib/commerce/order-view';
 import { pickupMatchesSchedule } from '@/lib/commerce/pickup-schedule';
 import { basketOffer } from '@/lib/commerce/basket-offer';
@@ -22,11 +24,12 @@ import {
   basketTemplates,
   settings,
   addresses,
+  bonusTransactions,
 } from '@/lib/db/schema';
 import { count, eq, and, desc, isNull, isNotNull, notLike, notInArray, gte, lt, lte, sql, like, inArray, or, ilike, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { MAX_CART_LINES, MAX_LINE_QUANTITY, configuredFreeDeliveryThreshold, configuredMinimumOrder, moneyCents, assertStock, lineTotal, CUSTOM_SIZES, customExtrasPrice, ORDER_TRANSITIONS } from '@/lib/commerce/rules';
-import { checkoutPrice, checkoutPriceSchema, defaultDeliveryPolicy, defaultIntroOffer, deliveryAddressSchema, deliveryPolicySchema, formatDeliveryAddress, introductoryOffer, introOfferSchema, type CheckoutPrice, type DeliveryAddress } from '@/lib/commerce/delivery';
+import { checkoutPrice, checkoutPriceSchema, defaultDeliveryPolicy, defaultIntroOffer, deliveryAddressSchema, deliveryPolicySchema, formatDeliveryAddress, isTimedDelivery, introductoryOffer, introOfferSchema, type CheckoutPrice, type DeliveryAddress } from '@/lib/commerce/delivery';
 import { groupBy } from '@/lib/utils/groupBy';
 import { loadVariantResolver } from '@/lib/utils/variant-utils';
 import { fromDisplayStatus } from '@/lib/utils/order-utils';
@@ -35,6 +38,7 @@ import { sendRealtimeNotification } from '@/lib/pusher/server';
 import { AuthError, optionalAuth, requireCustomerAuth } from '@/lib/auth';
 import { logger } from '@/lib/logger';
 import { parsePaginationParams } from '@/lib/validation';
+import { checkoutAddressFields } from '@/lib/account/addresses';
 import { visibleBaskets } from '@/lib/data/baskets';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -84,6 +88,7 @@ export async function GET(request: NextRequest) {
     if (!auth.user) return NextResponse.json({ error: 'Giriş tələb olunur' }, { status: 401 });
     const isAdmin = ['ADMIN', 'SUPERADMIN', 'MANAGER'].includes(auth.user.role);
     const isCourier = auth.user.role === 'COURIER';
+    if (isAdmin || isCourier) await assertManagedPermission(auth.user.role, isCourier ? 'orders:read:assigned' : 'orders:read');
     const userId = auth.user.id;
 
     const { searchParams } = new URL(request.url);
@@ -163,7 +168,10 @@ export async function GET(request: NextRequest) {
       db.query.orders.findMany({
         where: whereClause,
         with: compact ? undefined : {
-          user: { columns: { id: true, firstName: true, lastName: true, email: true } },
+          // Kuryer üçün müştərinin e-poçtu görünmür — yalnız ad soyad
+          user: { columns: isCourier
+            ? { id: true, firstName: true, lastName: true }
+            : { id: true, firstName: true, lastName: true, email: true } },
           items: summaryOnly ? { columns: { id: true } } : { with: { product: true, variant: true } },
           pickupSlot: true,
         },
@@ -195,7 +203,11 @@ export async function GET(request: NextRequest) {
       .where(inArray(orderItems.orderId, ordersData.map(order => order.id))).groupBy(orderItems.orderId) : [];
     const itemCounts = new Map(summaryCounts.map(row => [row.id, Number(row.total)]));
     return NextResponse.json({
-      orders: isAdmin ? compact ? ordersData.map(order => ({ ...order, _count: { items: itemCounts.get(order.id) ?? 0 } })) : ordersData : ordersData.map(customerOrder),
+      orders: isAdmin ? compact ? ordersData.map(order => ({ ...order, _count: { items: itemCounts.get(order.id) ?? 0 } })) : ordersData
+        // Kuryer: yalnız təyin olunmuş sifarişlər + müştəri e-poçtu gizlidir
+        : ordersData.map(order => isCourier
+          ? courierOrder(order)
+          : customerOrder(order)),
       ...(isAdmin ? { statistics, stageCounts: grouped.map(row => ({ status: row.status, count: Number(row.count) })) } : {}),
       pagination: {
         page,
@@ -312,12 +324,14 @@ const createOrderSchema = z
     deliveryAddress: deliveryAddressSchema.optional(),
     expectedPrice: checkoutPriceSchema.optional(),
     whatsappHandoff: z.boolean().optional(),
+    useBonus: z.boolean().optional(),
     orderNumber: z.string().optional(),
     userId: z.string().uuid().nullable().optional(),
     customerName: z.string().trim().min(2, 'Ad ən azı 2 simvol olmalıdır'),
     customerEmail: z.string().email().nullable().optional(),
     customerPhone: z.string().trim().min(9, 'Telefon ən azı 9 simvol olmalıdır').max(20).regex(/^\+?[0-9 ()-]+$/, 'Telefon nömrəsi düzgün deyil'),
     deliveryAddressId: z.string().uuid().nullable().optional(),
+    saveAddress: z.boolean().optional(),
     subtotal: z.string().optional(),
     discountAmount: z.string().optional(),
     deliveryFee: z.string().optional(),
@@ -369,6 +383,19 @@ const createOrderSchema = z
   .superRefine((data, ctx) => {
     if (data.deliveryDate?.trim() && !Number.isFinite(new Date(data.deliveryDate).getTime())) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['deliveryDate'], message: 'Çatdırılma tarixi düzgün deyil' });
+    }
+    if (data.deliveryMethod === 'delivery' && data.deliveryTimeSlot && /^\d{1,2}:\d{2}/.test(data.deliveryTimeSlot) && !isTimedDelivery(data.deliveryTimeSlot)) {
+      ctx.addIssue({ code: 'custom', path: ['deliveryTimeSlot'], message: 'Çatdırılma saatı düzgün deyil' });
+    }
+    if (data.deliveryMethod === 'delivery' && isTimedDelivery(data.deliveryTimeSlot)) {
+      if (!data.deliveryDate || !Number.isFinite(Date.parse(data.deliveryDate))) {
+        ctx.addIssue({ code: 'custom', path: ['deliveryDate'], message: 'Saatlı çatdırılma üçün tarix seçin' });
+      } else {
+        const now = new Date();
+        const day = calendarDay(new Date(data.deliveryDate));
+        const start = new Date(`${day}T${data.deliveryTimeSlot!.slice(0, 5)}:00+04:00`);
+        if (start <= now) ctx.addIssue({ code: 'custom', path: ['deliveryTimeSlot'], message: 'Seçilmiş çatdırılma vaxtı keçib' });
+      }
     }
     // ═══════════════════════════════════════════════════════════════
     // 1. Delivery üçün ünvan yoxlaması
@@ -673,7 +700,7 @@ async function resolveCheckoutItems(items: z.infer<typeof checkoutItems>, databa
   return resolvedItems;
 }
 
-async function priceOrder(database: Pick<DB, 'select'>, userId: string, subtotal: number, address?: DeliveryAddress, enforceMinimum = false) {
+async function priceOrder(database: Pick<DB, 'select'>, userId: string, subtotal: number, address?: DeliveryAddress, enforceMinimum = false, useBonus = false, deliveryWindow?: string) {
   const [[history], configRows] = await Promise.all([
     database.select({ value: count() }).from(orders).where(and(eq(orders.userId, userId), eq(orders.status, 'DELIVERED'))),
     database.select({ key: settings.key, value: settings.value }).from(settings).where(
@@ -696,7 +723,24 @@ async function priceOrder(database: Pick<DB, 'select'>, userId: string, subtotal
     new Date(),
     introConfig,
     configuredFreeDeliveryThreshold(config.get('freeShippingThreshold')),
+    deliveryWindow,
   );
+  /* Bonus: müştəri "istifadə et" seçibsə, balansdan yekun məbləğ qədər
+     çıxılır (balansı aşmır). Balans birbaşa DB-dən oxunur — client-in
+     göndərdiyi rəqəmə etibar edilmir. */
+  if (useBonus && price.total > 0) {
+    const [profile] = await database
+      .select({ bonusBalance: users.bonusBalance })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    const balance = Math.max(0, profile?.bonusBalance ?? 0);
+    const bonus = Math.min(balance, price.total);
+    if (bonus > 0) {
+      price.bonus = bonus;
+      price.total -= bonus;
+    }
+  }
   return { price, introConfig, deliveredCount };
 }
 
@@ -801,7 +845,7 @@ export async function POST(request: NextRequest) {
     // ─── Hesablamalar ────────────────────────────────────────────────
     const subtotalCents = resolvedItems.reduce((sum, item) => sum + lineTotal(item.price, item.qty), 0);
     if (quoteOnly) {
-      const { price } = await priceOrder(db, authenticatedUserId, subtotalCents, deliveryAddress, true);
+      const { price } = await priceOrder(db, authenticatedUserId, subtotalCents, deliveryAddress, true, validatedData.useBonus === true, validatedData.deliveryTimeSlot ?? "Gün ərzində");
       return NextResponse.json({ price }, { headers: { 'Cache-Control': 'private, no-store' } });
     }
 
@@ -833,11 +877,12 @@ export async function POST(request: NextRequest) {
       await tx.execute(sql`select pg_advisory_xact_lock(1, hashtext(${authenticatedUserId}))`);
       const resolvedItems = await resolveCheckoutItems(validatedData.items, tx);
       const subtotalCents = resolvedItems.reduce((sum, item) => sum + lineTotal(item.price, item.qty), 0);
-      const { price } = await priceOrder(tx, authenticatedUserId, subtotalCents, deliveryAddress, true);
+      const { price } = await priceOrder(tx, authenticatedUserId, subtotalCents, deliveryAddress, true, validatedData.useBonus === true, validatedData.deliveryTimeSlot ?? "Gün ərzində");
       checkoutItemsSnapshot = resolvedItems;
       const expected = validatedData.expectedPrice;
       if (expected && (price.subtotal !== expected.subtotal || price.discount !== expected.discount ||
-          price.delivery !== expected.delivery || price.total !== expected.total)) {
+          price.delivery !== expected.delivery || price.total !== expected.total ||
+          (price.bonus ?? 0) !== (expected.bonus ?? 0))) {
         updatedPrice = price;
         return null;
       }
@@ -883,6 +928,29 @@ export async function POST(request: NextRequest) {
         if (!reserved.length) throw new Error('Bu pickup slot doludur');
       }
 
+      // A delivery address belongs to the authenticated account and is committed with the order.
+      let orderDeliveryAddressId = deliveryAddressId;
+      if (deliveryAddress && validatedData.saveAddress !== false) {
+        if (!orderDeliveryAddressId) {
+          const fields = checkoutAddressFields(deliveryAddressText, validatedData.customerName, validatedData.customerPhone, deliveryAddress.city ?? 'Bakı');
+          const existing = await tx.query.addresses.findFirst({
+            where: and(eq(addresses.userId, authenticatedUserId), eq(addresses.street, fields.street), eq(addresses.notes, fields.notes)),
+          });
+          if (existing) {
+            orderDeliveryAddressId = existing.id;
+            await tx.update(addresses).set({ ...fields, updatedAt: new Date() }).where(and(eq(addresses.id, existing.id), eq(addresses.userId, authenticatedUserId)));
+          } else {
+            const [saved] = await tx.insert(addresses).values({ ...fields, userId: authenticatedUserId }).returning({ id: addresses.id });
+            orderDeliveryAddressId = saved.id;
+          }
+        }
+        if (orderDeliveryAddressId) {
+          await tx.update(addresses).set({ isDefault: false, updatedAt: new Date() }).where(eq(addresses.userId, authenticatedUserId));
+          await tx.update(addresses).set({ isDefault: true, updatedAt: new Date() }).where(and(eq(addresses.id, orderDeliveryAddressId), eq(addresses.userId, authenticatedUserId)));
+          await tx.update(users).set({ defaultAddressId: orderDeliveryAddressId, updatedAt: new Date() }).where(eq(users.id, authenticatedUserId));
+        }
+      }
+
       // ─── ORDER insert ────────────────────────────────────────────
       const [newOrder] = await tx
         .insert(orders)
@@ -893,7 +961,7 @@ export async function POST(request: NextRequest) {
           customerName: validatedData.customerName,
           customerEmail: validatedData.customerEmail || authenticatedEmail,
           customerPhone: validatedData.customerPhone,
-          deliveryAddressId,
+          deliveryAddressId: orderDeliveryAddressId,
           whatsappHandoffAt: validatedData.whatsappHandoff ? new Date() : null,
           deliveryAddressText,
           address,
@@ -901,6 +969,7 @@ export async function POST(request: NextRequest) {
           discountAmount: (price.discount / 100).toFixed(2),
           deliveryFee: (price.delivery / 100).toFixed(2),
           total: (price.total / 100).toFixed(2),
+          bonusAmount: ((price.bonus ?? 0) / 100).toFixed(2),
           couponCode: null,
           couponDiscount: '0.00',
           status: validatedData.status || 'PENDING',
@@ -944,6 +1013,29 @@ export async function POST(request: NextRequest) {
 
       if (!newOrder) {
         throw new Error('Sifariş yaradıla bilmədi');
+      }
+
+      /* Bonus istifadəsi — atomik debet: balans yetərli olmalıdır.
+         advisory lock (userId) artıq saxlanılıb, bu addım yalnız
+         eyni istifadəçinin paralel sifarişlərini ardıcıllşdırır. */
+      const bonusUsed = price.bonus ?? 0;
+      if (bonusUsed > 0) {
+        const [debited] = await tx
+          .update(users)
+          .set({ bonusBalance: sql`${users.bonusBalance} - ${bonusUsed}` })
+          .where(and(eq(users.id, authenticatedUserId), gte(users.bonusBalance, bonusUsed)))
+          .returning({ bonusBalance: users.bonusBalance });
+        if (!debited) {
+          throw new Error('Bonus balansı kifayət deyil və ya dəyişib — sifarişi yenidən yoxlayın');
+        }
+        await tx.insert(bonusTransactions).values({
+          userId: authenticatedUserId,
+          orderId: newOrder.id,
+          kind: 'REDEEM',
+          amount: -bonusUsed,
+          balanceAfter: debited.bonusBalance,
+          note: `Sifariş #${orderNumber} — bonus istifadə edildi`,
+        });
       }
 
       // ─── ORDER ITEMS insert ──────────────────────────────────────

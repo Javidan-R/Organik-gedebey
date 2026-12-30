@@ -1,3 +1,5 @@
+import { assertManagedPermission } from '@/lib/auth/role-policy-server';
+import { courierOrder } from '@/lib/commerce/customer-order';
 import { customerOrder } from '@/lib/commerce/customer-order';
 // src/app/api/orders/[id]/route.ts
 
@@ -32,11 +34,12 @@ export async function GET(
     if (!z.uuid().safeParse(id).success) return NextResponse.json({ error: 'Sifariş nömrəsi düzgün deyil' }, { status: 400 });
     const isAdmin = ['ADMIN', 'SUPERADMIN', 'MANAGER'].includes(user.role);
     const isCourier = user.role === 'COURIER';
+    if (isAdmin || isCourier) await assertManagedPermission(user.role, isCourier ? 'orders:read:assigned' : 'orders:read');
     const scope = isAdmin ? undefined : isCourier ? eq(orders.courierId, user.id) : eq(orders.userId, user.id);
     const order = await db.query.orders.findFirst({
       where: and(eq(orders.id, id), scope),
       with: {
-        user: { columns: { id: true, firstName: true, lastName: true, email: true } },
+        user: { columns: { id: true, firstName: true, lastName: true, email: !isCourier } },
         items: {
           with: {
             product: { with: { images: { columns: { url: true, displayOrder: true } } } },
@@ -83,7 +86,7 @@ export async function GET(
     }
 
     return NextResponse.json(
-      { order: isAdmin ? { ...order, history, customerStats } : customerOrder(order) },
+      { order: isAdmin ? { ...order, history, customerStats } : isCourier ? courierOrder(order) : customerOrder(order) },
       { headers: { 'Cache-Control': 'private, no-store' } }
     );
   } catch (error) {

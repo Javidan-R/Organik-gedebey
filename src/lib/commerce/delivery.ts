@@ -16,17 +16,26 @@ export const defaultDeliveryPolicy: DeliveryPolicy = {
 };
 
 /** Shared baseline estimate before the customer's address and offer are known. */
-export function estimateDelivery(subtotal: number, threshold?: number, policy?: DeliveryPolicy) {
+export function estimateDelivery(subtotal: number, threshold?: number, policy?: DeliveryPolicy, window?: string) {
   const parsedPolicy = deliveryPolicySchema.safeParse(policy);
   const effectivePolicy = parsedPolicy.success ? parsedPolicy.data : defaultDeliveryPolicy;
   const progress = deliveryProgress(subtotal, threshold);
   const cents = Number.isFinite(subtotal) && subtotal > 0 ? moneyCents(subtotal) : 0;
-  const fee = cents === 0 || progress.eligible ? 0 : baseDeliveryFee(cents, effectivePolicy) / 100;
-  return { ...progress, fee, free: progress.eligible || (cents > 0 && fee === 0) };
+  const fee = window !== undefined ? deliveryWindowFee(cents, effectivePolicy, window) / 100 : cents === 0 || progress.eligible ? 0 : baseDeliveryFee(cents, effectivePolicy) / 100;
+  return { ...progress, ...(window === undefined ? {} : { remaining: 0, eligible: cents > 0 && fee === 0 }), fee, free: cents > 0 && fee === 0 };
 }
 
 function baseDeliveryFee(subtotal: number, policy: DeliveryPolicy): number {
   return policy.mode === 'fixed' ? moneyCents(policy.amount) : Math.round(subtotal * policy.amount / 100);
+}
+
+export const DELIVERY_TIME_SLOTS = ['10:00-12:00', '12:00-14:00', '14:00-16:00', '16:00-18:00', '18:00-20:00'] as const;
+export function isTimedDelivery(window?: string | null) {
+  return DELIVERY_TIME_SLOTS.some(slot => slot === window);
+}
+export function deliveryWindowFee(subtotal: number, policy: DeliveryPolicy, window?: string | null) {
+  if (subtotal <= 0 || !isTimedDelivery(window)) return 0;
+  return baseDeliveryFee(subtotal, policy) || moneyCents(STANDARD_DELIVERY_FEE);
 }
 
 const addressNumber = z.string().trim().min(1).max(30);
@@ -35,7 +44,7 @@ const addressNumber = z.string().trim().min(1).max(30);
    tanınmış komplekslərdə isə üçü də kuryer üçün mütləqdir. */
 const addressDetail = z.string().trim().max(30).optional();
 const addressLocation = {
-  location: z.string().trim().min(5).max(350).optional(),
+  location: z.string().trim().min(5).max(500).optional(),
   city: z.string().trim().min(2).max(100).optional(),
   district: z.string().trim().min(2).max(100).optional(),
   street: z.string().trim().min(3).max(200).optional(),
@@ -91,6 +100,9 @@ export const checkoutPriceSchema = z.object({
   subtotal: z.number().int().nonnegative().max(MAX_ORDER_MINOR_UNITS),
   discount: z.number().int().nonnegative().max(MAX_ORDER_MINOR_UNITS),
   delivery: z.number().int().nonnegative().max(MAX_ORDER_MINOR_UNITS),
+  /* Sifarişdə istifadə olunan bonus — qəpik. checkoutPrice() həmişə 0
+     qaytarır; real dəyər priceOrder()-də balansdan hesablanır. */
+  bonus: z.number().int().nonnegative().max(MAX_ORDER_MINOR_UNITS).default(0),
   total: z.number().int().nonnegative().max(MAX_ORDER_MINOR_UNITS),
 });
 export type CheckoutPrice = z.infer<typeof checkoutPriceSchema>;
@@ -131,6 +143,7 @@ export function checkoutPrice(
   now = new Date(),
   intro: IntroOfferSettings = defaultIntroOffer,
   freeDeliveryThreshold = FREE_DELIVERY_THRESHOLD,
+  deliveryWindow?: string,
 ): CheckoutPrice {
   const offer = introductoryOffer(previousOrders, intro);
   const discount = offer.remaining > 0 ? Math.round(subtotal * offer.percent / 100) : 0;
@@ -139,10 +152,10 @@ export function checkoutPrice(
   const free = subtotal === 0 || !address || subtotal > moneyCents(freeDeliveryThreshold)
     || introDeliveryFree
     || (address.kind === 'apartment' && address.complex !== 'other' && campaignIsActive(policy.campaignStart, now));
-  const delivery = free ? 0 : baseDeliveryFee(subtotal, policy);
+  const delivery = deliveryWindow !== undefined ? (address ? deliveryWindowFee(subtotal, policy, deliveryWindow) : 0) : free ? 0 : baseDeliveryFee(subtotal, policy);
   const total = subtotal - discount + delivery;
   if (subtotal > MAX_ORDER_MINOR_UNITS || total > MAX_ORDER_MINOR_UNITS) {
     throw new RangeError('Sifariş məbləği icazə verilən həddi aşır');
   }
-  return { subtotal, discount, delivery, total };
+  return { subtotal, discount, delivery, bonus: 0, total };
 }

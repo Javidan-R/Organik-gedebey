@@ -1,3 +1,4 @@
+import { assertManagedPermission } from '@/lib/auth/role-policy-server';
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidateTag } from 'next/cache';
 import { z } from 'zod';
@@ -12,7 +13,8 @@ const schema = z.object({ ids: z.array(z.string().uuid()).min(1).max(500), archi
 
 export async function PATCH(request: NextRequest) {
   try {
-    await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
+    const { user } = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
+    await assertManagedPermission(user.role, 'products:archive');
     await requireCsrf(request);
     const parsed = schema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: 'Məhsul seçimi düzgün deyil' }, { status: 400 });

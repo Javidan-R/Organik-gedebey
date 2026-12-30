@@ -33,6 +33,7 @@ export type Address = {
   type: 'HOME' | 'WORK' | 'OTHER'
   label: string
   fullAddress?: string
+  notes?: string | null
   fullName?: string
   street?: string
   building?: string

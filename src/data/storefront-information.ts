@@ -50,13 +50,13 @@ export const storefrontInformation: Record<string, InformationPage> = {
   },
   returns: {
     section: 'Dəstək', title: 'Ləğv və geri qaytarma',
-    intro: 'Sifarişinizi ləğv etmək və ya aldığınız məhsul barədə müraciət etmək üçün sifariş nömrənizi hazırlayın.',
+    intro: 'Çatdırılmış sifarişdə hər məhsulu ayrıca, təhvil anından 2 saat ərzində geri qaytara bilərsiniz — "Sifarişlərim" səhifəsində məhsulun üzərində "Geri qaytar" düyməsi görünür.',
     blocks: [
-      { title: 'Sifariş hələ təhvil verilməyibsə', text: 'Sifariş nömrəsini göndərib ləğv etmək istədiyinizi bildirin. Dəstək komandası sifarişin cari mərhələsini yoxlayır.' },
-      { title: 'Məhsulu artıq almısınızsa', text: 'Problemi və hansı məhsula aid olduğunu qeyd edin. Dəstək komandası müraciətinizə baxıb mümkün həlli və növbəti addımı bildirir.' },
-      { title: 'Geri ödənişi izləyin', text: 'Geri ödəniş qeydə alındıqda sifarişin ödəniş vəziyyəti hesabınızda yenilənir.' },
+      { title: 'Məhsul-bazlı qaytarma', text: 'Hər bir sətiri ayrıca, qismən miqdarla qaytarmaq olar. "Sifarişlərim" → sifariş → "Məhsullar və ödəniş" bölməsində məhsulun yanında "Geri qaytar" seçin, miqdar və səbəb göstərin.' },
+      { title: '2 saatlıq müddət', text: 'Qaytarma sorğusu yalnız sifariş mağazadan təhvil verildikdən sonra 2 saat ərzində qəbul olunur. Müddət bitdikdən sonra müraciət üçün dəstək komandasına yazın.' },
+      { title: 'Sorğunun izlənməsi', text: 'Sorğunuz "gözləyir" vəziyyətinə düşür; mağaza təsdiq etdikdən sonra emal olunur və ödəniş geri qaytarılır. Statusu eyni bölmədə görə bilərsiniz.' },
     ],
-    action: { label: 'Müraciət et', href: '/contact' },
+    action: { label: 'Sifarişlərimə bax', href: '/account/orders' },
   },
   terms: {
     section: 'Sayt məlumatları', title: 'İstifadə şərtləri',

@@ -16,6 +16,7 @@ import {
   AlertTriangle,     // Əlavə edirik
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { adminFetch } from "@/lib/fetch-admin";
 import { ANALYTICS_PERIODS, type AnalyticsPeriod } from "@/lib/analytics/contracts";
@@ -70,10 +71,19 @@ export function ProductStatistic ({ products: loadedProducts, loading = false, f
       (v) => (v.stock ?? 0) === 0,
     ).length;
 
-    // Stok Deffisiti Simulyasiyası
-    const lowStockDetails = allVariants
-      .filter(v => (v.stock ?? 0) <= v.minStock && (v.stock ?? 0) > 0)
-      .map(v => ({ id: v.id, name: `${v.productName} (${v.name})`, stock: v.stock || 0 }));
+    /* Kritik aclıq siyahısı: tükənmiş variantlar ən üstdə, sonra minimuma
+       ən yaxın olanlar. Hər sətir min həddi və vahidi göstərir ki,
+       "az qalana" həqiqətən də dolum tələb edir. */
+    const criticalStockDetails = allVariants
+      .filter(v => (v.stock ?? 0) <= v.minStock)
+      .map(v => ({
+        id: v.id,
+        name: `${v.productName} — ${v.name}`,
+        stock: v.stock ?? 0,
+        minStock: v.minStock,
+        unit: v.unit ?? 'ədəd',
+      }))
+      .sort((a, b) => (a.stock === 0 ? 0 : 1) - (b.stock === 0 ? 0 : 1) || a.stock - b.stock || b.minStock - a.minStock);
 
     return {
       totalProducts: activeProducts.length,
@@ -87,7 +97,7 @@ export function ProductStatistic ({ products: loadedProducts, loading = false, f
       avgRating,
       lowStockCount,
       zeroStockCount,
-      lowStockDetails: lowStockDetails, // Detallı stok siyahısı
+      criticalStockDetails,
     };
   }, [products]);
 
@@ -178,21 +188,39 @@ export function ProductStatistic ({ products: loadedProducts, loading = false, f
             periodControl={<select aria-label="Satış dövrü" value={period} onChange={event => setPeriod(event.target.value as AnalyticsPeriod)} className="min-h-11 rounded-ui-sm border border-ui-line bg-ui-surface px-2 text-sm">{ANALYTICS_PERIODS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select>}
           />}
 
-          {/* ƏLAVƏ İNVENTAR FİÇERİ: Kritik Stok Detalları */}
-          {globalStats.lowStockDetails.length > 0 && (
-            <div className="mt-6 rounded-xl border border-red-200 bg-red-50 p-4 shadow-inner">
-                <h4 className="mb-3 text-sm font-bold text-red-700 flex items-center gap-2">
+          {/* KRİTİK STOK: tükənmiş + minimuma çatan variantlar — dolumi ilə */}
+          {globalStats.criticalStockDetails.length > 0 && (
+            <div className="mt-6 rounded-xl border border-red-200 bg-gradient-to-br from-red-50 to-orange-50 p-4 shadow-inner">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="flex items-center gap-2 text-sm font-black text-red-700">
                     <AlertTriangle className="h-4 w-4" />
-                    KRİTİK HƏYƏCAN: Təcili Doldurulmalı Stoklar
-                </h4>
-                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-xs">
-                    {globalStats.lowStockDetails.map((item) => (
-                        <li key={item.id} className="flex justify-between font-medium text-red-800">
-                            <span>{item.name}</span>
-                            <span className="font-extrabold">{item.stock} vahid</span>
+                    KRİTİK HƏYƏCAN: DOLDURULMALI / AZ QALAN STOKLAR
+                  </h4>
+                  <Link href="/admin/inventory/intake" className="rounded-lg bg-red-700 px-3 py-1.5 text-[11px] font-black text-white transition hover:bg-red-800">
+                    Mal qəbuluna keç →
+                  </Link>
+                </div>
+                <p className="mb-3 text-[11px] font-medium text-red-800/70">
+                  {globalStats.zeroStockCount > 0 && <span className="mr-2 rounded-full bg-red-700 px-2 py-0.5 text-white">{globalStats.zeroStockCount} tükənib</span>}
+                  {globalStats.lowStockCount > 0 && <span className="rounded-full bg-amber-600 px-2 py-0.5 text-white">{globalStats.lowStockCount} minimuma çatıb</span>}
+                  {' '}— prioritet tükənmiş variantlardadır.
+                </p>
+                <ul className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    {globalStats.criticalStockDetails.slice(0, 12).map((item) => (
+                        <li key={item.id} className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium ${item.stock === 0 ? 'bg-red-100/80 text-red-900' : 'bg-white/70 text-red-800'}`}>
+                            <span className="min-w-0 truncate">{item.name}</span>
+                            <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black ${item.stock === 0 ? 'bg-red-700 text-white' : 'bg-amber-500/90 text-white'}`}>
+                              {item.stock === 0 ? 'TÜKƏNİB' : `${item.stock} ${item.unit} · min ${item.minStock}`}
+                            </span>
                         </li>
                     ))}
                 </ul>
+                {globalStats.criticalStockDetails.length > 12 && (
+                  <p className="mt-2 text-[11px] font-semibold text-red-700">
+                    +{globalStats.criticalStockDetails.length - 12} variant daha — tam siyahı üçün{' '}
+                    <Link href="/admin/inventory" className="underline">Anbar səhifəsinə</Link> keçin.
+                  </p>
+                )}
             </div>
           )}
 

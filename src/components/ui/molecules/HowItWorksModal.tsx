@@ -23,13 +23,17 @@ import {
   Clock,
   Banknote,
   Landmark,
-  Flame,
   Briefcase,
   MapPin,
+  Gift,
 } from "lucide-react";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { useAuth, type Address } from "@/lib/auth-store";
-import { estimateDelivery } from '@/lib/commerce/delivery';
+import { estimateDelivery, DELIVERY_TIME_SLOTS } from '@/lib/commerce/delivery';
+import { savedCheckoutLocation } from '@/lib/account/addresses';
+import { useQuery } from '@tanstack/react-query';
+import { requestJson } from '@/lib/api/client';
+import { formatBonus } from '@/lib/commerce/bonus';
 
 
 
@@ -48,12 +52,16 @@ export interface PlaceOrderPayload {
   deliveryMethod: "pickup" | "delivery";
   deliveryAddress?: DeliveryAddress;
   deliveryAddressId?: string | null;
+  saveAddress?: boolean;
   note?: string;
   pickupDate?: string;
   pickupTime?: string;
   pickupTimeSlot?: string;
   pickupSlotId?: string;
+  deliveryDate?: string;
+  deliveryTimeSlot?: string;
   paymentMethod?: "CASH_ON_DELIVERY" | "BANK_TRANSFER" | "CARD";
+  useBonus?: boolean;
 }
 
 interface HowItWorksModalProps {
@@ -73,6 +81,13 @@ const PAYMENT_METHODS = [
 ];
 const paymentLabel = (method?: string) =>
   method === "BANK_TRANSFER" ? "Bank köçürməsi (IBAN sonra göndəriləcək)" : "Nağd — təhvil zamanı";
+
+/* Çatdırılma vaxt pəncərələri — sifarişə deliveryDate/deliveryTimeSlot kimi yazılır.
+   default dəyər "same-day"dır: müştəri heç nə seçməsə də ən sürətli variant götürülür. */
+const DELIVERY_WINDOWS = [
+  { key: "same-day" as const, label: "Gün ərzində", desc: "Bu gün · pulsuz", days: 0 },
+  { key: "timed" as const, label: "Saat seç", desc: "Ödənişli vaxt pəncərəsi", days: 1 },
+];
 
 const STEPS = [
   {
@@ -125,11 +140,18 @@ export function HowItWorksModal({
   const [destination, setDestination] = useState<'other' | 'mida' | 'kristal' | 'house'>('other');
   const [address, setAddress] = useState({ location: '', building: '', block: '', apartment: '', houseNumber: '' });
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
-  const savedAddresses = useMemo(() => user?.addresses ?? [], [user?.addresses]);
+  const addressQuery = useQuery({
+    queryKey: ['account-addresses', user?.id],
+    enabled: open && Boolean(onPlaceOrder && isAuthenticated && user?.id),
+    queryFn: ({ signal }) => requestJson<{ addresses: Address[]; lastDeliveryAddress?: string | null }>('/api/account/addresses', { signal, cache: 'no-store' }),
+    staleTime: 0,
+    retry: false,
+  });
+  const savedAddresses = useMemo(() => addressQuery.data?.addresses ?? user?.addresses ?? [], [addressQuery.data, user?.addresses]);
+  const [addressLoaded, setAddressLoaded] = useState(false);
   const knownComplex = destination === 'mida' || destination === 'kristal';
   /* «Digər ünvan» üçün bina/blok/mənzil istəyə bağlı sahələrdir —
      tanınmış komplekslərdə isə hamısı mütləqdir (kuryer üçün). */
-  const addressDetailsOptional = destination === 'other';
   const deliveryAddress: DeliveryAddress = destination === 'house'
     ? { kind: 'house', location: address.location || undefined, houseNumber: address.houseNumber }
     : destination === 'other'
@@ -149,15 +171,19 @@ export function HowItWorksModal({
      ünvan mətni serverdə yenə DeliveryAddress-dən formatlanır —
      bağlı ünvan id-si yalnız sifarişin hesab tarixçəsinə yazılır. */
   const applySavedAddress = (saved: Address) => {
-    setSelectedAddressId(saved.id);
-    setDestination('other');
+    const label = saved.label?.toLocaleLowerCase('az');
+    const legacyComplex = label === 'mi̇da' || label === 'mida' || label === 'mıda' ? 'mida' : label === 'kristal' ? 'kristal' : null;
+    const block = saved.notes?.match(/(?:^|[·\s])blok\s+([^·]+)/iu)?.[1]?.trim() ?? '';
+    const house = saved.building?.match(/^ev\s+(.+)/iu);
+    setDestination(legacyComplex ?? (house ? 'house' : 'other'));
     setAddress({
-      location: [saved.city, saved.district, saved.street].filter(Boolean).join(', '),
-      building: saved.building ?? '',
-      block: '',
+      location: legacyComplex ? '' : savedCheckoutLocation(saved),
+      building: house ? '' : saved.building ?? '',
+      block,
       apartment: saved.apartment ?? '',
-      houseNumber: '',
+      houseNumber: house?.[1] ?? '',
     });
+    setSelectedAddressId(legacyComplex && (!block || !saved.building || !saved.apartment) ? null : saved.id);
     const nameParts = (saved.fullName ?? '').trim().split(/\s+/).filter(Boolean);
     if (nameParts.length) {
       setFirstName(nameParts[0]);
@@ -190,9 +216,13 @@ export function HowItWorksModal({
   const [pickupDate, setPickupDate] = useState(pickupRange.start);
   // 🔥 YENİ: Pickup vaxt slotu
   const [pickupTimeSlot, setPickupTimeSlot] = useState("");
+  const [deliveryWindow, setDeliveryWindow] = useState<"same-day" | "timed">("same-day");
+  const [timedSlot, setTimedSlot] = useState<string>(DELIVERY_TIME_SLOTS[0]);
+  const [timedDay, setTimedDay] = useState(1);
   const { slots, isLoading: slotsLoading, error: slotsError, hours, refetch: refetchSlots } = usePickupSlots({ date: pickupDate, checkout: true, enabled: open && deliveryMethod === 'pickup' });
   const availableSlots = slots.filter(slot => slot.isAvailable && !slot.isHoliday && !slot.isLunchBreak);
   const [note, setNote] = useState("");
+  const [useBonus, setUseBonus] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -207,22 +237,11 @@ export function HowItWorksModal({
   const [nowTick, setNowTick] = useState(() => Date.now());
   useEffect(() => {
     if (!open || !isCheckout) return;
-    const timer = window.setInterval(() => setNowTick(Date.now()), 1000);
-    return () => window.clearInterval(timer);
+    const initial = window.setTimeout(() => setNowTick(Date.now()), 0);
+    const timer = window.setInterval(() => setNowTick(Date.now()), 30_000);
+    return () => { window.clearTimeout(initial); window.clearInterval(timer); };
   }, [open, isCheckout]);
-  const cutoff = useMemo(() => {
-    const day = calendarDay(new Date(nowTick));
-    let cutoffAt = new Date(`${day}T18:00:00+04:00`).getTime();
-    if (cutoffAt <= nowTick) cutoffAt += 86_400_000;
-    const ms = Math.max(0, cutoffAt - nowTick);
-    const h = Math.floor(ms / 3_600_000);
-    const m = Math.floor((ms % 3_600_000) / 60_000);
-    const s = Math.floor((ms % 60_000) / 1000);
-    return {
-      label: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`,
-      urgent: ms <= 2 * 3_600_000,
-    };
-  }, [nowTick]);
+
 
   /* Açıq modal arxa fonun scroll-unu kilidləyir (mobil-də "itmiş" hiss hissi üçün) */
   useEffect(() => {
@@ -249,12 +268,17 @@ export function HowItWorksModal({
       setSubmitError('');
       setDeliveryMethod('delivery');
       setPaymentMethod('CASH_ON_DELIVERY');
+      setDeliveryWindow('same-day');
+      setTimedSlot(DELIVERY_TIME_SLOTS[0]);
+      setTimedDay(1);
       setPickupTimeSlot('');
       setFirstName(account?.firstName || '');
       setLastName(account?.lastName || '');
       setPhone(account?.phone || '');
       setAddress({ location: '', building: '', block: '', apartment: '', houseNumber: '' });
       setSelectedAddressId(null);
+      setAddressLoaded(false);
+      setUseBonus(true);
       /* Saxlanmış əsas ünvan varsa, formanı birbaşa onunla doldur —
          müştəri ünvanı yenidən yazmadan sifarişi tamamlayır. */
       const preferred = savedAddresses.find(item => item.isDefault) ?? savedAddresses[0];
@@ -262,7 +286,38 @@ export function HowItWorksModal({
     }
   }
 
+  if (open && isCheckout && !addressLoaded && addressQuery.isSuccess) {
+    setAddressLoaded(true);
+    if (!selectedAddressId && !Object.values(address).some(Boolean)) {
+      const preferred = savedAddresses.find(item => item.isDefault) ?? savedAddresses[0];
+      if (preferred) applySavedAddress(preferred);
+      else if (addressQuery.data.lastDeliveryAddress) {
+        setDestination('other');
+        setAddress(current => ({ ...current, location: addressQuery.data.lastDeliveryAddress! }));
+      }
+    }
+  }
+
+  /* Bonus balansı — yalnız modal açıq və istifadəçi daxil olanda çəkilir.
+     Qiymət yenidən hesablanması fingerprint vasitəsilə quote-u
+     avtomatik etibarsız edir. */
+  const bonusQuery = useQuery({
+    queryKey: ['account-bonus', account?.id],
+    enabled: open && isCheckout && isAuthenticated && Boolean(account?.id),
+    queryFn: ({ signal }) => requestJson<{ bonus?: { balance?: number } }>('/api/account/loyalty', { signal, cache: 'no-store' }),
+    staleTime: 30_000,
+    retry: false,
+  });
+  const bonusBalance = bonusQuery.data?.bonus?.balance ?? 0;
+
   const selectedSlot = availableSlots.find(slot => slot.id === pickupTimeSlot);
+  const bakuNow = new Date(nowTick + 4 * 3_600_000);
+  const todayMinutes = bakuNow.getUTCHours() * 60 + bakuNow.getUTCMinutes();
+  const todaySlots = DELIVERY_TIME_SLOTS.filter(slot => Number(slot.slice(0, 2)) * 60 > todayMinutes);
+  const effectiveTimedDay = timedDay === 0 && todaySlots.length ? 0 : 1;
+  const eligibleTimedSlots = effectiveTimedDay === 0 ? todaySlots : DELIVERY_TIME_SLOTS;
+  const chosenTimedSlot = eligibleTimedSlots.find(slot => slot === timedSlot) ?? eligibleTimedSlots[0];
+  const deliveryDayOffset = deliveryWindow === 'timed' ? effectiveTimedDay : DELIVERY_WINDOWS.find(w => w.key === deliveryWindow)!.days;
   const payload: PlaceOrderPayload = {
     firstName: firstName.trim(),
     lastName: lastName.trim(),
@@ -270,6 +325,7 @@ export function HowItWorksModal({
     deliveryMethod,
     deliveryAddress: deliveryMethod === 'delivery' ? deliveryAddress : undefined,
     deliveryAddressId: deliveryMethod === 'delivery' ? selectedAddressId : null,
+    saveAddress: deliveryMethod === 'delivery' && isAuthenticated,
     pickupDate: deliveryMethod === 'pickup' ? pickupDate : undefined,
     pickupTimeSlot: selectedSlot && deliveryMethod === 'pickup'
       ? `${selectedSlot.startTime.slice(0, 5)}-${selectedSlot.endTime.slice(0, 5)}` : undefined,
@@ -277,6 +333,13 @@ export function HowItWorksModal({
     pickupTime: undefined,
     paymentMethod,
     note: note.trim() || undefined,
+    useBonus: useBonus && bonusBalance > 0 ? true : undefined,
+    deliveryDate: deliveryMethod === 'delivery'
+      ? calendarDay(new Date(nowTick + deliveryDayOffset * 86_400_000)) + "T00:00:00+04:00"
+      : undefined,
+    deliveryTimeSlot: deliveryMethod === 'delivery'
+      ? (deliveryWindow === "timed" ? chosenTimedSlot : DELIVERY_WINDOWS.find(w => w.key === deliveryWindow)!.label)
+      : undefined,
   };
   /* Fingerprint yalnız stabil sahələri saxlayır — stok/şəkil kimi 30 saniyədən
      bir yenilənən sahələr quote-u etibarsız etməməlidir. Qiymət dəyişikliyi isə
@@ -296,7 +359,7 @@ export function HowItWorksModal({
   const subtotalAzn = offer ? offer.subtotal / 100 : cartTotal;
   const deliveryThreshold = useApp(state => state.storefrontConfig.freeShippingThreshold);
   const deliveryPolicy = useApp(state => state.storefrontConfig.deliveryPolicy);
-  const estDelivery = estimateDelivery(subtotalAzn, deliveryThreshold, deliveryPolicy);
+  const estDelivery = estimateDelivery(subtotalAzn, deliveryThreshold, deliveryPolicy, deliveryWindow === "timed" ? chosenTimedSlot : "Gün ərzində");
   const estimatedGrandTotal =
     subtotalAzn - (offer?.discount ?? 0) / 100 +
     (deliveryMethod === 'pickup' ? 0 : price ? price.delivery / 100 : estDelivery.fee);
@@ -418,19 +481,7 @@ export function HowItWorksModal({
 
           {/* Modal Body */}
           <div ref={bodyRef} className="checkout-dialog-body space-y-4">
-            {isCheckout && (
-              <div className={`flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-xs font-bold ${
-                cutoff.urgent
-                  ? 'bg-gradient-to-r from-orange-50 to-amber-50 border border-orange-200 text-orange-800'
-                  : 'bg-emerald-50/70 border border-emerald-100 text-emerald-800'
-              }`} role="status">
-                <Flame className={`w-4 h-4 shrink-0 ${cutoff.urgent ? 'text-orange-500' : 'text-emerald-600'}`} aria-hidden="true" />
-                <span className="flex-1">
-                  {cutoff.urgent ? 'Tələs!' : 'Sabahkı təhvil'} — bu gün sifariş etsəniz növbəti gün alacaqsınız
-                </span>
-                <span className="font-black tabular-nums tracking-wide">{cutoff.label}</span>
-              </div>
-            )}
+            {isCheckout && <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-900"><Truck size={18} aria-hidden="true" /> Gün ərzində pulsuz çatdırılma · konkret saat seçimi ödənişlidir.</div>}
             {!isCheckout && step < 3 ? (
               <div className="text-center py-6 space-y-4">
                 <span className="text-5xl block">{STEPS[step]?.emoji}</span>
@@ -463,9 +514,7 @@ export function HowItWorksModal({
                         <div className="mt-2 flex justify-between gap-2 text-xs"><span>Endirimli məhsul cəmi</span><strong><del className="mr-2 font-normal text-emerald-200">{money(offer.subtotal)}</del>{money(offer.subtotal - offer.discount)}</strong></div>
                         <div className="mt-1.5 flex items-center gap-1.5 text-[10px] font-semibold text-emerald-200/90">
                           <Truck className="w-3 h-3" aria-hidden="true" />
-                          {basketPrice?.introOffer && basketPrice.introOffer.freeDeliveryMin > 0
-                            ? `Səbət ${basketPrice.introOffer.freeDeliveryMin} ₼-dən yuxarıdursa çatdırılma da pulsuzdur`
-                            : 'İlk sifarişlərə çatdırılma da pulsuzdur'}
+                          Standart çatdırılma pulsuzdur
                         </div>
                       </div>
                     )}
@@ -473,9 +522,7 @@ export function HowItWorksModal({
                       <div className="flex items-center gap-1.5 rounded-xl bg-emerald-100/70 px-3 py-2 text-[11px] font-semibold text-emerald-800">
                         <Truck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                         İlk {basketPrice.introOffer.limit} sifarişinizə {basketPrice.introOffer.percent}% endirim
-                        {basketPrice.introOffer.freeDeliveryMin > 0
-                          ? ` və ${basketPrice.introOffer.freeDeliveryMin} ₼-dən yuxarıda pulsuz çatdırılma`
-                          : ' və pulsuz çatdırılma'} mövcuddur
+                         mövcuddur
                       </div>
                     )}
                     {isCheckout && !price && deliveryMethod === 'delivery' && (
@@ -492,6 +539,12 @@ export function HowItWorksModal({
                     )}
                     {price && <>
                       <div className="flex justify-between"><span>Çatdırılma</span><strong>{deliveryMethod === 'pickup' ? 'Pulsuz (mağazadan)' : price.delivery ? money(price.delivery) : 'Pulsuz'}</strong></div>
+                      {(price.bonus ?? 0) > 0 && (
+                        <div className="flex justify-between text-emerald-700">
+                          <span className="flex items-center gap-1"><Gift className="w-3 h-3" /> Bonus</span>
+                          <strong>−{money(price.bonus)}</strong>
+                        </div>
+                      )}
                       <div className="flex justify-between border-t pt-2"><span>Yekun məbləğ</span><strong>{money(price.total)}</strong></div>
                       <div className="flex justify-between text-[11px] text-slate-500"><span>Ödəniş</span><dd className="font-semibold text-slate-600">{deliveryMethod === 'pickup' ? 'Mağazada nağd' : paymentLabel(payload.paymentMethod)}</dd></div>
                     </>}
@@ -516,7 +569,7 @@ export function HowItWorksModal({
                     <dl className="space-y-3 rounded-2xl border border-ui-line p-4 text-sm">
                     <div><dt className="font-bold">Əlaqə</dt><dd>{payload.firstName} {payload.lastName} · {payload.phone}</dd></div>
                     <div><dt className="font-bold">{deliveryMethod === 'delivery' ? 'Çatdırılma ünvanı' : 'Mağazadan təhvil'}</dt>
-                      <dd>{payload.deliveryAddress ? formatDeliveryAddress(payload.deliveryAddress) : `${pickupDate} · ${payload.pickupTimeSlot?.replace('-', '–')} (Bakı vaxtı)`}</dd></div>
+                      <dd>{payload.deliveryAddress ? `${formatDeliveryAddress(payload.deliveryAddress)}${payload.deliveryTimeSlot ? ` · ${payload.deliveryTimeSlot}` : ''}` : `${pickupDate} · ${payload.pickupTimeSlot?.replace('-', '–')} (Bakı vaxtı)`}</dd></div>
                     <div><dt className="font-bold">Ödəniş</dt><dd>{deliveryMethod === 'pickup' ? 'Mağazada nağd — özünüz götürəndə ödəyəcəksiniz' : paymentLabel(payload.paymentMethod)}</dd></div>
                     {payload.note && <div><dt className="font-bold">Qeyd</dt><dd>{payload.note}</dd></div>}
                     </dl>
@@ -561,6 +614,45 @@ export function HowItWorksModal({
                   </button>
                 </div>
 
+                {/* Çatdırılma vaxt pəncərəsi — yalnız ünvana çatdırılmada */}
+                {deliveryMethod === 'delivery' && (
+                  <div>
+                    <p className="text-xs font-bold text-gray-700 flex items-center gap-1 mb-2">
+                      <Clock className="w-3.5 h-3.5 text-gray-500" /> Çatdırılma vaxtı
+                    </p>
+                    <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Çatdırılma vaxtı">
+                      {DELIVERY_WINDOWS.map(w => (
+                        <button
+                          key={w.key}
+                          type="button"
+                          role="radio"
+                          aria-checked={deliveryWindow === w.key}
+                          onClick={() => setDeliveryWindow(w.key)}
+                          className={`min-h-20 rounded-xl border-2 px-3 py-3 text-left transition-colors ${
+                            deliveryWindow === w.key
+                              ? 'border-emerald-500 bg-emerald-50/80 text-emerald-800 shadow-sm'
+                              : 'border-slate-200 bg-white text-slate-500 hover:border-emerald-300'
+                          }`}
+                        >
+                          <span className="block text-xs font-black">{w.label}</span>
+                          <span className="mt-1 block text-xs font-medium leading-tight">{w.desc}</span>
+                          {deliveryWindow === w.key && <span className="mt-1 block text-xs font-bold">✓ Seçilib</span>}
+                        </button>
+                      ))}
+                    </div>
+                    <div role="status" className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950">
+                      <strong className="block">{calendarDay(new Date(nowTick + deliveryDayOffset * 86_400_000))} · {deliveryWindow === 'timed' ? chosenTimedSlot?.replace('-', ' – ') : 'Gün ərzində'}</strong>
+                      <span className="mt-1 block">{deliveryWindow === 'timed' ? `Çatdırılma haqqı ${price ? money(price.delivery) : `${estDelivery.fee.toFixed(2)} ₼ (təxmini)`}` : 'Çatdırılma haqqı 0 ₼'}</span>
+                    </div>
+                    {deliveryWindow === 'timed' && <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                      <label className="grid gap-1 text-sm font-semibold">Gün<select className="min-h-11 rounded-xl border px-3" value={effectiveTimedDay} onChange={event => setTimedDay(Number(event.target.value))}><option value={0} disabled={!todaySlots.length}>Bu gün</option><option value={1}>Sabah</option></select></label>
+                      <label className="grid gap-1 text-sm font-semibold">Saat pəncərəsi<select className="min-h-11 rounded-xl border border-emerald-200 px-3" value={chosenTimedSlot} onChange={event => setTimedSlot(event.target.value)}>
+                        {eligibleTimedSlots.map(slot => <option key={slot}>{slot}</option>)}
+                      </select></label>
+                    </div>}
+                  </div>
+                )}
+
                 {isCheckout && deliveryMethod === 'delivery' && !price && (
                   <p className="flex items-start gap-1.5 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] font-medium text-slate-600">
                     <Truck className="w-3.5 h-3.5 mt-px shrink-0 text-emerald-600" />
@@ -568,6 +660,33 @@ export function HowItWorksModal({
                       ? `Sifarişiniz ${subtotalAzn.toFixed(2)} ₼-dir — çatdırılma tamamilə pulsuzdur.`
                       : `Təxmini çatdırılma ${estDelivery.fee.toFixed(2)} ₼-dir. Dəqiq məbləğ ünvan növünə görə hesablanır — ${estDelivery.remaining.toFixed(2)} ₼-ə çatanda pulsuz olur.`}
                   </p>
+                )}
+
+                {/* Bonus istifadə kartı — balans > 0 olduqda görünür */}
+                {isCheckout && bonusBalance > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setUseBonus(current => !current)}
+                    aria-pressed={useBonus}
+                    className={`w-full flex items-center gap-3 rounded-2xl border-2 p-3 text-left transition-all ${
+                      useBonus
+                        ? 'border-emerald-500 bg-gradient-to-r from-emerald-50 to-teal-50 shadow-sm'
+                        : 'border-slate-200 bg-white hover:border-emerald-300'
+                    }`}
+                  >
+                    <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${useBonus ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-400'}`}>
+                      <Gift className="w-5 h-5" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-xs font-black text-slate-900">Bonuslarımı istifadə et</span>
+                      <span className="block text-[11px] font-semibold text-slate-500">
+                        Balans {formatBonus(Math.round(bonusBalance * 100))} · hər 10 ₼-ə 0,50 ₼ bonus qazanırsınız
+                      </span>
+                    </span>
+                    <span className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${useBonus ? 'bg-emerald-600' : 'bg-slate-300'}`}>
+                      <span className={`absolute top-0.5 size-5 rounded-full bg-white shadow transition-all ${useBonus ? 'left-[22px]' : 'left-0.5'}`} />
+                    </span>
+                  </button>
                 )}
 
                 {/* Müştəri Məlumatları */}
@@ -664,7 +783,7 @@ export function HowItWorksModal({
                                     {saved.isDefault && <span className="rounded-full bg-emerald-700 px-1.5 py-0.5 text-[9px] font-black uppercase text-white">Əsas</span>}
                                   </span>
                                   <span className="mt-1 block truncate text-[11px] font-medium text-slate-500">
-                                    {[saved.city, saved.district, saved.street].filter(Boolean).join(', ')}
+                                    {savedCheckoutLocation(saved)}
                                   </span>
                                   {(saved.building || saved.apartment) && (
                                     <span className="block truncate text-[10px] text-slate-400">
@@ -677,6 +796,12 @@ export function HowItWorksModal({
                           </div>
                         </div>
                       )}
+                      {selectedAddressId ? (
+                        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+                          <p className="text-sm font-semibold break-words">{formatDeliveryAddress(deliveryAddress)}</p>
+                          <button type="button" className="mt-2 min-h-11 text-sm font-bold text-emerald-800 underline" onClick={() => setSelectedAddressId(null)}>Ünvanı dəyiş</button>
+                        </div>
+                      ) : <>
                       <div className="grid grid-cols-2 min-w-0 gap-2 sm:grid-cols-4">
                         {[['other', 'Digər bina'], ['mida', 'MİDA'], ['kristal', 'Kristal'], ['house', 'Fərdi ev']].map(([value, label]) => (
                           <button key={value} type="button" aria-pressed={destination === value}
@@ -692,7 +817,7 @@ export function HowItWorksModal({
                         <label className="block text-xs font-semibold">
                           Küçə və ərazi *
                           <input required className="mt-1 w-full rounded-ui-sm border border-ui-line bg-ui-tint p-2.5" value={address.location}
-                            maxLength={350} placeholder="Məs. Bakı, Yasamal, M. Xiyabani küçəsi"
+                            maxLength={500} placeholder="Məs. Bakı, Yasamal, M. Xiyabani küçəsi"
                             onChange={editAddressField('location')} />
                         </label>
                       )}
@@ -705,6 +830,8 @@ export function HowItWorksModal({
                           </label>
                         ))}
                       </div>
+                        <p className="text-xs text-emerald-800">Bu ünvan növbəti sifariş üçün hesabınızda saxlanacaq.</p>
+                      </>}
                       {errors.address && <p role="alert" className="text-xs text-red-600">{errors.address}</p>}
                     </fieldset>
                   ) : (

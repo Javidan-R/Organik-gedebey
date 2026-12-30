@@ -1,3 +1,4 @@
+import { assertManagedPermission } from '@/lib/auth/role-policy-server';
 // src/app/api/admin/categories/route.ts
 // Production-ready, tam, qısaldılmamış versiya
 // Düzəliş: eq(categories.parentId, null) → isNull(categories.parentId)
@@ -126,6 +127,7 @@ export async function POST(request: NextRequest) {
   try {
     await requireCsrf(request);
     const { user } = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
+    await assertManagedPermission(user.role, 'categories:write');
 
     const body = await request.json();
     const validated = createCategorySchema.parse(body);
@@ -209,6 +211,7 @@ export async function PUT(request: NextRequest) {
   try {
     await requireCsrf(request);
     const { user } = await requireAuth(request, ['ADMIN', 'SUPERADMIN', 'MANAGER']);
+    await assertManagedPermission(user.role, 'categories:write');
 
     const body = await request.json();
     const { id, ...updateData } = body;
@@ -338,6 +341,7 @@ export async function DELETE(request: NextRequest) {
   try {
     await requireCsrf(request);
     const { user } = await requireAuth(request, ['ADMIN', 'SUPERADMIN']);
+    await assertManagedPermission(user.role, 'categories:write');
 
     const searchParams = request.nextUrl.searchParams;
     const id = searchParams.get('id');

@@ -24,11 +24,16 @@ export default function AddressesPage() {
   const router = useRouter();
   const { user, fetchMe, loading } = useAuth();
   
-  const addresses = user?.addresses ?? [];
+  const addresses = [...(user?.addresses ?? [])].sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [addressToDelete, setAddressToDelete] = useState<Address | null>(null);
 
   const handleSetDefault = async (addressId: string) => {
+    if (pendingId) return;
+    setPendingId(addressId);
+    setFeedback('');
     try {
       // Call API to update
       const response = await fetch(`/api/account/addresses/${addressId}`, {
@@ -41,8 +46,8 @@ export default function AddressesPage() {
       await fetchMe();
     } catch (error) {
       console.error('Error setting default address:', error);
-      alert('Default ünvan təyin edilərkən xəta baş verdi');
-    }
+      setFeedback('Əsas ünvan seçilmədi. Yenidən cəhd edin.');
+    } finally { setPendingId(null); }
   };
 
   const handleDelete = (address: Address) => {
@@ -51,7 +56,9 @@ export default function AddressesPage() {
   };
 
   const confirmDelete = async () => {
-    if (!addressToDelete) return;
+    if (!addressToDelete || pendingId) return;
+    setPendingId(addressToDelete.id);
+    setFeedback('');
 
     try {
       const response = await fetch(`/api/account/addresses/${addressToDelete.id}`, {
@@ -65,8 +72,8 @@ export default function AddressesPage() {
       await fetchMe();
     } catch (error) {
       console.error('Error deleting address:', error);
-      alert('Ünvan silinərkən xəta baş verdi');
-    }
+      setFeedback('Ünvan silinmədi. Yenidən cəhd edin.');
+    } finally { setPendingId(null); }
   };
 
   if (loading) {
@@ -78,7 +85,7 @@ export default function AddressesPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-store-tint via-white to-teal-50 py-8 px-4">
+    <div className="min-w-0 rounded-2xl bg-store-tint py-4 px-3 sm:p-6">
       <div className="max-w-4xl mx-auto">
         {/* Header */}
         <div className="mb-8">
@@ -89,9 +96,9 @@ export default function AddressesPage() {
             <ArrowLeft className="w-4 h-4" />
             Hesaba qayıt
           </Link>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="text-3xl font-bold text-slate-900 mb-2">Ünvanlarım</h1>
+              <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 mb-2">Ünvanlarım</h1>
               <p className="text-slate-600">Çatdırılma ünvanlarınızı idarə edin</p>
             </div>
             <Button
@@ -104,6 +111,8 @@ export default function AddressesPage() {
           </div>
         </div>
 
+        <p className="mb-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">Əsas ünvanınız növbəti sifarişdə avtomatik seçilir. Adi çatdırılma pulsuzdur.</p>
+        {feedback && <p role="alert" className="mb-3 rounded-xl bg-red-50 p-3 text-sm text-red-800">{feedback}</p>}
         {/* Addresses List */}
         <div className="space-y-4">
           {addresses.length === 0 ? (
@@ -123,10 +132,10 @@ export default function AddressesPage() {
             addresses.map((address) => (
               <div
                 key={address.id}
-                className="bg-store-surface rounded-2xl shadow-lg shadow-slate-200/50 p-6 border border-ui-line"
+                className="bg-store-surface rounded-2xl shadow-lg shadow-slate-200/50 p-3 sm:p-6 border border-ui-line"
               >
-                <div className="flex items-start justify-between">
-                  <div className="flex-1">
+                <div className="flex flex-col sm:flex-row items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1 break-words">
                     <div className="flex items-center gap-3 mb-3">
                       <div className="w-12 h-12 bg-emerald-100 rounded-xl flex items-center justify-center">
                         <MapPin className="w-6 h-6 text-emerald-600" />
@@ -137,7 +146,7 @@ export default function AddressesPage() {
                           {address.isDefault && (
                             <span className="px-2 py-0.5 bg-emerald-100 text-emerald-700 rounded-full text-xs font-medium flex items-center gap-1">
                               <CheckCircle2 className="w-3 h-3" />
-                              Default
+                              Əsas ünvan
                             </span>
                           )}
                         </div>
@@ -155,14 +164,15 @@ export default function AddressesPage() {
                     </div>
                   </div>
 
-                  <div className="flex flex-col gap-2">
+                  <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:flex-col">
                     {!address.isDefault && (
                       <Button
                         variant="ghost"
                         size="sm"
+                        disabled={pendingId !== null}
                         onClick={() => handleSetDefault(address.id)}
                       >
-                        Default et
+                        Əsas ünvan et
                       </Button>
                     )}
                     <div className="flex gap-2">
@@ -170,6 +180,7 @@ export default function AddressesPage() {
                         variant="ghost"
                         size="sm"
                         iconOnly
+                        aria-label="Ünvanı redaktə et"
                         onClick={() => router.push(`/account/addresses/${address.id}/edit`)}
                       >
                         <Edit className="w-4 h-4" />
@@ -178,6 +189,8 @@ export default function AddressesPage() {
                         variant="ghost"
                         size="sm"
                         iconOnly
+                        aria-label="Ünvanı sil"
+                        disabled={pendingId !== null}
                         onClick={() => handleDelete(address)}
                       >
                         <Trash2 className="w-4 h-4 text-red-600" />
@@ -216,6 +229,7 @@ export default function AddressesPage() {
                 </Button>
                 <Button
                   variant="danger"
+                  disabled={pendingId !== null}
                   onClick={confirmDelete}
                   fullWidth
                 >
