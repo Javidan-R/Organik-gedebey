@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import Script from 'next/script';
+import { Analytics } from '@vercel/analytics/next';
 import './globals.css';
 
 import { APP_CONFIG } from '@/lib/config';
@@ -103,6 +104,7 @@ export default function RootLayout({
         <WebVitals />
         <ServiceWorkerRegister />
         <AppProviders>{children}</AppProviders>
+        <Analytics />
       </body>
     </html>
   );
