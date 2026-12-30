@@ -406,7 +406,7 @@ test('POS retry returns the same receipt and records stock and payment only once
 });
 test('staff roles keep seller operations separate and enforce assignment hierarchy', () => {
   const { assignableRoles, sellerCanOpen, WHATSAPP_STAFF_ROLES } = load('src/lib/auth/staff-roles.ts');
-  assert.equal(assignableRoles('SUPERADMIN').includes('ADMIN'), true);
+  assert.equal(assignableRoles('SUPERADMIN').includes('MANAGER'), true);
   assert.equal(assignableRoles('ADMIN').includes('ADMIN'), false);
   assert.equal(assignableRoles('ADMIN').includes('SELLER'), true);
   assert.deepEqual(assignableRoles('SELLER'), []);
@@ -542,7 +542,7 @@ test('fractional quantities and fabricated custom prices are rejected', async ()
 const { PATCH } = load('src/app/api/orders/[id]/status/route.ts');
 const { DELETE: deleteOrder } = load('src/app/api/orders/[id]/route.ts');
 const { POST: createCustomOrder } = load('src/app/api/admin/orders/custom/route.ts');
-const status = (id, value, cancellationReason, flags = {}) => PATCH({ json: async () => ({ status: value, cancellationReason, ...flags }) }, { params: Promise.resolve({ id }) });
+const status = async (id, value, cancellationReason, flags = {}) => { const previous = identity; identity = { ...identity, role: 'SUPERADMIN', type: 'admin' }; try { return await PATCH({ json: async () => ({ status: value, cancellationReason, ...flags }) }, { params: Promise.resolve({ id }) }); } finally { identity = previous; } };
 test('admin custom order stores accurate totals atomically', async () => {
   const data = { customerName: 'Müştəri', customerPhone: '+994501234567', deliveryMethod: 'delivery', address: 'Bakı, test küçəsi', items: [
     { productName: 'Bal', quantity: 3, price: 0.1 }, { productName: 'Pendir', quantity: 2, price: 2.35 },

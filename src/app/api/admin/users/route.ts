@@ -360,6 +360,8 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: 'Rol dəyişikliyi üçün səbəb göstərilməlidir' }, { status: 400 })
     }
 
+    if (roleChanging) await assertManagedPermission(session.user.role, 'users:assign-role');
+
     // Sanitize inputs — `role`/`reason` ayrıca `changeUserRole` service-ində
     const { reason: _reason, role: _role, ...persistable } = validatedData;
     const sanitizedUpdateData = {

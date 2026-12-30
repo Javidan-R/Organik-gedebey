@@ -5,7 +5,8 @@ import { matchesMediaSignature } from '@/lib/security/media-validation';
 import { logger } from '@/lib/logger';
 
 const MAX_SIZE = 10 * 1024 * 1024;
-const ROLES = ['ADMIN', 'SUPERADMIN', 'MANAGER'];
+// COURIER: yalnız çatdırılma təsdiq fotoşəkili üçün (təhlükəsizlik yoxlamaları eynidir)
+const ROLES = ['ADMIN', 'SUPERADMIN', 'MANAGER', 'COURIER'];
 function failure(error: unknown) {
   if (error instanceof AuthError) return NextResponse.json({ error: error.message }, { status: error.status });
   logger.error('Media operation failed', { error });

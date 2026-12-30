@@ -20,6 +20,7 @@
     "test:account": "node --test scripts/test-auth.cjs scripts/test-account-experience.cjs scripts/test-premium-account.cjs",
     "test:fresh": "node --test scripts/test-fresh-plans.cjs",
     "test:fresh:db": "node scripts/test-fresh-plans-db.cjs",
+    "migrate:loyalty": "node scripts/migrate-loyalty.cjs",
     "migrate:retail": "node scripts/migrate-retail.cjs",
     "test:retail": "node --test scripts/test-retail.cjs",
     "db:bootstrap": "node scripts/bootstrap-production.mjs",

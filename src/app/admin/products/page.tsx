@@ -1,5 +1,6 @@
 // src/app/admin/products/page.tsx
 'use client';
+import { Can } from '@/components/auth/Can';
 
 import Link from 'next/link';
 import { useMemo, useState, useCallback, useDeferredValue, useSyncExternalStore } from 'react';
@@ -235,15 +236,15 @@ export default function AdminProducts() {
               <span className="font-bold">{productsQuery.data ? activeProductCount : '—'}</span> · Arxiv:{' '}
               <span className="font-bold">{productsQuery.data ? archivedProductCount : '—'}</span>
             </div>
-            <Button type="button" variant="ghost" onClick={handleExportCsv}
+            <Can permission="reports:export"><Button type="button" variant="ghost" onClick={handleExportCsv}
               className="hidden sm:inline-flex items-center gap-1.5 px-3"
               title="Filtrlənmiş məhsulları CSV endir"
             >
               <Download className="h-4 w-4" /> <span className="hidden md:inline">CSV</span>
-            </Button>
-            <Button type="button" variant="primary" onClick={handleCreateNew} className="px-3 sm:px-4">
+            </Button></Can>
+            <Can permission="products:write"><Button type="button" variant="primary" onClick={handleCreateNew} className="px-3 sm:px-4">
               <Plus className="h-4 w-4" /> <span className="hidden sm:inline">Yeni məhsul</span><span className="sm:hidden">Yeni</span>
-            </Button>
+            </Button></Can>
           </div>
         </div>
       </header>
@@ -471,15 +472,15 @@ export default function AdminProducts() {
               </button>
             ))}
           </div>
-          <Button type="button" variant="primary" onClick={handleCreateNew}
+          <Can permission="products:write"><Button type="button" variant="primary" onClick={handleCreateNew}
             className="inline-flex items-center gap-1 px-3 py-2 text-xs"
           >
             <Plus className="h-3.5 w-3.5" /> Yeni
-          </Button>
+          </Button></Can>
         </div>
 
         {/* ── Toplu əməliyyat paneli ──────────────────────────── */}
-        {visibleSelectedIds.size > 0 && (
+        <Can permission="products:archive">{visibleSelectedIds.size > 0 && (
           <motion.div
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
@@ -518,6 +519,7 @@ export default function AdminProducts() {
           </motion.div>
         )}
 
+        </Can>
         {/* ── PRODUCT GRID / LIST ───────────────────────────────── */}
         <section className="min-h-80">
           {productsQuery.isError && !productsQuery.data ? (
@@ -572,9 +574,9 @@ export default function AdminProducts() {
                     <p className="mb-6 max-w-md text-sm text-slate-500">
                       Cari filtrlərə uyğun məhsul yoxdur.
                     </p>
-                    <Button variant="primary" onClick={handleCreateNew}>
+                    <Can permission="products:write"><Button variant="primary" onClick={handleCreateNew}>
                       <Plus className="h-4 w-4" /> Yeni Məhsul Yarat
-                    </Button>
+                    </Button></Can>
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -598,7 +600,7 @@ export default function AdminProducts() {
         </section>
 
         {/* Mobil FAB — sürətli məhsul yaratma */}
-        <button
+        <Can permission="products:write"><button
           type="button"
           onClick={handleCreateNew}
           className="admin-fab"
@@ -606,7 +608,7 @@ export default function AdminProducts() {
         >
           <Plus className="h-5 w-5" />
           Yeni məhsul
-        </button>
+        </button></Can>
 
         {/* Edit modal */}
         <AnimatePresence>

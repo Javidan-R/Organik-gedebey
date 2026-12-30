@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ROLE_PERMISSIONS, profileForRole, type Permission } from './permissions';
+import { ROLE_PERMISSIONS, profileForRole, hasPermission, type Permission } from './permissions';
 
 export const MANAGED_PERMISSIONS = ['users:manage', 'users:assign-role', 'inventory:read', 'inventory:intake', 'inventory:spoilage', 'inventory:write', 'reports:export', 'products:write', 'products:archive', 'categories:write', 'baskets:write', 'delivery:read', 'delivery:update-status', 'delivery:note', 'orders:read:assigned', 'orders:read', 'orders:update-status', 'orders:cancel', 'orders:create'] as const satisfies readonly Permission[];
 export const managedRoles = ['MANAGER', 'CASHIER', 'DELIVERY'] as const;
@@ -23,7 +23,7 @@ export function defaultRolePolicy(): RolePolicy {
 }
 export function policyAllows(role: string, permission: ManagedPermission, policy: RolePolicy): boolean {
   const profile = profileForRole(role);
-  return profile === 'OWNER' || Boolean(profile && policy[profile].includes(permission));
+  return profile === 'OWNER' || Boolean(profile && hasPermission(role, permission) && policy[profile].includes(permission));
 }
 
 export function isManagedPermission(permission: Permission | '*'): permission is ManagedPermission {

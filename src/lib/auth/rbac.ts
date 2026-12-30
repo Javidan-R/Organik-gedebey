@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, AuthError, type SessionUser } from '@/lib/auth';
 import { hasPermission, profileForRole, type Permission, type RbacRole } from '@/lib/auth/permissions';
 import { canAssignStaffRole, canManageAccount } from './staff-roles';
+import { isManagedPermission } from './role-policy';
+import { assertManagedPermission } from './role-policy-server';
 import { logAudit } from '@/lib/audit';
 
 export class ForbiddenError extends Error {
@@ -30,6 +32,7 @@ export async function requirePermission(
     if (!can(user.role, permission)) {
       return NextResponse.json({ error: 'Bu əməliyyata icazəniz yoxdur' }, { status: 403 });
     }
+    if (isManagedPermission(permission)) await assertManagedPermission(user.role, permission);
     return { user };
   } catch (error) {
     if (error instanceof AuthError) {

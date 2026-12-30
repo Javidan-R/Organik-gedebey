@@ -122,7 +122,13 @@ export function profileForRole(dbRole: string | null | undefined): RbacRole | nu
   return dbRole ? DB_ROLE_PROFILES[dbRole] ?? null : null;
 }
 
+const WAREHOUSE_PERMISSIONS: readonly Permission[] = [
+  'dashboard:read', 'products:read', 'categories:read', 'inventory:read',
+  'inventory:write', 'inventory:intake', 'inventory:spoilage', 'notifications:read',
+];
+
 export function hasPermission(dbRole: string | null | undefined, permission: Permission | '*'): boolean {
+  if (dbRole === 'WAREHOUSE_STAFF') return permission !== '*' && WAREHOUSE_PERMISSIONS.includes(permission);
   const profile = profileForRole(dbRole);
   if (!profile) return false;
   const granted = ROLE_PERMISSIONS[profile];

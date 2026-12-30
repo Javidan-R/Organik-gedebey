@@ -1,3 +1,4 @@
+import { creditOrderRewards } from '@/lib/services/orderRewards';
 import { assertManagedPermission } from '@/lib/auth/role-policy-server';
 // app/api/deliveries/route.ts
 import { NextRequest, NextResponse } from "next/server"
@@ -188,7 +189,8 @@ export async function PATCH(request: NextRequest) {
        panelindən gələn təhvil əməliyyatı order axınını tək yerdən idarə edir. */
     if (nextStatus === 'DELIVERED' && existing.status !== nextStatus) {
       await tx.update(orders).set({ status: 'DELIVERED', deliveredAt: new Date(), updatedAt: new Date() })
-        .where(and(eq(orders.id, existing.orderId), sql`${orders.status} NOT IN ('DELIVERED','CANCELLED','RETURNED')`))
+        .where(and(eq(orders.id, existing.orderId), sql`${orders.status} NOT IN ('DELIVERED','CANCELLED','REFUNDED')`))
+      await creditOrderRewards(tx, existing.orderId);
     }
 
     return updated;

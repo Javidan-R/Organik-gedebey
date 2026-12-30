@@ -1,5 +1,8 @@
 'use client';
 
+import { useQuery } from '@tanstack/react-query';
+import { adminFetch } from '@/lib/fetch-admin';
+import { isManagedPermission, type RolePolicy } from '@/lib/auth/role-policy';
 import { Fragment, useState } from 'react';
 import { RolePolicyEditor } from '@/components/auth/RolePolicyEditor';
 import Link from 'next/link';
@@ -35,12 +38,12 @@ const ACTION_LABELS: Record<string, string> = {
   'daily-summary': 'Günlük yekuna baxmaq', export: 'İxrac etmək',
 };
 const permLabel = (p: string) => ACTION_LABELS[p.split(':').at(-1)!] ?? p;
-const grantedTo = (role: RbacRole, permission: Permission) => {
-  const granted = ROLE_PERMISSIONS[role];
-  return granted === '*' || granted.includes(permission);
-};
-
 export default function RolesPage() {
+  const policy = useQuery({ queryKey: ['role-policy'], queryFn: () => adminFetch<{ policy: RolePolicy }>('/api/admin/users/permissions'), staleTime: 15000, refetchInterval: 30000 });
+  const grantedTo = (role: RbacRole, permission: Permission) => {
+    const granted = ROLE_PERMISSIONS[role];
+    return granted === '*' || (granted.includes(permission) && (!isManagedPermission(permission) || Boolean(policy.data?.policy && role !== 'OWNER' && policy.data.policy[role].includes(permission))));
+  };
   const [selected, setSelected] = useState<RbacRole>('MANAGER');
   const [onlyAllowed, setOnlyAllowed] = useState(false);
   const [search, setSearch] = useState('');
@@ -62,6 +65,7 @@ export default function RolesPage() {
         </div>
       </header>
 
+      {policy.isError && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm">Cari icazə konfiqurasiyası yüklənmədi.</p>}
       <RolePolicyEditor />
       {/* Rol kartları */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -69,8 +73,7 @@ export default function RolesPage() {
           const meta = ROLE_META[role];
           const Icon = meta.icon;
           const dbRoles = Object.entries(DB_ROLE_PROFILES).filter(([, p]) => p === role).map(([r]) => r);
-          const granted = ROLE_PERMISSIONS[role];
-          const count = granted === '*' ? PERMISSIONS.length : granted.length;
+          const count = PERMISSIONS.filter(permission => grantedTo(role, permission)).length;
           return (
             <button type="button" key={role} aria-pressed={selected === role} onClick={() => setSelected(role)} className={`rounded-2xl border-2 p-4 text-left transition-shadow ${meta.cls} ${selected === role ? 'ring-2 ring-slate-800 ring-offset-2' : ''}`}>
               <div className="flex items-center gap-2">
@@ -120,8 +123,7 @@ export default function RolesPage() {
                   <tr key={perm} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/60">
                     <td className="px-4 py-2 font-semibold text-slate-700">{permLabel(perm)}</td>
                     {roles.map(r => {
-                      const granted = ROLE_PERMISSIONS[r];
-                      const ok = granted === '*' || granted.includes(perm);
+                      const ok = grantedTo(r, perm);
                       return (
                         <td key={r} className="px-3 py-2 text-center">
                           {ok

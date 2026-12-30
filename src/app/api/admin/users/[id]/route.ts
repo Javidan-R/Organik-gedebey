@@ -130,6 +130,8 @@ export async function PUT(
       return NextResponse.json({ error: 'Rol dəyişikliyi üçün səbəb göstərilməlidir' }, { status: 400 })
     }
 
+    if (roleChange) await assertManagedPermission(session.user.role, 'users:assign-role');
+
     // Sanitize inputs — `role`/`reason` ayrıca `changeUserRole` service-ində
     // 처리 olunur (bir mənbə: qaydalar + audit + session invalidate).
     const { reason: _reason, role: _role, ...persistable } = validatedData;

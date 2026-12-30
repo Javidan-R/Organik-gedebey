@@ -1,6 +1,7 @@
 'use client';
 
 import { type OrderStatusRequest } from '@/lib/commerce/admin-order-action';
+import { usePermissions } from '@/hooks/usePermissions';
 import { useState } from 'react';
 import { OrderActionDialog, type OrderActionSelection } from '@/components/admin/orders/OrderActionDialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -81,7 +82,8 @@ export default function AdminOrderDetailPage() {
   const fulfillment = order && fulfillmentSummary(order);
   const pickup = Boolean(order && isPickupOrder(order));
   const MethodIcon = pickup ? Clock : MapPin;
-  const transitions = order ? availableOrderActions(order) : [];
+  const { can, isDelivery } = usePermissions();
+  const transitions = order && !isDelivery ? availableOrderActions(order).filter(status => can(status === 'CANCELLED' ? 'orders:cancel' : 'orders:update-status')) : [];
 
   return (
     <main className="admin-page-enter mx-auto max-w-5xl space-y-5 p-4 sm:p-6">
@@ -123,7 +125,7 @@ export default function AdminOrderDetailPage() {
               className={`min-h-11 rounded-xl border px-3 py-2 text-xs font-semibold disabled:opacity-50 ${status === 'CANCELLED' ? 'border-red-200 text-red-800' : 'border-emerald-200 text-emerald-900'}`}>
               {orderActionLabel(status, pickup)}
             </button>)}
-            {order.pickupSlotId && order.pickupStatus === 'READY' && pickupWindowEnded(order) && (
+            {can('orders:cancel') && order.pickupSlotId && order.pickupStatus === 'READY' && pickupWindowEnded(order) && (
               <button type="button" disabled={updateStatus.isPending} className="min-h-11 rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold"
                 onClick={() => setAction({ orders: [order], status: 'CANCELLED', expired: true })}>Təhvil müddəti bitib</button>
             )}

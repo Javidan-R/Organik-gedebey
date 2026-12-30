@@ -1,3 +1,7 @@
+import { requireAdminAuth, AuthError } from '@/lib/auth';
+import { requirePermissionPage, permissionForAdminPath } from '@/lib/auth/page-permissions';
+import { isManagedPermission } from '@/lib/auth/role-policy';
+import { assertManagedPermission } from '@/lib/auth/role-policy-server';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { verifyAdminToken, COOKIE_ADMIN } from '@/lib/auth/jwt';
@@ -80,6 +84,18 @@ export async function proxy(request: NextRequest) {
     return response;
   }
 
+  if (pathname.startsWith('/admin/') || pathname === '/admin') {
+    try {
+      const { user } = await requireAdminAuth(request);
+      if (!requirePermissionPage(user.role, pathname)) return NextResponse.redirect(new URL('/admin/forbidden', request.url));
+      const permission = user.role === 'COURIER' && pathname.startsWith('/admin/orders') ? 'orders:read:assigned' : permissionForAdminPath(pathname);
+      if (permission && isManagedPermission(permission)) await assertManagedPermission(user.role, permission);
+    } catch (error) {
+      if (error instanceof AuthError && error.status === 401) { const response = NextResponse.redirect(new URL('/admin/login', request.url)); response.cookies.delete(COOKIE_ADMIN); return response; }
+      if (error instanceof AuthError && error.status === 403) return NextResponse.redirect(new URL('/admin/forbidden', request.url));
+      return new NextResponse('İdarəetmə bağlantısı müvəqqəti əlçatan deyil', { status: 503 });
+    }
+  }
   // 4. Token valid — security headers əlavə et
   const response = NextResponse.next();
 

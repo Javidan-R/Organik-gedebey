@@ -2,7 +2,7 @@
 
 import { useStoredText } from '@/hooks/useBrowserValue';
 import { useHydrated } from '@/hooks/useHydrated';
-import { SELLER_HOME, sellerCanOpen } from '@/lib/auth/staff-roles';
+import { adminRoleHome, requirePermissionPage } from '@/lib/auth/page-permissions';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -34,7 +34,7 @@ function AdminLoginForm() {
   const locked = useRef(false);
   const form = useRef<HTMLFormElement>(null);
   const focusInvalid = () => requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus());
-  useEffect(() => { if (existingAdmin && !checking) window.location.replace(safeReturnPath(params.get('next') || params.get('callbackUrl'), '/admin/dashboard', true)); }, [existingAdmin, checking, params]);
+  useEffect(() => { if (existingAdmin && !checking) { const next = safeReturnPath(params.get('next') || params.get('callbackUrl'), adminRoleHome(existingAdmin.role), true); window.location.replace(requirePermissionPage(existingAdmin.role, new URL(next, window.location.origin).pathname) ? next : adminRoleHome(existingAdmin.role)); } }, [existingAdmin, checking, params]);
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (locked.current || remaining > 0) return;
@@ -45,8 +45,8 @@ function AdminLoginForm() {
       const response = await requestJson<{ success: boolean; user?: { role: string } }>('/api/admin/login', { method: 'POST', body: parsed.data });
       if (!response.success) throw new Error('Daxil olmaq mümkün olmadı');
       try { if (rememberEmail) localStorage.setItem('yaylaq.admin.email', parsed.data.email); else localStorage.removeItem('yaylaq.admin.email'); } catch {}
-      const next = safeReturnPath(params.get('next') || params.get('callbackUrl'), '/admin/dashboard', true);
-      window.location.replace(response.user?.role === 'SELLER' && !sellerCanOpen(new URL(next, window.location.origin).pathname) ? SELLER_HOME : next);
+      const next = safeReturnPath(params.get('next') || params.get('callbackUrl'), adminRoleHome(response.user?.role), true);
+      window.location.replace(requirePermissionPage(response.user?.role, new URL(next, window.location.origin).pathname) ? next : adminRoleHome(response.user?.role));
     } catch (failure) {
       startCooldown(failure);
       setError(failure instanceof Error ? failure.message : 'Bağlantı xətası');

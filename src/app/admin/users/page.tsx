@@ -3,7 +3,8 @@
 
 'use client';
 
-import { ACCOUNT_ROLES, ROLE_LABELS, assignableRoles } from '@/lib/auth/staff-roles';
+import { usePermissions } from '@/hooks/usePermissions';
+import { ACCOUNT_ROLES, ROLE_LABELS, assignableRoles, canManageAccount } from '@/lib/auth/staff-roles';
 import { adminFetch, adminRequest } from '@/lib/fetch-admin';
 import { useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -85,6 +86,7 @@ const formatPhone = (p: string | null) => {
 export default function UsersPage() {
   const router = useRouter();
   const { user: adminUser } = useAdminAuth();
+  const { can } = usePermissions();
   
   const client = useQueryClient();
   const [searchQuery, setSearchQuery] = useState('');
@@ -237,7 +239,7 @@ export default function UsersPage() {
             size="sm"
             leftIcon={<Plus className="w-4 h-4" />}
             onClick={() => router.push('/admin/users/new')}
-            disabled={assignableRoles(adminUser?.role ?? '').length === 0}
+            disabled={!can('users:manage') || !can('users:assign-role') || assignableRoles(adminUser?.role ?? '').length === 0}
           >
             Yeni İstifadəçi
           </Button>
@@ -500,7 +502,7 @@ export default function UsersPage() {
                         iconOnly
                         aria-label={user.isBlocked ? "Bloku aç" : "Blokla"}
                         onClick={() => mutation.mutate({ user, type: 'block' })}
-                        disabled={mutation.isPending || list.isPlaceholderData || user.id === adminUser?.id || !assignableRoles(adminUser?.role ?? '').some(role => role === user.role)}
+                        disabled={mutation.isPending || list.isPlaceholderData || user.id === adminUser?.id || !can('users:manage') || !canManageAccount(adminUser?.role ?? '', user.role)}
                       >
                         {user.isBlocked ? (
                           <UserCheck className="w-4 h-4 text-emerald-600" />
@@ -514,7 +516,7 @@ export default function UsersPage() {
                         iconOnly
                         aria-label="İstifadəçini sil"
                         onClick={() => { mutation.reset(); setUserToDelete(user); }}
-                        disabled={mutation.isPending || list.isPlaceholderData || user.id === adminUser?.id || !assignableRoles(adminUser?.role ?? '').some(role => role === user.role)}
+                        disabled={mutation.isPending || list.isPlaceholderData || user.id === adminUser?.id || !can('users:manage') || !canManageAccount(adminUser?.role ?? '', user.role)}
                       >
                         <Trash2 className="w-4 h-4 text-red-600" />
                       </Button>

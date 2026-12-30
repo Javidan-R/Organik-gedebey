@@ -4,6 +4,7 @@ import {
 } from '../permissions';
 import { canAssignRole, canManageUser } from '../rbac';
 import { courierCanOpen, sellerCanOpen } from '../staff-roles';
+import { permissionsForAdminPath, requirePermissionPage } from '../page-permissions';
 
 describe('RBAC permission catalog', () => {
   it('defines unique resource:action permissions', () => {
@@ -91,5 +92,105 @@ describe('courier/seller page guards', () => {
   it('seller stays on POS and whatsapp inbox', () => {
     expect(sellerCanOpen('/admin/sales/new')).toBe(true);
     expect(sellerCanOpen('/admin/deliveries')).toBe(false);
+  });
+});
+
+describe('admin page permissions', () => {
+  it('maps sensitive pages to permissions', () => {
+    expect(permissionsForAdminPath('/admin/users')).toEqual(['users:read']);
+    expect(permissionsForAdminPath('/admin/users/roles')).toEqual(['users:read']);
+    expect(permissionsForAdminPath('/admin/users/123')).toEqual(['users:read']);
+    expect(permissionsForAdminPath('/admin/deliveries')).toEqual(['delivery:read']);
+    expect(permissionsForAdminPath('/admin/orders')).toEqual(['orders:read', 'orders:read:assigned']);
+    expect(permissionsForAdminPath('/admin/finance')).toEqual(['finance:read']);
+    expect(permissionsForAdminPath('/admin/inventory/intake')).toEqual(['inventory:intake']);
+    expect(permissionsForAdminPath('/admin/dashboard')).toBeNull();
+  });
+
+  it('OWNER opens every mapped page', () => {
+    for (const path of ['/admin/users', '/admin/deliveries', '/admin/finance', '/admin/inventory/intake']) {
+      expect(requirePermissionPage('SUPERADMIN', path)).toBe(true);
+    }
+  });
+
+  it('CASHIER cannot open users/inventory-write pages (finance:read var)', () => {
+    expect(requirePermissionPage('SELLER', '/admin/users')).toBe(false);
+    expect(requirePermissionPage('SELLER', '/admin/users/roles')).toBe(false);
+    expect(requirePermissionPage('SELLER', '/admin/inventory/intake')).toBe(false);
+    expect(requirePermissionPage('SELLER', '/admin/inventory/spoilage')).toBe(false);
+    expect(requirePermissionPage('SELLER', '/admin/expenses')).toBe(false); // finance:expenses yoxdur
+    // CASHIER-in finance:read icazəsi var — ümumi maliyyə oxunuşuna icazə verilir
+    expect(requirePermissionPage('SELLER', '/admin/finance')).toBe(true);
+    expect(requirePermissionPage('SELLER', '/admin/orders')).toBe(true);
+    expect(requirePermissionPage('SELLER', '/admin/sales/new')).toBe(true);
+  });
+
+  it('DELIVERY can open deliveries but not users/finance', () => {
+    expect(requirePermissionPage('COURIER', '/admin/deliveries')).toBe(true);
+    expect(requirePermissionPage('COURIER', '/admin/users')).toBe(false);
+    expect(requirePermissionPage('COURIER', '/admin/finance')).toBe(false);
+    expect(requirePermissionPage('COURIER', '/admin/orders')).toBe(true); // orders:read:assigned ilə keçır
+  });
+
+  it('MANAGER opens operational pages but not users:manage-level restrictions beyond read', () => {
+    expect(requirePermissionPage('MANAGER', '/admin/users')).toBe(true);   // users:read var
+    expect(requirePermissionPage('MANAGER', '/admin/finance')).toBe(true); // finance:read var
+    expect(requirePermissionPage('MANAGER', '/admin/inventory/intake')).toBe(true);
+  });
+});
+
+describe('page policy by staff role', () => {
+  const { requirePermissionPage, adminRoleHome } = require('../page-permissions') as typeof import('../page-permissions');
+  it('owner can open all staff workspaces', () => {
+    expect(requirePermissionPage('SUPERADMIN', '/admin/users/roles')).toBe(true);
+    expect(requirePermissionPage('SUPERADMIN', '/admin/finance')).toBe(true);
+    expect(requirePermissionPage('SUPERADMIN', '/admin/settings')).toBe(true);
+  });
+  it('manager has stock and sales but not audit-only pages', () => {
+    expect(requirePermissionPage('MANAGER', '/admin/inventory/intake')).toBe(true);
+    expect(requirePermissionPage('MANAGER', '/admin/orders')).toBe(true);
+    expect(requirePermissionPage('MANAGER', '/admin/errors')).toBe(false);
+  });
+  it('cashier and courier have separate entry points', () => {
+    expect(adminRoleHome('SELLER')).toBe('/admin/sales/new');
+    expect(requirePermissionPage('SELLER', '/admin/users')).toBe(false);
+    expect(adminRoleHome('COURIER')).toBe('/admin/deliveries');
+    expect(requirePermissionPage('COURIER', '/admin/orders/new')).toBe(false);
+    expect(requirePermissionPage('COURIER', '/admin/orders/123')).toBe(true);
+  });
+});
+
+describe('dynamic role policy boundaries', () => {
+  const { defaultRolePolicy, policyAllows, rolePolicySchema, policyRevision, policyChanges, upgradeRolePolicy } = require('../role-policy') as typeof import('../role-policy');
+  it('never grants warehouse staff employee or finance access', () => {
+    const policy = defaultRolePolicy();
+    expect(policyAllows('WAREHOUSE_STAFF', 'inventory:intake', policy)).toBe(true);
+    expect(policyAllows('WAREHOUSE_STAFF', 'users:manage', policy)).toBe(false);
+    expect(policyAllows('WAREHOUSE_STAFF', 'reports:export', policy)).toBe(false);
+  });
+  it('owner remains privileged while cashier sales can be revoked', () => {
+    const policy = defaultRolePolicy();
+    policy.CASHIER = policy.CASHIER.filter(permission => permission !== 'orders:create');
+    expect(policyAllows('SELLER', 'orders:create', policy)).toBe(false);
+    expect(policyAllows('SUPERADMIN', 'orders:create', policy)).toBe(true);
+  });
+  it('rejects elevated courier permissions', () => {
+    const policy = defaultRolePolicy();
+    policy.DELIVERY.push('users:manage');
+    expect(rolePolicySchema.safeParse(policy).success).toBe(false);
+  });
+  it('computes stable revisions and exact audit changes', () => {
+    const before = defaultRolePolicy();
+    const after = structuredClone(before);
+    after.MANAGER.reverse();
+    expect(policyRevision(before)).toBe(policyRevision(after));
+    after.MANAGER = after.MANAGER.filter(permission => permission !== 'users:manage');
+    expect(policyChanges(before, after)).toEqual([{ role: 'MANAGER', permission: 'users:manage', enabled: false }]);
+    expect(policyRevision(before)).not.toBe(policyRevision(after));
+  });
+  it('retains revoked permissions when upgrading legacy policies', () => {
+    const policy = defaultRolePolicy();
+    policy.MANAGER = [];
+    expect(upgradeRolePolicy(policy, 11).MANAGER).not.toContain('users:manage');
   });
 });

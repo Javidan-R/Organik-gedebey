@@ -23,7 +23,7 @@ import { requireCsrf } from '@/lib/csrf';
 import { moveOrderInventory } from '@/lib/services/orderInventory';
 import { CommerceError } from '@/lib/commerce/errors';
 import { sendRealtimeNotification } from '@/lib/pusher/server';
-import { bonusEarnQepik, BONUS_EARN_PERCENT } from '@/lib/commerce/bonus';
+import { creditOrderRewards } from '@/lib/services/orderRewards';
 import { computePointsFromOrderTotal } from '@/lib/loyalty';
 
 const updateStatusSchema = z.object({
@@ -285,39 +285,7 @@ export async function PATCH(
             await tx.update(orders).set({ paymentStatus: 'PAID' }).where(eq(orders.id, id));
           }
 
-          /* Bonus + xal: təhvil olunmuş sifarişin 5%-i bonus balansına,
-             xal ise loyaltyPoints-ə yazılır. EARN jurnalı ilə
-             idempotentdir — statusun geri qaytarılıb yenidən
-             DELIVERED olması bonusu ikiqat yazmır. */
-          if (order.userId) {
-            const earn = bonusEarnQepik(Number(order.total));
-            const points = computePointsFromOrderTotal(Number(order.total));
-            const [existingEarn] = await tx
-              .select({ id: bonusTransactions.id })
-              .from(bonusTransactions)
-              .where(and(eq(bonusTransactions.orderId, id), eq(bonusTransactions.kind, 'EARN')))
-              .limit(1);
-            if (!existingEarn && (earn > 0 || points > 0)) {
-              const [profile] = await tx
-                .update(users)
-                .set({
-                  bonusBalance: sql`${users.bonusBalance} + ${earn}`,
-                  loyaltyPoints: sql`${users.loyaltyPoints} + ${points}`,
-                })
-                .where(eq(users.id, order.userId))
-                .returning({ bonusBalance: users.bonusBalance });
-              if (earn > 0) {
-                await tx.insert(bonusTransactions).values({
-                  userId: order.userId,
-                  orderId: id,
-                  kind: 'EARN',
-                  amount: earn,
-                  balanceAfter: profile?.bonusBalance ?? earn,
-                  note: `Sifariş #${order.orderNumber} — ${BONUS_EARN_PERCENT}% bonus`,
-                });
-              }
-            }
-          }
+          await creditOrderRewards(tx, id);
         }
 
         if (

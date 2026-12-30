@@ -4,11 +4,18 @@ import { Redis } from '@upstash/redis';
 let redis: Redis | null = null;
  
 export function getRedisClient() {
-  if (!redis && process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
-    redis = new Redis({
-      url: process.env.UPSTASH_REDIS_REST_URL,
-      token: process.env.UPSTASH_REDIS_REST_TOKEN,
-    });
+  if (redis === null && process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
+    try {
+      const url = process.env.UPSTASH_REDIS_REST_URL;
+      const host = new URL(url).hostname;
+      // Placeholder/typo URL-lər (məs. "https://...") Upstash client-də
+      // UrlError atır — real host tələb et, olmursa cache sadəcə söndürülür.
+      if (new URL(url).protocol === 'https:' && host.includes('.') && !host.startsWith('...')) {
+        redis = new Redis({ url, token: process.env.UPSTASH_REDIS_REST_TOKEN });
+      }
+    } catch {
+      redis = null;
+    }
   }
   return redis;
 }

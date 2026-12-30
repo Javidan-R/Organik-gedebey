@@ -1,4 +1,5 @@
 'use client';
+import { AccountRewardCard } from '@/components/account/AccountRewardCard';
 import { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -28,6 +29,7 @@ export default function AccountPage() {
     </div>
   </section>
   <AccountOffers key={user.id} userId={user.id} preview />
+  <AccountRewardCard userId={user.id} />
   <AccountOverviewStats />
   <AccountOrderSnapshot userId={user.id} />
   <section className="account-panel"><div className="account-panel-heading"><div><h2>Hesabınızı tamamlayın</h2><p>Profil və ünvan məlumatları növbəti sifarişinizi asanlaşdırır.</p></div><b>{Math.round(complete/3*100)}%</b></div><div className="account-completion-bar"><span style={{width:`${complete/3*100}%`}}/></div><div className="account-completion-items">{[{done:!!user.firstName&&!!user.lastName,label:'Ad və soyad',href:'/account/settings'},{done:!!user.phone,label:'Telefon',href:'/account/settings'},{done:!!user.addresses?.length,label:'Çatdırılma ünvanı',href:'/account/addresses'}].map(item=><Link key={item.label} href={item.href}><span className={item.done?'is-complete':''}>{item.done?<Check size={13}/>:<span/>}</span>{item.label}<ArrowRight size={13}/></Link>)}</div></section>

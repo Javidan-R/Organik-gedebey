@@ -18,14 +18,14 @@ export function usePermissions() {
     return {
       role,
       profile,
-      loading,
+      loading: loading || (Boolean(user) && role !== 'SUPERADMIN' && policy.isPending),
       can: (permission: Permission | '*') => hasPermission(role, permission) && (role === 'SUPERADMIN' || !isManagedPermission(permission) || !!(role && policy.data && policyAllows(role, permission, policy.data.policy))),
       isOwner: profile === 'OWNER',
       isManager: profile === 'MANAGER',
       isCashier: profile === 'CASHIER',
       isDelivery: profile === 'DELIVERY',
     };
-  }, [user?.role, loading, policy.data]);
+  }, [user?.role, loading, policy.data, policy.isPending]);
 }
 
 export type Permissions = ReturnType<typeof usePermissions>;

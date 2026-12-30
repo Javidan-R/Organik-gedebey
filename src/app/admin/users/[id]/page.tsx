@@ -3,6 +3,7 @@
 
 'use client';
 
+import { CustomerLoyaltyPanel } from '@/components/admin/users/CustomerLoyaltyPanel';
 import { UserSecurityHistory } from '@/components/auth/UserSecurityHistory';
 import { canManageAccount } from '@/lib/auth/staff-roles';
 import { useState } from 'react';
@@ -28,6 +29,7 @@ import {
 import { adminFetch } from '@/lib/fetch-admin';
 import { analyticsMoney } from '@/lib/analytics/contracts';
 import { fulfillmentSummary, isPickupOrder, orderDate, orderStatusLabel, type OrderOverview } from '@/lib/commerce/order-view';
+import { usePermissions } from '@/hooks/usePermissions';
 import { useAdminAuth } from '@/hooks/useAdminAuth';
 import { assignableRoles, ROLE_LABELS } from '@/lib/auth/staff-roles';
 import { Input } from '@/components/atoms/input';
@@ -59,6 +61,7 @@ type User = {
 export default function UserDetailPage() {
   const router = useRouter();
   const { user: staff } = useAdminAuth();
+  const { can } = usePermissions();
   const params = useParams();
   const userId = params.id as string;
   
@@ -166,8 +169,8 @@ export default function UserDetailPage() {
     );
   }
 
-  const canManage = canManageAccount(staff?.role ?? '', user.role);
-  const canEdit = canManage || (staff?.id === user.id && ['ADMIN', 'SUPERADMIN'].includes(staff.role));
+  const canManage = can('users:manage') && canManageAccount(staff?.role ?? '', user.role);
+  const canEdit = canManage;
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -297,6 +300,7 @@ export default function UserDetailPage() {
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Rol</label>
                   <select
+                    disabled={!canManage || !can('users:assign-role')}
                     value={editData.role}
                     onChange={(e) => setEditData({ ...editData, role: e.target.value })}
                     className="w-full px-4 py-3 rounded-ui-sm border-2 border-slate-300 bg-ui-surface text-ui-ink focus:outline-none focus:border-emerald-500"
@@ -450,6 +454,7 @@ export default function UserDetailPage() {
             <Link href={`/admin/orders?userId=${user.id}`} className="mt-3 inline-block text-sm font-semibold text-emerald-800 underline">Bütün sifarişlərə bax</Link>
           </section>
 
+          {user.role === 'CUSTOMER' && canManage && <CustomerLoyaltyPanel userId={user.id} />}
           {(canManage || staff?.id === user.id) && <UserSecurityHistory userId={user.id} />}
           {canManage && <section className="rounded-ui border border-ui-line bg-ui-surface p-6">
             <h3 className="mb-4 text-lg font-bold text-slate-900">Hesab əməliyyatları</h3>

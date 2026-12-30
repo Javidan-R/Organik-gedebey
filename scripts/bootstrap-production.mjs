@@ -23,9 +23,11 @@ async function bootstrap() {
         '../drizzle/manual/011_fresh_requests.sql',
         '../drizzle/manual/017_product_video.sql',
         '../drizzle/manual/018_product_details.sql',
+        '../drizzle/manual/020_bonus_loyalty.sql',
+        '../drizzle/manual/022_points_conversion.sql',
         ...retailMigrations.map(version => `../prisma/migrations/${version}/migration.sql`),
       ]) {
-        await tx.unsafe(readFileSync(new URL(file, import.meta.url), 'utf8'));
+        await tx.unsafe(readFileSync(new URL(file, import.meta.url), 'utf8').replace(/^\s*BEGIN;\s*/i, '').replace(/\s*COMMIT;\s*$/i, ''));
       }
       // An empty schema can build these indexes inside its bootstrap transaction.
       for (const file of ['010_catalog_read_indexes.sql', '015_order_scope_indexes.sql']) {

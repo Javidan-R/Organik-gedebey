@@ -27,7 +27,8 @@ type Loyalty = {
     points: number; tier: string; totalOrders: number; deliveredOrders: number;
     totalSpent: number; nextTier: string | null; pointsToNext: number; nextThreshold: number | null;
   };
-  bonus: { balance: number; earned: number; spent: number; converted: number; pointsConverted: number; reversed: number; restored: number; transactions: BonusTransaction[] };
+  bonus: { balance: number; pending: number; earned: number; spent: number; converted: number; pointsConverted: number; reversed: number; restored: number; transactions: BonusTransaction[] };
+  history: { page: number; limit: number; total: number; totalPages: number };
   measuredAt: string;
 };
 
@@ -55,10 +56,11 @@ function formatDate(iso: string) {
 export default function LoyaltyPage() {
   const { user } = useAuth();
   const [historyFilter, setHistoryFilter] = useState<BonusTransaction['kind'] | 'all'>('all');
+  const [page, setPage] = useState(1);
   const query = useQuery({
-    queryKey: ['account-loyalty', user?.id],
+    queryKey: ['account-loyalty', user?.id, historyFilter, page],
     enabled: !!user?.id,
-    queryFn: ({ signal }) => requestJson<Loyalty>('/api/account/loyalty', { signal, cache: 'no-store' }),
+    queryFn: ({ signal }) => requestJson<Loyalty>('/api/account/loyalty?' + new URLSearchParams({ kind: historyFilter, page: String(page) }), { signal, cache: 'no-store' }),
     staleTime: 30_000,
     retry: false,
   });
@@ -68,7 +70,7 @@ export default function LoyaltyPage() {
   const history = (bonus?.transactions ?? []).filter(tx => historyFilter === 'all' || tx.kind === historyFilter);
   const tier = loyalty ? TIERS.find(t => t.name === loyalty.tier) : undefined;
   const progressPct = loyalty?.nextThreshold
-    ? Math.min(100, Math.round((loyalty.points / loyalty.nextThreshold) * 100))
+    ? Math.max(0, Math.min(100, Math.round((loyalty.points / loyalty.nextThreshold) * 100)))
     : 100;
 
   return (
@@ -141,6 +143,7 @@ export default function LoyaltyPage() {
             <p className="mt-3 text-sm text-slate-600">Cəmi {bonus.pointsConverted ?? 0} xal bonusa çevrilib.</p>
             {bonus.balance < 0 && <p role="status" className="mt-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">Qaytarılmış sifarişlərdən {analyticsMoney(-bonus.balance)} bonus düzəlişi qalır. Yeni qazanılan bonuslar əvvəlcə bu məbləği ödəyəcək.</p>}
           </section>
+          <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4"><h2 className="font-bold text-amber-950">Gözlənilən bonus</h2><strong className="mt-1 block text-2xl text-amber-950">{formatBonus(Math.round(bonus.pending * 100))}</strong><p className="mt-1 text-sm text-amber-900">Aktiv sifarişlər ödənildikdən və təhvil verildikdən sonra balansınıza əlavə olunur.</p><Link href="/account/orders" className="mt-2 inline-flex min-h-11 items-center text-sm font-bold text-amber-950 underline">Sifarişləri izlə</Link></section>
           <BonusCalculator balance={bonus.balance} />
           <PointsConversion points={loyalty.points} />
           {/* ── Xal səviyyəsi ─────────────────────────────────── */}
@@ -192,7 +195,7 @@ export default function LoyaltyPage() {
                 <p>Son əməliyyatlar — qazanma, istifadə və qaytarma.</p>
               </div>
             </div>
-            <label className="mt-3 grid gap-1 text-sm font-semibold">Əməliyyat növü<select className="min-h-11 rounded-xl border px-3" value={historyFilter} onChange={e => setHistoryFilter(e.target.value as typeof historyFilter)}><option value="all">Hamısı</option>{Object.entries(BONUS_KIND_LABELS).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}</select></label>
+            <label className="mt-3 grid gap-1 text-sm font-semibold">Əməliyyat növü<select className="min-h-11 rounded-xl border px-3" value={historyFilter} onChange={e => { setHistoryFilter(e.target.value as typeof historyFilter); setPage(1); }}><option value="all">Hamısı</option>{Object.entries(BONUS_KIND_LABELS).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}</select></label>
             {history.length === 0 ? (
               <p className="mt-3 rounded-xl bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
                 Seçilən növ üzrə bonus əməliyyatı yoxdur.
@@ -229,6 +232,7 @@ export default function LoyaltyPage() {
                 })}
               </ul>
             )}
+            {data.history && <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm"><button type="button" disabled={page <= 1 || query.isFetching} onClick={() => setPage(value => value - 1)} className="min-h-11 rounded-xl border px-3 disabled:opacity-40">Əvvəlki</button><span>{data.history.total} əməliyyat · {page}/{data.history.totalPages}</span><button type="button" disabled={page >= data.history.totalPages || query.isFetching} onClick={() => setPage(value => value + 1)} className="min-h-11 rounded-xl border px-3 disabled:opacity-40">Növbəti</button></div>}
           </section>
 
           <p className="account-insight-footnote">

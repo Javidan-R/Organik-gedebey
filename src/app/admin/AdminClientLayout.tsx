@@ -2,6 +2,9 @@
 "use client";
 
 import { PageContent } from '@/components/ui/templates/PageContent';
+import { requirePermissionPage, permissionForAdminPath } from '@/lib/auth/page-permissions';
+import { Can } from '@/components/auth/Can';
+import { usePermissions } from '@/hooks/usePermissions';
 import { ROLE_LABELS, SELLER_HOME, sellerCanOpen, COURIER_HOME, courierCanOpen } from '@/lib/auth/staff-roles';
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -56,6 +59,7 @@ type GroupedNavItem = {
 // Navigation Items
 // ============================================================
 const navItems: NavItem[] = [
+  { id: "workspace", href: "/admin/workspace", label: "İş məkanım", icon: <LayoutDashboard className="w-4 h-4" />, type: "link" },
   { id: "dash", href: "/admin/dashboard", label: "Dashboard", icon: <LayoutDashboard className="w-4 h-4" />, type: "link" },
   { id: "fresh-today", href: "/admin/fresh-today", label: "Bugün Gələnlər", icon: <Calendar className="w-4 h-4" />, type: "link" },
   { id: "store-order", href: "/admin/store-order", label: "Sabahkı Sifariş", icon: <CalendarClock className="w-4 h-4" />, type: "link" },
@@ -82,6 +86,7 @@ const navItems: NavItem[] = [
   { id: "expenses", href: "/admin/expenses", label: "Xərclər", icon: <CreditCard className="w-4 h-4" />, type: "group-link", groupId: "finance" },
   { id: "daily-sum", href: "/admin/summary/daily", label: "Günlük Hesabat", icon: <TrendingUp className="w-4 h-4" />, type: "group-link", groupId: "finance" },
   { id: "users", href: "/admin/users", label: "İstifadəçilər", icon: <UserRoundCheck className="w-4 h-4" />, type: "link", badgeKey: "activeUsers" },
+  { id: "loyalty", href: "/admin/loyalty", label: "Bonus uçotu", icon: <ClipboardList className="w-4 h-4" />, type: "link" },
   { id: "user-roles", href: "/admin/users/roles", label: "Rol matrisi", icon: <ShieldCheck className="w-4 h-4" />, type: "link" },
   { id: "about-us", href: "/admin/about-us", label: "Haqqımızda", icon: <BookOpen className="w-4 h-4" />, type: "link" },
   { id: "settings", href: "/admin/settings", label: "Tənzimləmələr", icon: <Settings className="w-4 h-4" />, type: "link" },
@@ -115,6 +120,7 @@ const navGroups = buildNavGroups(navItems);
 /* Kuryer (DELIVERY) üçün minimal naviqasiya — data-səviyyəli filtr API-də
    tətbiq olunur; burada yalnız icazəli səhifələr göstərilir. */
 const courierNavItems: NavItem[] = [
+  { id: "courier-workspace", href: "/admin/workspace", label: "İş məkanım", icon: <LayoutDashboard className="w-4 h-4" />, type: "link" },
   { id: "courier-deliveries", href: "/admin/deliveries", label: "Çatdırılmalar", icon: <Truck className="w-4 h-4" />, type: "link" },
   { id: "courier-orders", href: "/admin/orders", label: "Sifarişlərim", icon: <ClipboardList className="w-4 h-4" />, type: "link" },
 ];
@@ -399,17 +405,19 @@ function SearchOverlay({ open, onClose }: { open: boolean; onClose: () => void }
     }
   }, [open]);
 
+  const permissions = usePermissions();
   const normalized = query.trim().toLocaleLowerCase('az');
-  const results = normalized
-    ? searchablePages.filter(item => item.label.toLocaleLowerCase('az').includes(normalized) || item.href.toLocaleLowerCase('az').includes(normalized))
-    : searchablePages;
+  const results = searchablePages.filter(item => {
+    const permission = permissions.role === 'COURIER' && item.href === '/admin/orders' ? 'orders:read:assigned' : permissionForAdminPath(item.href);
+    return requirePermissionPage(permissions.role, item.href) && (!permission || permissions.can(permission)) && (!normalized || item.label.toLocaleLowerCase('az').includes(normalized) || item.href.toLocaleLowerCase('az').includes(normalized));
+  });
 
   useEffect(() => setActiveIndex(0), [query]);
 
   const handleKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setActiveIndex(index => Math.min(index + 1, results.length - 1));
+      setActiveIndex(index => Math.max(0, Math.min(index + 1, results.length - 1)));
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       setActiveIndex(index => Math.max(index - 1, 0));
@@ -439,7 +447,7 @@ function SearchOverlay({ open, onClose }: { open: boolean; onClose: () => void }
             initial={{ opacity: 0, scale: 0.95, y: -20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: -20 }}
-            className="fixed top-[15%] left-1/2 -translate-x-1/2 w-full max-w-lg bg-white/95 backdrop-blur-xl rounded-2xl shadow-2xl z-[70] overflow-hidden border border-slate-200/80"
+            className="fixed top-[15%] left-1/2 -translate-x-1/2 w-[calc(100%-1.5rem)] max-w-lg bg-white/95 backdrop-blur-xl rounded-2xl shadow-2xl z-[70] overflow-hidden border border-slate-200/80"
           >
             <div className="flex items-center gap-3 px-4 py-3 border-b border-slate-100">
               <Search className="w-5 h-5 text-slate-400" />
@@ -536,7 +544,7 @@ function TopHeader({ onMenuClick, onSearchTrigger }: { onMenuClick: () => void; 
           </span>
         </div>
         <div className="hidden md:flex items-center gap-1.5 text-[12px]">
-          <Link href="/admin/dashboard" className="text-slate-400 hover:text-slate-600 flex items-center gap-1">
+          <Link href="/admin/workspace" className="text-slate-400 hover:text-slate-600 flex items-center gap-1">
             <Home className="w-3.5 h-3.5" />
           </Link>
           {crumbs.map((c, i) => (
@@ -627,6 +635,11 @@ function Sidebar({
   const isDesktop = useSyncExternalStore(subscribeDesktopViewport, getDesktopViewport, getServerViewport);
   const railCollapsed = collapsed && isDesktop;
   const { user, logout } = useAdminAuth();
+  const permissions = usePermissions();
+  const canOpen = (href: string) => {
+    const permission = user?.role === 'COURIER' && href.startsWith('/admin/orders') ? 'orders:read:assigned' : permissionForAdminPath(href);
+    return requirePermissionPage(user?.role, href) && (!permission || permissions.can(permission));
+  };
   const [loggingOut, setLoggingOut] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const counts = useNavigationCounts();
@@ -721,7 +734,7 @@ function Sidebar({
             { href: '/admin/whatsapp/inbox', icon: <MessageSquare className="w-[18px] h-[18px]" />, label: 'WhatsApp' },
             { href: '/admin/retail', icon: <LineChart className="w-[18px] h-[18px]" />, label: 'Uçot' },
             { href: '/admin/inventory/spoilage', icon: <AlertTriangle className="w-[18px] h-[18px]" />, label: 'Xarab' },
-          ].map(item => (
+          ].filter(item => canOpen(item.href)).map(item => (
             <Link key={item.href} href={item.href} onClick={onClose}>
               {item.icon}
               <span>{item.label}</span>
@@ -731,7 +744,7 @@ function Sidebar({
         )}
 
         <nav className="admin-sidebar-nav flex-1 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-1 scrollbar-none">
-          {navGroupsForRole(user?.role).map((group, gIdx) => (
+          {navGroupsForRole(user?.role).map(group => ({ ...group, items: group.items.filter(item => canOpen(item.href)) })).filter(group => group.items.length > 0).map((group, gIdx) => (
             <div key={gIdx}>
               {!railCollapsed && (
                 <p className="admin-sidebar-group-label px-2 py-1.5 mb-0.5">
@@ -861,6 +874,7 @@ function MobileBottomNav() {
   const pathname = usePathname();
   const counts = useNavigationCounts();
   const { user } = useAdminAuth();
+  const permissions = usePermissions();
   /* Gündəlik əməliyyatlar önə çıxarılıb: POS satışı və WhatsApp inbox
      ən çox istifadə olunan axınlardır; PRODUCTS/USERS sidebar-dadır. */
   const links = user?.role === "COURIER"
@@ -881,7 +895,7 @@ function MobileBottomNav() {
       aria-label="Mobil naviqasiya"
     >
       <div className="flex items-stretch justify-around px-1 pt-1.5">
-        {links.map((l) => {
+        {links.filter(l => { const permission = user?.role === 'COURIER' && l.href.startsWith('/admin/orders') ? 'orders:read:assigned' : permissionForAdminPath(l.href); return requirePermissionPage(user?.role, l.href) && (!permission || permissions.can(permission)); }).map((l) => {
           const active = isActive(l.href);
           const badge = l.badge ?? 0;
           return (
@@ -1001,6 +1015,7 @@ function ProtectedAdminLayout({ children }: { children: React.ReactNode }) {
   }, [loading, user, status, pathname, router]);
 
   useEffect(() => {
+    if (pathname === '/admin/forbidden' || pathname === '/admin/workspace') return;
     if (user?.role === 'SELLER' && !sellerCanOpen(pathname)) router.replace(SELLER_HOME);
     if (user?.role === 'COURIER' && !courierCanOpen(pathname)) router.replace(COURIER_HOME);
   }, [user?.role, pathname, router]);
@@ -1015,20 +1030,39 @@ function ProtectedAdminLayout({ children }: { children: React.ReactNode }) {
   );
 
   if (user.role === 'SELLER') {
-    if (!sellerCanOpen(pathname)) return <LoadingScreen />;
+    if (!sellerCanOpen(pathname) && pathname !== '/admin/forbidden' && pathname !== '/admin/workspace') return <LoadingScreen />;
     return (
       <div className="min-h-screen bg-slate-50">
         <header className="border-b border-emerald-900 bg-emerald-950 px-4 py-4 text-white sm:px-8">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
             <div><p className="text-xs font-semibold text-emerald-200">Yaylaq · Satıcı</p><strong>{user.name || user.email}</strong></div>
             <nav className="flex flex-wrap items-center gap-2 text-sm" aria-label="Satıcı əməliyyatları">
-              <Link href={SELLER_HOME} aria-current={pathname === SELLER_HOME ? 'page' : undefined} className="rounded-lg bg-white/10 px-3 py-2 aria-[current=page]:bg-white aria-[current=page]:text-emerald-950">Satış qeydiyyatı</Link>
-              <Link href="/admin/whatsapp/inbox" aria-current={pathname === '/admin/whatsapp/inbox' ? 'page' : undefined} className="rounded-lg bg-white/10 px-3 py-2 aria-[current=page]:bg-white aria-[current=page]:text-emerald-950">WhatsApp</Link>
+              <Link href="/admin/workspace" className="min-h-11 rounded-lg bg-white/10 px-3 py-2">İş məkanım</Link>
+              <Can permission="orders:create"><Link href={SELLER_HOME} aria-current={pathname === SELLER_HOME ? 'page' : undefined} className="rounded-lg bg-white/10 px-3 py-2 aria-[current=page]:bg-white aria-[current=page]:text-emerald-950">Satış qeydiyyatı</Link></Can>
+              <Can permission="whatsapp:read"><Link href="/admin/whatsapp/inbox" aria-current={pathname === '/admin/whatsapp/inbox' ? 'page' : undefined} className="rounded-lg bg-white/10 px-3 py-2 aria-[current=page]:bg-white aria-[current=page]:text-emerald-950">WhatsApp</Link></Can>
               <button type="button" onClick={() => void logout().catch(() => router.replace('/admin/login'))} className="px-3 py-2">Çıxış</button>
             </nav>
           </div>
         </header>
         <main className="mx-auto max-w-7xl p-4 sm:p-6">{children}</main>
+      </div>
+    );
+  }
+
+  // RBAC page guard — birbaşa URL ilə icazəsiz səhifəyə giriş qadağandır.
+  // Backend API-lər yenə də ayrıca enforce edir; bu, UI səviyyəli qorumadır.
+  if (!requirePermissionPage(user.role, pathname)) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-slate-50 p-6">
+        <div role="alert" className="max-w-md rounded-2xl border border-red-200 bg-white p-8 text-center shadow-sm">
+          <h1 className="text-xl font-black text-slate-900">Giriş qadağandır</h1>
+          <p className="mt-2 text-sm text-slate-600">
+            Bu bölmə üçün tələb olunan icazəniz yoxdur{user.role ? ` (rol: ${ROLE_LABELS[user.role] ?? user.role})` : ''}.
+          </p>
+          <Link href="/admin/dashboard" className="mt-5 inline-flex rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white">
+            Panelə qayıt
+          </Link>
+        </div>
       </div>
     );
   }

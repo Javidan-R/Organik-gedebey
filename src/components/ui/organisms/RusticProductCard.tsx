@@ -11,7 +11,6 @@ import { useVariantSelection } from '@/hooks/useVariantSelection';
 import { useReducer, useCallback, useMemo, useEffect, useState, memo, useRef } from "react";
 import { Eye, Plus, Check, Leaf, MapPin, Star, Zap } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { stockQuantityLabel } from '@/lib/commerce/stock-measure';
 import { useCardMotion } from '@/hooks/useCardMotion';
 import { StockBadge } from "@/components/ui/molecules/StockBadge";
 import { FlashDealCountdown } from "@/components/storefront/FlashDealCountdown";
@@ -96,11 +95,9 @@ const VariantStrip = memo(function VariantStrip({
   selectedIdx,
   onSelect,
   currency,
-  showStockQuantity,
 }: {
   product: Product;
   selectedIdx: number;
-  showStockQuantity: boolean;
   onSelect: (index: number) => void;
   currency: string;
 }) {
@@ -116,7 +113,6 @@ const VariantStrip = memo(function VariantStrip({
         price: offer.price,
         stock: offer.stock,
         available: offer.available,
-        stockLabel: stockQuantityLabel(offer.stock, { ...variant, unit: variant.unit || product.unit }),
       };
     });
   }, [product]);
@@ -137,37 +133,32 @@ const VariantStrip = memo(function VariantStrip({
             aria-pressed={isSelected}
             aria-disabled={isOut}
             disabled={isOut && !isSelected}
-            aria-label={`${v.label}, ${v.price.toFixed(2)} ₼${showStockQuantity ? `, stok ${v.stockLabel}` : ""}${isOut ? ", tükənib" : ""}`}
+            aria-label={`${v.label}, ${v.price.toFixed(2)} ₼${isOut ? ", tükənib" : ""}`}
             onClick={() => {
               if (!isOut) onSelect(i);
             }}
-            className={`min-h-9 min-w-0 flex-1 basis-[30%] snap-start rounded-lg px-1.5 py-1 text-left transition-colors sm:min-h-8 sm:basis-[26%] sm:px-2 ${
+            data-selected={isSelected}
+            data-available={!isOut}
+            className={`rpc-variant-option min-w-0 rounded-lg text-left transition-colors ${
               isOut
                 ? "cursor-not-allowed border border-stone-200 bg-stone-100/70 opacity-45"
                 : isSelected
-                  ? "border border-[#0e2419] bg-[#0e2419] text-[#f9f7f2]"
-                  : "border border-[#0e2419]/12 bg-white text-[#1a3325] hover:border-[#0e2419]/40"
+                  ? "border border-[#a67a38] bg-[#f4e7ca] text-[#412e16]"
+                  : "border border-[#dce3d5] bg-[#f3f6ef] text-[#244331] hover:border-[#8ba47d]"
             }`}
           >
-            <span className="block break-words text-[11px] font-semibold leading-tight sm:text-[10.5px]">
+            <span className="block break-words text-xs font-bold leading-tight">
               {v.label}
             </span>
             <span
               className={`block whitespace-nowrap text-[9px] leading-tight sm:text-[9.5px] ${
-                isOut ? "line-through" : isSelected ? "text-emerald-200/90" : "text-[#4c6054]"
+                isOut ? "line-through" : isSelected ? "text-[#72511f]" : "text-[#4c6054]"
               }`}
             >
               {formatCurrency(v.price, currency)}
             </span>
-            {showStockQuantity && (
-              <span
-                className={`block break-words text-[10px] font-bold leading-tight sm:text-[9px] ${
-                  isSelected ? "text-emerald-200/90" : v.stock < 5 ? "text-[#a33b20]" : "text-[#8a7a5c]"
-                }`}
-              >
-                {v.stockLabel}
-              </span>
-            )}
+            {isOut && <span className="block text-[10px] font-medium">Tükənib</span>}
+
           </button>
         );
       })}
@@ -282,7 +273,6 @@ function RusticProductCardBase({
     s => s.storefrontConfig.enableHoverEffects !== false && s.storefrontConfig.animationSpeed !== 'instant',
   );
   const showProductDescription = useApp(s => s.storefrontConfig.showProductDescription !== false);
-  const showStockQuantity = useApp(s => s.storefrontConfig.showStockQuantity !== false);
   const notifyOnAdd = useApp(s => s.storefrontConfig.showAddToCartNotification !== false);
 
   const {
@@ -315,16 +305,14 @@ function RusticProductCardBase({
   const detailsHref = `/products/${slug}${selectedVariant ? `?variant=${encodeURIComponent(selectedVariant.id)}` : ""}`;
   const isOut = !offer.available;
   const unit = selectedVariant?.unit ?? product.unit ?? "ədəd";
-  const isLowStock = !isOut && offer.stock > 0 && offer.stock < 5;
-  const stockPercent = isLowStock ? Math.max(15, Math.min(100, (offer.stock / 10) * 100)) : 100;
   const isList = layout === "list";
 
   const contentPadding =
     cardStyle === 'compact'
-      ? 'p-2.5 sm:p-3'
+      ? 'p-2 sm:p-2.5'
       : cardStyle === 'premium'
-        ? 'p-3 sm:p-4'
-        : 'p-2.5 sm:p-3.5';
+        ? 'p-2.5 sm:p-3'
+        : 'p-2 sm:p-3';
 
   const selectVariant = useCallback(
     (idx: number) => {
@@ -434,7 +422,7 @@ function RusticProductCardBase({
         {/* Uzun portrait şəkil bloku */}
         <div
           className={`rpc-media shrink-0 ${
-            isList ? "w-32 self-stretch sm:w-1/4" : "aspect-square w-full sm:aspect-[5/4]"
+            isList ? "w-32 self-stretch sm:w-1/4" : "aspect-[4/5] w-full sm:aspect-[5/6]"
           }`}
         >
           <Link prefetch={false} href={detailsHref} className="absolute inset-0 block" aria-label={product.name}>
@@ -517,7 +505,7 @@ function RusticProductCardBase({
         </div>
 
         {/* Məzmun qatı (3D translateZ) */}
-        <div className={`rpc-layer-content ${contentPadding} flex min-w-0 flex-1 flex-col gap-1.5`}>
+        <div className={`rpc-layer-content ${contentPadding} flex min-w-0 flex-1 flex-col gap-1`}>
           {(product.originRegion || (showRating && productRating > 0)) && (
             <div className="flex items-center justify-between gap-2 text-[9.5px] font-semibold tracking-wide text-[#4c6054] sm:text-[10.5px]">
               <span className="inline-flex min-w-0 items-center gap-1 uppercase">
@@ -538,7 +526,7 @@ function RusticProductCardBase({
           )}
 
           <Link prefetch={false} href={detailsHref} className="block">
-            <h3 className="line-clamp-2 min-h-[2.45em] text-[14px] font-bold leading-[1.3] tracking-[-0.015em] text-[#0e2419] transition-colors group-hover:text-[#1a402d] sm:text-[15px]">
+            <h3 className="line-clamp-2 text-[14px] font-bold leading-[1.3] tracking-[-0.015em] text-[#0e2419] transition-colors group-hover:text-[#1a402d] sm:text-[15px]">
               {product.name}
             </h3>
           </Link>
@@ -558,7 +546,6 @@ function RusticProductCardBase({
           <VariantStrip
             product={product}
             selectedIdx={selectedVariantIdx}
-            showStockQuantity
             onSelect={selectVariant}
             currency={currency}
           />
@@ -568,20 +555,12 @@ function RusticProductCardBase({
               <div className="flex items-center justify-between gap-1">
                 <StockBadge
                   stock={offer.stock}
-                  quantityLabel={stockQuantityLabel(offer.stock, { ...selectedVariant, unit })}
                   unit={unit}
                   warnings={lowStockWarnings}
-                  showQuantity={showStockQuantity}
+                  showQuantity={false}
                 />
               </div>
-              {isLowStock && lowStockWarnings && (
-                <div className="h-[3px] w-full overflow-hidden rounded-full bg-[#e6dfd1]" aria-hidden="true">
-                  <div
-                    className="rpc-urgency-fill h-full rounded-full bg-[#a33b20]"
-                    style={{ width: `${stockPercent}%` }}
-                  />
-                </div>
-              )}
+
             </div>
           )}
 
@@ -590,9 +569,8 @@ function RusticProductCardBase({
           )}
 
           {alreadyInCart > 0 && <div role="status" className="rpc-cart-state"><span>Səbətinizdə {alreadyInCart} satış vahidi</span><Link href="/cart" prefetch={false}>Səbətə bax</Link>{availableToAdd === 0 && !isOut && <small>Mövcud stok tam seçilib.</small>}</div>}
-          {!isOut && <p className="rpc-delivery-promise">Ünvana adi çatdırılma pulsuz</p>}
           {/* Qiymət + Səbət */}
-          <div className="rpc-purchase-row mt-auto flex items-end justify-between gap-2 border-t border-[#0e2419]/10 pt-2.5">
+          <div className="rpc-purchase-row mt-auto flex items-end justify-between gap-1.5 border-t border-[#0e2419]/10 pt-1.5">
             <div className="min-w-0">
               {discount > 0 && (
                 <div className="flex flex-wrap items-center gap-1">

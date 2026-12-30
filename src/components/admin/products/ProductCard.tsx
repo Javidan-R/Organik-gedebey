@@ -1,4 +1,6 @@
 'use client';
+import { Can } from '@/components/auth/Can';
+
 
 import Image from 'next/image';
 import toast from 'react-hot-toast';
@@ -145,13 +147,13 @@ const MobileActionMenu = memo<MobileMenuProps>(({
               <Eye className="h-4 w-4" /> Vitrində bax
             </a>
           )}
-          <button
+          <Can permission="products:write"><button
             onClick={() => { onEdit(); onClose(); }}
             className="flex w-full items-center gap-3 px-4 py-3 text-sm text-slate-700 hover:bg-slate-50 transition-colors"
           >
             <Edit3 className="h-4 w-4" /> Redaktə et
-          </button>
-          <button
+          </button></Can>
+          <Can permission="products:archive"><button
             onClick={() => { onArchive(); onClose(); }}
             className={`flex w-full items-center gap-3 px-4 py-3 text-sm transition-colors ${
               isArchived
@@ -161,22 +163,22 @@ const MobileActionMenu = memo<MobileMenuProps>(({
           >
             {isArchived ? <RotateCcw className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
             {isArchived ? 'Arxivdən çıxar' : 'Arxivə sal'}
-          </button>
+          </button></Can>
           {onDuplicate && (
-            <button
+            <Can permission="products:write"><button
               onClick={() => { onDuplicate(); onClose(); }}
               className="flex w-full items-center gap-3 px-4 py-3 text-sm text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 transition-colors"
             >
               <Copy className="h-4 w-4" /> Kopyasını yarat
-            </button>
+            </button></Can>
           )}
           <div className="h-px bg-slate-100 mx-3" />
-          <button
+          <Can permission="products:archive"><button
             onClick={() => { onDelete(); onClose(); }}
             className="flex w-full items-center gap-3 px-4 py-3 text-sm text-red-600 hover:bg-red-50 transition-colors"
           >
             <Trash2 className="h-4 w-4" /> Sil
-          </button>
+          </button></Can>
         </motion.div>
       </>
     )}
@@ -307,10 +309,10 @@ const EnhancedProductCardBase = ({
     isArchived && (
       <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 border-b border-ui-line bg-ui-tint p-3">
         <span className="text-xs font-semibold text-ui-muted">Arxivdə</span>
-        <button type="button" disabled={restoring} className="inline-flex min-h-11 items-center gap-2 rounded-ui-sm bg-ui-brand px-3 text-sm font-semibold text-ui-on-brand disabled:opacity-50"
+        <Can permission="products:archive"><button type="button" disabled={restoring} className="inline-flex min-h-11 items-center gap-2 rounded-ui-sm bg-ui-brand px-3 text-sm font-semibold text-ui-on-brand disabled:opacity-50"
           onClick={async () => { setRestoring(true); try { await unarchiveProduct(p.id); } finally { setRestoring(false); } }}>
           <RotateCcw size={16} />{restoring ? 'Bərpa edilir…' : 'Arxivdən çıxar'}
-        </button>
+        </button></Can>
       </div>
     );
 
@@ -554,14 +556,14 @@ const EnhancedProductCardBase = ({
                   <Eye className="h-4 w-4" />
                 </a>
               )}
-              <button
+              <Can permission="products:write"><button
                 onClick={() => setEditingProduct(p)}
                 className="flex h-9 w-9 items-center justify-center rounded-ui-sm border border-ui-line bg-ui-surface text-ui-muted hover:bg-slate-100 hover:text-slate-800 transition shadow-ui"
                 title="Redaktə et"
               >
                 <Edit3 className="h-4 w-4" />
-              </button>
-              <button
+              </button></Can>
+              <Can permission="products:archive"><button
                 onClick={() => isArchived ? unarchiveProduct(p.id) : archiveProduct(p.id)}
                 className={`flex h-9 w-9 items-center justify-center rounded-xl border transition shadow-sm ${
                   isArchived
@@ -571,18 +573,18 @@ const EnhancedProductCardBase = ({
                 title={isArchived ? 'Arxivdən çıxar' : 'Arxivə sal'}
               >
                 {isArchived ? <RotateCcw className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
-              </button>
+              </button></Can>
               {onDuplicate && (
-                <button
+                <Can permission="products:write"><button
                   onClick={() => onDuplicate(p)}
                   className="flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-600 hover:bg-emerald-600 hover:text-white transition shadow-sm"
                   title="Kopyasını yarat"
                 >
                   <Copy className="h-4 w-4" />
-                </button>
+                </button></Can>
               )}
               {/* ── DELETE BUTTON ── */}
-              <motion.button
+              <Can permission="products:archive"><motion.button
                 whileHover={{ scale: 1.08 }}
                 whileTap={{ scale: 0.92 }}
                 onClick={requestDelete}
@@ -590,7 +592,7 @@ const EnhancedProductCardBase = ({
                 title="Məhsulu sil"
               >
                 <Trash2 className="h-4 w-4" />
-              </motion.button>
+              </motion.button></Can>
             </div>
           </div>
         </motion.article>
@@ -701,14 +703,14 @@ const EnhancedProductCardBase = ({
           {/* ── Action buttons (desktop) ── */}
           <div className="mt-4 hidden sm:flex gap-2 border-t border-slate-100 pt-3">
             {/* Edit */}
-            <Button
+            <Can permission="products:write"><Button
               type="button"
               variant="secondary"
               onClick={() => setEditingProduct(p)}
               className="flex-1 justify-center gap-1.5 text-[12px] h-9 px-3 font-semibold rounded-xl"
             >
               <Edit3 className="h-3.5 w-3.5" /> Redaktə
-            </Button>
+            </Button></Can>
 
             {/* View in storefront */}
             {hasSlug && (
@@ -724,7 +726,7 @@ const EnhancedProductCardBase = ({
             )}
 
             {/* Archive / Unarchive */}
-            <button
+            <Can permission="products:archive"><button
               onClick={() => isArchived ? unarchiveProduct(p.id) : archiveProduct(p.id)}
               className={`flex h-9 w-9 items-center justify-center rounded-xl border transition shadow-sm ${
                 isArchived
@@ -734,21 +736,21 @@ const EnhancedProductCardBase = ({
               title={isArchived ? 'Arxivdən çıxar' : 'Arxivə sal'}
             >
               {isArchived ? <RotateCcw className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
-            </button>
+            </button></Can>
 
             {/* Duplicate */}
             {onDuplicate && (
-              <button
+              <Can permission="products:write"><button
                 onClick={() => onDuplicate(p)}
                 className="flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-600 hover:bg-emerald-600 hover:text-white transition shadow-sm"
                 title="Kopyasını yarat"
               >
                 <Copy className="h-3.5 w-3.5" />
-              </button>
+              </button></Can>
             )}
 
             {/* ── DELETE ── */}
-            <motion.button
+            <Can permission="products:archive"><motion.button
               whileHover={{ scale: 1.08 }}
               whileTap={{ scale: 0.92 }}
               onClick={requestDelete}
@@ -756,23 +758,23 @@ const EnhancedProductCardBase = ({
               title="Məhsulu sil"
             >
               <Trash2 className="h-3.5 w-3.5" />
-            </motion.button>
+            </motion.button></Can>
           </div>
 
           {/* Mobile quick actions row */}
           <div className="mt-3 flex gap-2 border-t border-slate-100 pt-3 sm:hidden">
-            <button
+            <Can permission="products:write"><button
               onClick={() => setEditingProduct(p)}
               className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2.5 text-xs font-bold text-white shadow-sm active:scale-95 transition"
             >
               <Edit3 className="h-3.5 w-3.5" /> Redaktə
-            </button>
-            <button
+            </button></Can>
+            <Can permission="products:archive"><button
               onClick={requestDelete}
               className="flex h-10 w-10 items-center justify-center rounded-xl border border-red-200 bg-red-50 text-red-500 active:scale-95 transition"
             >
               <Trash2 className="h-4 w-4" />
-            </button>
+            </button></Can>
           </div>
         </div>
       </motion.article>
