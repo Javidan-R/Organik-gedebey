@@ -6,6 +6,7 @@ import { APP_CONFIG } from '@/lib/config';
 import { AppProviders } from '@/components/AppProviders';
 import { ServiceWorkerRegister } from '@/components/performance/ServiceWorkerRegister';
 import { WebVitals } from '@/components/performance/WebVitals';
+import { SpeedInsights } from '@vercel/speed-insights/next';
 
 export const metadata: Metadata = {
   title: {
@@ -103,6 +104,7 @@ export default function RootLayout({
         <WebVitals />
         <ServiceWorkerRegister />
         <AppProviders>{children}</AppProviders>
+        <SpeedInsights />
       </body>
     </html>
   );
